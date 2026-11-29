@@ -450,7 +450,8 @@ blocked`) sounds as any agent that needs attention does.
     an Enter there is still refused by `fabric-resume`. A stale record
     changes nothing.
 - **The account's sessions** come from `fabric-ctl all states --follow
-  --json`, this host's records only. The stream is restarted after 1, 2,
+  --json`: this host's records, and an account of another host's from the
+  host the registry places it on. The stream is restarted after 1, 2,
   5, 10, 30, then 60 s.
 - **FleetDeck's server instance** is the pid at the socket's other end
   (`SO_PEERCRED`) plus that process's start ticks.
@@ -481,7 +482,7 @@ blocked`) sounds as any agent that needs attention does.
   look at the screen, then answer it there.
 - **A pane the deck stops following** gives back what the deck set: the
   agent row, the displayed name and the state labels. That covers a pane
-  whose account left `moveto --list`, and one whose tab or label changed.
+  whose account left the account list, and one whose tab or label changed.
 - **What the deck never does:** it never retries a failed `--resume`. One
   Enter in the re-armed `--wait` pane does that.
 - **A moveto that keeps failing:** when a moveto the deck started ends

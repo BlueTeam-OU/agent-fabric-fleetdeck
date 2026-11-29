@@ -147,12 +147,25 @@ class FleetDeckTest(unittest.TestCase):
         attach = mock.patch.object(fleet_deck, "attach_mode", return_value=False)
         attach.start()
         self.addCleanup(attach.stop)
+        # The registry places every account the test's moveto lists on this
+        # host, unless a test says otherwise (self.placement).
+        self.placement = None
+        placed = mock.patch.object(fleet_deck, "boot_placement", side_effect=self.boot_placement)
+        placed.start()
+        self.addCleanup(placed.stop)
         for name in ("HERDR_ENV", "HERDR_POPUP", "HERDR_SOCKET_PATH", "HERDR_SESSION",
                      "AGENT_FABRIC_FLEETDECK"):
             os.environ.pop(name, None)
         self.said = []
         # Only passed on: no test here reaches it through ssh.
         self.agent = os.path.join(self.sock_dir, "agent")
+
+    def boot_placement(self):
+        if self.placement is not None:
+            return fabric_deck.parse_placement({"placement": self.placement})
+        host = fleet_deck.local_host() or "testhost"
+        listed = [line.split()[0] for line in fleet_deck.moveto_list().splitlines() if line.split()]
+        return fabric_deck.Placement({login: host for login in listed} or {"nobody": host})
 
     def clean(self):
         # Nothing a run started outlives it: the deck, its stream, the server.
@@ -530,6 +543,27 @@ class FleetDeckTest(unittest.TestCase):
             self.assertEqual(fleet_deck.boot_fleet(self.say, []), 0)
         self.assertEqual(activate.call_args.args[1],
                          [(fleet_deck.boot.COORDINATOR, ["coord"]), ("C-Level", ["cto"])])
+
+    def test_the_boot_waits_only_for_the_tabs_the_deck_makes(self):
+        # probe: listed by moveto, placed nowhere; remote-01: placed on
+        # another host. The deck makes neither a tab here to activate.
+        listed = "coord fabric-coordinator agent-fabric\nprobe - x\n"
+        host = fleet_deck.local_host() or "testhost"
+        self.placement = {"coord": host, "remote-01": host + "-other"}
+        tab = lambda ws: mock.Mock(workspace_id=ws, panes={fleet_deck.HARNESS: "p"})
+        herdr = mock.Mock(workspaces=mock.Mock(return_value=[{"workspace_id": "w1", "label": "C-Level"}]),
+                          account_tabs=mock.Mock(return_value={"coord": tab("w1")}))
+        with mock.patch.object(fleet_deck, "moveto_list", return_value=listed), \
+             mock.patch.object(fleet_deck, "local_host", return_value=host), \
+             mock.patch.object(fleet_deck, "Herdr", return_value=herdr), \
+             mock.patch.object(fleet_deck, "TABS_READY_S", 30), \
+             mock.patch.object(fleet_deck.boot, "activate",
+                               return_value=fleet_deck.boot.Outcome(up=["coord"])) as activate:
+            started = time.monotonic()
+            self.assertEqual(fleet_deck.boot_fleet(self.say, []), 0)
+        self.assertLess(time.monotonic() - started, 10, "no wait for a tab the deck never makes")
+        self.assertEqual([login for _, logins in activate.call_args.args[1] for login in logins], ["coord"])
+        self.assertFalse(any("not activated" in line for line in self.said), self.said)
 
     def test_stop_all_ends_a_coordinator_in_c_level_last(self):
         listed = "coord fabric-coordinator agent-fabric\ncto architect-cto agent-fabric\nops devex-tooling x\n"

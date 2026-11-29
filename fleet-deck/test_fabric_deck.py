@@ -109,7 +109,7 @@ REGISTRY = {
         "fabric-probe-h2": "fabric-h2",
         "owner-h2": "fabric-h2",
     },
-    "kinds": {"owner-h2": "human"},
+    "kinds": {"owner-h2": "human", "fabric-coord-human": "human"},
 }
 
 
@@ -170,6 +170,34 @@ class Placement(unittest.TestCase):
         source()
         self.assertEqual(sum(line.startswith("fabric-probe:") for line in logs), 2)
 
+    def test_a_human_moveto_lists_is_said_to_be_human_not_unplaced(self):
+        registry = json.loads(json.dumps(REGISTRY))
+        registry["placement"]["fabric-coord-human"] = "develop-qzapp"
+        source, logs = account_source(registry=registry,
+                                      listing=MOVETO_LIST + "fabric-coord-human  fabric-coordinator x\n")
+        self.assertNotIn("fabric-coord-human", [a.login for a in source()])
+        said = [line for line in logs if line.startswith("fabric-coord-human:")]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("kinds marks it human", said[0])
+
+    def test_a_placement_entry_with_no_host_name_is_said_once_never_dropped_unsaid(self):
+        registry = json.loads(json.dumps(REGISTRY))
+        registry["placement"]["broken-h3"] = {"host": "h3"}
+        source, logs = account_source(registry=registry)
+        source()
+        source()
+        said = [line for line in logs if "broken-h3" in line]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("on no host name", said[0])
+
+    def test_a_host_name_the_registry_does_not_know_takes_movetos_accounts_as_this_hosts_said_once(self):
+        source, logs = account_source(host="develop-qzapp.local")
+        accounts = source()
+        source()
+        self.assertEqual([(a.login, a.host) for a in accounts], [
+            ("rust-ui-dev-01", None), ("backend-dev-01", None), ("fabric-probe-h2", "fabric-h2")])
+        self.assertEqual(sum("develop-qzapp.local" in line for line in logs), 1, logs)
+
     def test_a_login_placed_here_that_moveto_does_not_list_has_no_tab_as_before(self):
         registry = json.loads(json.dumps(REGISTRY))
         registry["placement"]["web-dev-01"] = "develop-qzapp"
@@ -183,7 +211,8 @@ class Placement(unittest.TestCase):
 
     def test_a_registry_with_no_placement_or_no_agent_placed_is_unreadable_never_empty(self):
         for registry in ({}, {"placement": []}, {"placement": {}}, {"placement": {"owner": "h"},
-                                                                     "kinds": {"owner": "human"}}):
+                                                                     "kinds": {"owner": "human"}},
+                         {"placement": {"a": None, "b": ""}}):
             with self.subTest(registry=registry), self.assertRaises(ValueError):
                 fabric_deck.parse_placement(registry)
 
@@ -3672,6 +3701,9 @@ class OtherHost(unittest.TestCase):
             raise fabric_deck.AccountsUnreadable("the hosts registry /r/registry.json: it has no placement")
         h.deck.accounts = unreadable
         h.deck.follow(h.at(ACCOUNT_LIST_REFRESH_S + 1))
+        h.deck.follow(h.at(ACCOUNT_LIST_REFRESH_S + PANE_MAP_REFRESH_S + 2))
+        self.assertEqual(sum(line.startswith("cannot read the accounts") for line in h.logs), 1,
+                         "said once while the reason holds")
         self.assertEqual((tab_of(h, "ui"), tab_of(h, "probe-h2")), before)
         self.assertEqual(h.deck.placed, {"ui", "probe-h2"}, "never read as empty")
         self.assertTrue(any(line.startswith("cannot read the accounts: the hosts registry") for line in h.logs),

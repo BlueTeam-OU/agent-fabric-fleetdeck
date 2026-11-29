@@ -35,6 +35,10 @@ from typing import Callable, Iterable
 import boot
 from deck_tabs import ATTACH, ENTRY_GRACE_S, HARNESS, HARNESS_MODES, WAIT, moveto_in
 from fabric_deck import (
+    AccountSource,
+    Placement,
+    read_placement,
+    registry_path,
     BIN,
     BOARD_DIR,
     DETACHED_COMMAND,
@@ -324,9 +328,15 @@ def attach_mode() -> bool:
     return ATTACH in moveto_modes()
 
 
+def boot_placement() -> Placement:
+    """The registry the deck reads (fabric_deck.main's default)."""
+    return read_placement(registry_path(default_catalog()))
+
+
 class DeckFleet:
-    """boot.Fleet's facts and press, from herdr's CLI, moveto --list and the
-    state stream's snapshot.
+    """boot.Fleet's facts and press, from herdr's CLI, the deck's account
+    list (the hosts registry and moveto --list) and the state stream's
+    snapshot.
 
     With `attach`, an account's moveto prompt is in its own terminal server,
     reached by `moveto <login> --attach` in its harness pane. The boot
@@ -355,6 +365,12 @@ class DeckFleet:
         self.host = local_host()
         # The deck's own exclusions (fabric_deck.main): an account left out has no tab to wait for.
         self.exclude = {getpass.getuser(), *exclude}
+        # The deck's own account list (fabric_deck.AccountSource), as the
+        # boot needs it: only this host's accounts are activated here, and
+        # one the deck makes no tab for is not waited for.
+        self.source = AccountSource(placement=lambda: boot_placement(), moveto_list=lambda: moveto_list(),
+                                    enters=lambda login: False, host=self.host,
+                                    exclude=frozenset(self.exclude), log=say)
         self.harness: dict[str, str] = {}
         self.workspace: dict[str, str | None] = {}
         self.role: dict[str, str] = {}
@@ -365,7 +381,7 @@ class DeckFleet:
         self.unknown_said: set[str] = set()
 
     def read_map(self) -> None:
-        accounts = parse_moveto_list(moveto_list(), self.exclude)
+        accounts = [a for a in self.source() if a.host is None]
         self.logins = [a.login for a in accounts]
         self.role = {a.login: a.role for a in accounts}
         labels = {w["workspace_id"]: w.get("label") for w in self.herdr.workspaces()}

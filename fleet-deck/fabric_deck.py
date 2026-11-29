@@ -200,23 +200,39 @@ def registry_path(catalog: str | None) -> str:
     return os.path.join(root, "runtime", "hosts", "registry.json")
 
 
-def parse_placement(registry) -> dict[str, str]:
-    """login -> host for every agent the registry places, on any host.
-    ValueError for a registry that has no placement to read, or places no
-    one: the fleet is never read as empty."""
+@dataclass(frozen=True)
+class Placement:
+    """The registry's placement as the deck reads it: the agents by host,
+    the logins kinds marks human, and the entries that are no login and
+    host (each said once by the account source, never dropped unsaid)."""
+
+    agents: dict[str, str]
+    humans: frozenset[str] = frozenset()
+    malformed: tuple[str, ...] = ()
+
+
+def parse_placement(registry) -> Placement:
+    """ValueError for a registry that has no placement to read, or places
+    no agent: the fleet is never read as empty."""
     placement = registry.get("placement") if isinstance(registry, dict) else None
     if not isinstance(placement, dict):
         raise ValueError("it has no placement")
     kinds = registry.get("kinds")
     kinds = kinds if isinstance(kinds, dict) else {}
-    placed = {login: host for login, host in placement.items()
-              if isinstance(login, str) and isinstance(host, str) and host and kinds.get(login) != HUMAN}
-    if not placed:
+    agents, humans, malformed = {}, set(), []
+    for login, host in placement.items():
+        if not isinstance(host, str) or not host:
+            malformed.append(printable(repr(login)))
+        elif kinds.get(login) == HUMAN:
+            humans.add(login)
+        else:
+            agents[login] = host
+    if not agents:
         raise ValueError("it places no agent")
-    return placed
+    return Placement(agents, frozenset(humans), tuple(malformed))
 
 
-def read_placement(path: str) -> dict[str, str]:
+def read_placement(path: str) -> Placement:
     try:
         with open(path, encoding="utf-8") as handle:
             return parse_placement(json.load(handle))
@@ -237,7 +253,7 @@ class AccountSource:
     registry places nowhere gets no tab, said once. Either read failing
     fails the whole list: the deck keeps the one read before."""
 
-    placement: Callable[[], dict[str, str]]
+    placement: Callable[[], Placement]
     moveto_list: Callable[[], str]
     # Whether moveto enters a login of another host (moveto_enters).
     enters: Callable[[str], bool]
@@ -253,22 +269,38 @@ class AccountSource:
     entered: set[str] = field(default_factory=set)
 
     def __call__(self) -> list[Account]:
-        placed = self.placement()    # AccountsUnreadable when it cannot be read
+        read = self.placement()    # AccountsUnreadable when it cannot be read
         try:
             listed = parse_moveto_list(self.moveto_list(), exclude=self.exclude)
         except Exception as error:
             raise AccountsUnreadable(f"moveto --list: {error}") from None
-        placed = {login: host for login, host in placed.items() if login not in self.exclude}
+        placed = {login: host for login, host in read.agents.items() if login not in self.exclude}
         self.hosts = dict(placed)
         roles = {a.login: a.role for a in listed}
-        unplaced = roles.keys() - placed.keys()
-        for login in sorted(unplaced - self.said):
-            self.log(f"{login}: moveto lists it, the hosts registry places it on no host; no tab for it")
-        # Said again should it be placed and then unplaced once more.
-        self.said = set(unplaced)
+        host = self.host
+        if host is not None and host not in placed.values():
+            # fabric-whoami's name and the registry's disagree: taken by
+            # name, every account here would read as another host's.
+            self._once(f"host:{host}", f"this host ({host}) is no host the registry places an agent on; "
+                       "the accounts moveto lists are taken as this host's")
+            host = None
+        else:
+            self.said = {key for key in self.said if not key.startswith("host:")}
+        reasons = {login: "the hosts registry places it on no host" for login in roles.keys() - placed.keys()}
+        reasons.update({login: "the hosts registry's kinds marks it human"
+                        for login in roles.keys() & read.humans})
+        reasons = {login: why for login, why in reasons.items() if login not in self.exclude}
+        # Said again should the reason change, or end and come back.
+        said = {f"{login}:{why}" for login, why in reasons.items()}
+        for login, why in sorted(reasons.items()):
+            if f"{login}:{why}" not in self.said:
+                self.log(f"{login}: moveto lists it, {why}; no tab for it")
+        for entry in read.malformed:
+            self._once(f"malformed:{entry}", f"the hosts registry places {entry} on no host name; no tab for it")
+        self.said = {key for key in self.said if key.startswith(("host:", "malformed:"))} | said
 
         def here(login: str) -> bool:
-            return placed[login] == self.host if self.host is not None else login in roles
+            return placed[login] == host if host is not None else login in roles
 
         # Accounts of this host in moveto's order, as before the registry,
         # then the other hosts', by host and login. A login placed here that
@@ -284,6 +316,11 @@ class AccountSource:
             accounts.append(Account(login, roles.get(login, UNBOUND), host=placed[login],
                                     enterable=login in self.entered))
         return accounts
+
+    def _once(self, key: str, line: str) -> None:
+        if key not in self.said:
+            self.said.add(key)
+            self.log(line)
 
     def placed_on(self, login: str) -> str | None:
         return self.hosts.get(login)
@@ -2099,7 +2136,7 @@ class Deck:
         """The account's panes are followed no more, until a restore. A pane
         the deck reported into gives back the agent row, name and labels the
         deck set, so a pane that is still there (relabelled, or its account
-        gone from moveto --list) does not keep them. Whether its session was
+        gone from the account list) does not keep them. Whether its session was
         running (`befores`, `unsettled`) is kept."""
         pane = self.harness_pane.get(login)
         if pane is not None and login in self.sent:
@@ -2435,8 +2472,12 @@ class Deck:
         except Exception as error:
             # listed_at stays: the next map read reads the list again.
             self.list_failed_at = now
-            self.log(f"cannot read the accounts: {printable(str(error))}")
+            # Said once per reason: a read that keeps failing is tried at
+            # every look, and the log would carry it every 2 s.
+            why = printable(str(error))
+            self._say(f"accounts:{why}", f"cannot read the accounts: {why}")
             return None
+        self.said = {key for key in self.said if not key.startswith("accounts:")}
         self.account_list, self.listed_at = accounts, now
         return accounts
 
@@ -2987,7 +3028,7 @@ def main(argv: list[str] | None = None) -> int:
     with contextlib.suppress(AccountsUnreadable):
         # Before the snapshot, so its records of other hosts' accounts are
         # taken too; the deck's first look reads the whole list again.
-        source.hosts = read_placement(registry)
+        source.hosts = dict(read_placement(registry).agents)
     lines = states_snapshot(log)
     hosts = {r.host for r in map(parse_state_line, lines) if r is not None}
     if host is not None and hosts and host not in hosts:
