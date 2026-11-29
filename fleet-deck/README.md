@@ -290,7 +290,11 @@ never read as empty.
   pinned sshd, agent-fabric ADR-048), that tab is closed and a whole one
   made, entered by the same moveto words as any other; a whole tab is
   never taken back to the screen alone. Its state records are taken
-  from the host the registry places it on.
+  from the host the registry places it on, never a same-named account's
+  of this host. This host is the one `fabric-whoami` names; a name the
+  registry's `hosts` does not know is said once, and then the accounts
+  `moveto --list` shows are this host's. `fleet-deck start --auto` and
+  `stop --all` read the same list, from the registry of their `--catalog`.
 - **The tab.** A missing tab is created. On a host's first setup the role
   catalogue's group seeds the workspace; afterwards a new account goes to
   its group's workspace if one still exists, else to `New`. An account

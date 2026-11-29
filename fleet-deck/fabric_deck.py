@@ -209,6 +209,9 @@ class Placement:
     agents: dict[str, str]
     humans: frozenset[str] = frozenset()
     malformed: tuple[str, ...] = ()
+    # The registry's host names (its `hosts`): a host with no agent placed
+    # on it is still one of them.
+    hosts: frozenset[str] = frozenset()
 
 
 def parse_placement(registry) -> Placement:
@@ -229,7 +232,9 @@ def parse_placement(registry) -> Placement:
             agents[login] = host
     if not agents:
         raise ValueError("it places no agent")
-    return Placement(agents, frozenset(humans), tuple(malformed))
+    hosts = registry.get("hosts")
+    return Placement(agents, frozenset(humans), tuple(malformed),
+                     frozenset(hosts) if isinstance(hosts, dict) else frozenset())
 
 
 def read_placement(path: str) -> Placement:
@@ -263,6 +268,7 @@ class AccountSource:
     exclude: frozenset[str]
     log: Callable[[str], None]
     said: set[str] = field(default_factory=set)
+    # login -> host of each account of another host at the last read.
     hosts: dict[str, str] = field(default_factory=dict)
     # Logins moveto has said it enters: not asked again, since a whole tab
     # is never taken back to the screen alone.
@@ -275,17 +281,8 @@ class AccountSource:
         except Exception as error:
             raise AccountsUnreadable(f"moveto --list: {error}") from None
         placed = {login: host for login, host in read.agents.items() if login not in self.exclude}
-        self.hosts = dict(placed)
         roles = {a.login: a.role for a in listed}
-        host = self.host
-        if host is not None and host not in placed.values():
-            # fabric-whoami's name and the registry's disagree: taken by
-            # name, every account here would read as another host's.
-            self._once(f"host:{host}", f"this host ({host}) is no host the registry places an agent on; "
-                       "the accounts moveto lists are taken as this host's")
-            host = None
-        else:
-            self.said = {key for key in self.said if not key.startswith("host:")}
+        host = self.local_name(read)
         reasons = {login: "the hosts registry places it on no host" for login in roles.keys() - placed.keys()}
         reasons.update({login: "the hosts registry's kinds marks it human"
                         for login in roles.keys() & read.humans})
@@ -315,7 +312,32 @@ class AccountSource:
                 self.entered.add(login)
             accounts.append(Account(login, roles.get(login, UNBOUND), host=placed[login],
                                     enterable=login in self.entered))
+        self.hosts = {a.login: a.host for a in accounts if a.host is not None}
         return accounts
+
+    def local_name(self, read: Placement) -> str | None:
+        """This host's name as the registry knows it, or None. A host the
+        registry names, with or without an agent placed on it, keeps its
+        name: a login placed elsewhere is another host's account even when
+        moveto lists one of that name here. A name the registry does not
+        know is said once, and the accounts moveto lists are this host's:
+        taken by name, every one would read as another host's."""
+        known = read.hosts or frozenset(read.agents.values())
+        if self.host is None or self.host in known:
+            self.said = {key for key in self.said if not key.startswith("host:")}
+            return self.host
+        self._once(f"host:{self.host}", f"this host ({self.host}) is no host the hosts registry names; "
+                   "the accounts moveto lists are taken as this host's")
+        return None
+
+    def prime(self, read: Placement) -> None:
+        """Which accounts are another host's, before the first whole read
+        (which also needs moveto): by placement alone, when this host's
+        name is known to the registry."""
+        host = self.local_name(read)
+        if host is not None:
+            self.hosts = {login: placed for login, placed in read.agents.items()
+                          if placed != host and login not in self.exclude}
 
     def _once(self, key: str, line: str) -> None:
         if key not in self.said:
@@ -323,6 +345,8 @@ class AccountSource:
             self.log(line)
 
     def placed_on(self, login: str) -> str | None:
+        """The host of an account of another host; None for one of this
+        host, or one not placed."""
         return self.hosts.get(login)
 
 
@@ -481,6 +505,16 @@ def placed_there(record: StateRecord | None, host: str | None,
     there, and the same login on any other host is another account."""
     return (record is not None and host is not None and record.host != host
             and placed_on(record.login) == record.host)
+
+
+def takes_record(record: StateRecord | None, host: str | None,
+                 placed_on: Callable[[str], str | None]) -> bool:
+    """Whether the deck takes a stream record: one of this host's account,
+    or of another host's account from the host it is placed on. A record
+    of this host for a login placed on another is of another account of
+    the same name, never mixed into that one's."""
+    return ((for_this_host(record, host) and placed_on(record.login) is None)
+            or placed_there(record, host, placed_on))
 
 
 def live_of(record: StateRecord | None, now_utc: datetime.datetime) -> Live | None:
@@ -3021,14 +3055,14 @@ def main(argv: list[str] | None = None) -> int:
 
     def take(raw: str) -> None:
         record = parse_state_line(raw)
-        if for_this_host(record, host) or placed_there(record, host, source.placed_on):
+        if takes_record(record, host, source.placed_on):
             records[record.login] = record
             woken.set()
 
     with contextlib.suppress(AccountsUnreadable):
         # Before the snapshot, so its records of other hosts' accounts are
         # taken too; the deck's first look reads the whole list again.
-        source.hosts = dict(read_placement(registry).agents)
+        source.prime(read_placement(registry))
     lines = states_snapshot(log)
     hosts = {r.host for r in map(parse_state_line, lines) if r is not None}
     if host is not None and hosts and host not in hosts:

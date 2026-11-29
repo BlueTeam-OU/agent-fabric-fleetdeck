@@ -117,6 +117,17 @@ class AttachNoteTest(unittest.TestCase):
         self.assertEqual(fleet_deck.attach_note(listing), "attaching as before")
 
 
+class BootPlacement(unittest.TestCase):
+    def test_the_registry_is_the_catalogues_checkouts_else_the_default_ones(self):
+        with mock.patch.object(fleet_deck, "read_placement") as read:
+            fleet_deck.boot_placement("/other/agent-fabric/identities/roles/catalog.json")
+            read.assert_called_with("/other/agent-fabric/runtime/hosts/registry.json")
+            with mock.patch.object(fleet_deck, "default_catalog",
+                                   return_value="/af/identities/roles/catalog.json"):
+                fleet_deck.boot_placement(None)
+            read.assert_called_with("/af/runtime/hosts/registry.json")
+
+
 class FleetDeckTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="fleet-deck-test-")
@@ -160,7 +171,7 @@ class FleetDeckTest(unittest.TestCase):
         # Only passed on: no test here reaches it through ssh.
         self.agent = os.path.join(self.sock_dir, "agent")
 
-    def boot_placement(self):
+    def boot_placement(self, catalog=None):
         if self.placement is not None:
             return fabric_deck.parse_placement({"placement": self.placement})
         host = fleet_deck.local_host() or "testhost"
@@ -564,6 +575,20 @@ class FleetDeckTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 10, "no wait for a tab the deck never makes")
         self.assertEqual([login for _, logins in activate.call_args.args[1] for login in logins], ["coord"])
         self.assertFalse(any("not activated" in line for line in self.said), self.said)
+
+    def test_the_boot_and_stop_all_read_the_registry_of_the_deck_s_catalogue(self):
+        catalog = "/other/agent-fabric/identities/roles/catalog.json"
+        fleet = fleet_deck.DeckFleet(self.say, catalog=catalog)
+        with mock.patch.object(fleet_deck, "moveto_list", return_value="a-01 role\n"):
+            fleet.source()
+        fleet_deck.boot_placement.assert_called_with(catalog)
+        with mock.patch.object(fleet_deck, "DeckFleet", side_effect=RuntimeError("stop")) as made:
+            with self.assertRaises(RuntimeError):
+                fleet_deck.boot_fleet(self.say, [], catalog)
+            self.assertEqual(made.call_args.kwargs["catalog"], catalog)
+            with self.assertRaises(RuntimeError):
+                fleet_deck.stop_sessions(self.say, catalog)
+            self.assertEqual(made.call_args.kwargs["catalog"], catalog)
 
     def test_stop_all_ends_a_coordinator_in_c_level_last(self):
         listed = "coord fabric-coordinator agent-fabric\ncto architect-cto agent-fabric\nops devex-tooling x\n"

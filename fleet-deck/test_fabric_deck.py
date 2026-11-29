@@ -198,6 +198,24 @@ class Placement(unittest.TestCase):
             ("rust-ui-dev-01", None), ("backend-dev-01", None), ("fabric-probe-h2", "fabric-h2")])
         self.assertEqual(sum("develop-qzapp.local" in line for line in logs), 1, logs)
 
+    def test_a_host_the_registry_names_with_no_agent_on_it_keeps_its_name(self):
+        # Every agent moved to fabric-h2; moveto here still lists one of the
+        # same name: that login is fabric-h2's account, never entered here.
+        registry = {"hosts": {"develop-qzapp": {}, "fabric-h2": {}},
+                    "placement": {"backend-dev-01": "fabric-h2", "user": "develop-qzapp"},
+                    "kinds": {"user": "human"}}
+        source, logs = account_source(registry=registry)
+        self.assertEqual(source(), [Account("backend-dev-01", "backend-dev", host="fabric-h2", enterable=False)])
+        self.assertFalse(any("no host the hosts registry names" in line for line in logs), logs)
+
+    def test_prime_takes_another_hosts_accounts_from_placement_alone(self):
+        source, _ = account_source()
+        source.prime(fabric_deck.parse_placement(REGISTRY))
+        self.assertEqual(source.hosts, {"fabric-probe-h2": "fabric-h2"})
+        unknown, _ = account_source(host="develop-qzapp.local")
+        unknown.prime(fabric_deck.parse_placement(REGISTRY))
+        self.assertEqual(unknown.hosts, {}, "this host's name unknown: nothing is told apart yet")
+
     def test_a_login_placed_here_that_moveto_does_not_list_has_no_tab_as_before(self):
         registry = json.loads(json.dumps(REGISTRY))
         registry["placement"]["web-dev-01"] = "develop-qzapp"
@@ -3718,6 +3736,15 @@ class OtherHost(unittest.TestCase):
         self.assertFalse(fabric_deck.placed_there(elsewhere, "develop-qzapp", placed))
         self.assertFalse(fabric_deck.placed_there(here, "develop-qzapp", placed), "this host's: for_this_host")
         self.assertFalse(fabric_deck.placed_there(there, None, placed), "host unknown: every record is taken already")
+
+    def test_a_record_of_this_host_for_a_login_placed_elsewhere_is_not_mixed_in(self):
+        placed = {"probe-h2": "fabric-h2"}.get
+        line = lambda address: parse_state_line(json.dumps({"address": address, "ts": "2026-10-08T09:00:00Z"}))
+        takes = lambda address: fabric_deck.takes_record(line(address), "develop-qzapp", placed)
+        self.assertTrue(takes("fabric-h2/probe-h2"))
+        self.assertFalse(takes("develop-qzapp/probe-h2"), "a same-named account of this host")
+        self.assertTrue(takes("develop-qzapp/ui"))
+        self.assertFalse(takes("other/ui"))
 
 
 if __name__ == "__main__":

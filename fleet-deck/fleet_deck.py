@@ -328,9 +328,11 @@ def attach_mode() -> bool:
     return ATTACH in moveto_modes()
 
 
-def boot_placement() -> Placement:
-    """The registry the deck reads (fabric_deck.main's default)."""
-    return read_placement(registry_path(default_catalog()))
+def boot_placement(catalog: str | None = None) -> Placement:
+    """The registry the deck reads: the one of the catalogue it was started
+    with (deck_argv passes `catalog or default_catalog()`, and the deck
+    reads registry_path of it)."""
+    return read_placement(registry_path(catalog or default_catalog()))
 
 
 class DeckFleet:
@@ -349,7 +351,7 @@ class DeckFleet:
     attach open, its pane showing why."""
 
     def __init__(self, say: Callable[[str], None], exclude: Iterable[str] = (),
-                 attach: bool = False):
+                 attach: bool = False, catalog: str | None = None):
         self.attach = attach
         self.sleep: Callable[[float], None] = time.sleep
         # harness_lock's directory (None: the uid's own, the controller's too).
@@ -368,7 +370,7 @@ class DeckFleet:
         # The deck's own account list (fabric_deck.AccountSource), as the
         # boot needs it: only this host's accounts are activated here, and
         # one the deck makes no tab for is not waited for.
-        self.source = AccountSource(placement=lambda: boot_placement(), moveto_list=lambda: moveto_list(),
+        self.source = AccountSource(placement=lambda: boot_placement(catalog), moveto_list=lambda: moveto_list(),
                                     enters=lambda login: False, host=self.host,
                                     exclude=frozenset(self.exclude), log=say)
         self.harness: dict[str, str] = {}
@@ -597,8 +599,8 @@ def control_agents(op: str, say: Callable[[str], None]) -> bool | None:
     return result.returncode == 0
 
 
-def boot_fleet(say: Callable[[str], None], exclude: Iterable[str]) -> int:
-    fleet = DeckFleet(say, exclude, attach=attach_mode())
+def boot_fleet(say: Callable[[str], None], exclude: Iterable[str], catalog: str | None = None) -> int:
+    fleet = DeckFleet(say, exclude, attach=attach_mode(), catalog=catalog)
     fleet.await_tabs(TABS_READY_S)
     if not fleet.mapped:
         say(f"the deck's tabs could not be read within {TABS_READY_S}s: nothing was activated")
@@ -611,11 +613,11 @@ def boot_fleet(say: Callable[[str], None], exclude: Iterable[str]) -> int:
     return 0 if not outcome.skipped and not outcome.late else 1
 
 
-def stop_sessions(say: Callable[[str], None]) -> tuple[set[str], set[str]]:
+def stop_sessions(say: Callable[[str], None], catalog: str | None = None) -> tuple[set[str], set[str]]:
     """Every deck pane's session, in reverse boot order, tier by tier. The
     logins the deck has a harness pane for, and of those the ones whose
     session runs in the account's own server, which this does not stop."""
-    fleet = DeckFleet(say, attach=attach_mode())
+    fleet = DeckFleet(say, attach=attach_mode(), catalog=catalog)
     if fleet.attach:
         # Stopping them is their units' (stop_all's fabric-ctl all
         # harness-stop), never an attach's hang-up, which ends only the attach.
@@ -662,7 +664,7 @@ def stop_sessions(say: Callable[[str], None]) -> tuple[set[str], set[str]]:
     return set(fleet.harness), (set(fleet.harness) - own if fleet.attach else set())
 
 
-def stop_all(say: Callable[[str], None]) -> int:
+def stop_all(say: Callable[[str], None], catalog: str | None = None) -> int:
     """The reverse of a boot. The controller stops first although it is
     second in the boot's reverse: running, it would arm --wait again in each
     pane whose moveto ends."""
@@ -670,7 +672,7 @@ def stop_all(say: Callable[[str], None]) -> int:
     deck: set[str] = set()
     in_units: set[str] = set()
     if server_up():
-        deck, in_units = stop_sessions(say)
+        deck, in_units = stop_sessions(say, catalog)
         try:
             subprocess.run([BIN, "server", "stop"], capture_output=True, text=True, timeout=60)
         except (OSError, subprocess.SubprocessError) as error:  # the steps after still run
@@ -876,7 +878,7 @@ def start_unlocked(args, say: Callable[[str], None]) -> int:
         # the boot's attaches would find nothing to press.
         if attach_mode() and control_agents("harness-start", say) is False:
             say("some harness units did not start; going on with the panes")
-        return boot_fleet(say, args.exclude)
+        return boot_fleet(say, args.exclude, args.catalog)
     if args.verb == "attach":
         return attach()
     return 0
@@ -953,7 +955,7 @@ def main(argv: list[str] | None = None) -> int:
         return confirm_stop_all(say)
     if args.verb == "stop":
         if args.all:
-            return stop_all(say)
+            return stop_all(say, args.catalog)
         return 0 if stop_controller(say) else 1
     return start(args, say)
 
