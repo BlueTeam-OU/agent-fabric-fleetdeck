@@ -163,6 +163,13 @@ SAFE_LOGIN = re.compile(r"\A[a-z_][a-z0-9_-]{0,31}\Z")
 class Account:
     login: str
     role: str
+    # The host the registry places the account on when that is not the
+    # deck's own; None for an account of this host.
+    host: str | None = None
+    # Whether moveto enters it (`moveto <login> --print` says `via: ssh`):
+    # always so for an account of this host. One on another host it cannot
+    # enter yet gets a tab with its agent screen only.
+    enterable: bool = True
 
 
 def parse_moveto_list(text: str, exclude: Iterable[str]) -> list[Account]:
@@ -174,6 +181,174 @@ def parse_moveto_list(text: str, exclude: Iterable[str]) -> list[Account]:
         if len(fields) >= 2 and fields[0] not in excluded:
             accounts.append(Account(login=fields[0], role=fields[1]))
     return accounts
+
+
+# agent-fabric ADR-044: a placed login `kinds` names "human" is a person's
+# account, not an agent, and has no tab. Read as agent-fabric's
+# tools/fabric/fleet.py load_placements reads it, which the board uses.
+HUMAN = "human"
+
+
+def registry_path(catalog: str | None) -> str:
+    """The hosts registry of the agent-fabric checkout the role catalogue
+    is read from (<root>/identities/roles/catalog.json), else of
+    AGENT_FABRIC_ROOT, else of ~/projects/agent-fabric."""
+    if catalog:
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(catalog))))
+    else:
+        root = os.environ.get("AGENT_FABRIC_ROOT") or os.path.expanduser("~/projects/agent-fabric")
+    return os.path.join(root, "runtime", "hosts", "registry.json")
+
+
+@dataclass(frozen=True)
+class Placement:
+    """The registry's placement as the deck reads it: the agents by host,
+    the logins kinds marks human, and the entries that are no login and
+    host (each said once by the account source, never dropped unsaid)."""
+
+    agents: dict[str, str]
+    humans: frozenset[str] = frozenset()
+    malformed: tuple[str, ...] = ()
+    # The registry's host names (its `hosts`): a host with no agent placed
+    # on it is still one of them.
+    hosts: frozenset[str] = frozenset()
+
+
+def parse_placement(registry) -> Placement:
+    """ValueError for a registry that has no placement to read, or places
+    no agent: the fleet is never read as empty."""
+    placement = registry.get("placement") if isinstance(registry, dict) else None
+    if not isinstance(placement, dict):
+        raise ValueError("it has no placement")
+    kinds = registry.get("kinds")
+    kinds = kinds if isinstance(kinds, dict) else {}
+    agents, humans, malformed = {}, set(), []
+    for login, host in placement.items():
+        if not isinstance(host, str) or not host:
+            malformed.append(printable(repr(login)))
+        elif kinds.get(login) == HUMAN:
+            humans.add(login)
+        else:
+            agents[login] = host
+    if not agents:
+        raise ValueError("it places no agent")
+    hosts = registry.get("hosts")
+    return Placement(agents, frozenset(humans), tuple(malformed),
+                     frozenset(hosts) if isinstance(hosts, dict) else frozenset())
+
+
+def read_placement(path: str) -> Placement:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return parse_placement(json.load(handle))
+    except (OSError, ValueError) as error:  # JSONDecodeError is a ValueError
+        raise AccountsUnreadable(f"the hosts registry {path}: {error}") from None
+
+
+class AccountsUnreadable(RuntimeError):
+    """The account list could not be read; the deck keeps the last one."""
+
+
+@dataclass
+class AccountSource:
+    """The fleet's agents as the deck's accounts: every login the hosts
+    registry places, on any host, but the excluded ones (the deck's own
+    login, --exclude, a human). moveto --list supplies an account's role
+    and is the way into one of this host; a login it lists that the
+    registry places nowhere gets no tab, said once. Either read failing
+    fails the whole list: the deck keeps the one read before."""
+
+    placement: Callable[[], Placement]
+    moveto_list: Callable[[], str]
+    # Whether moveto enters a login of another host (moveto_enters).
+    enters: Callable[[str], bool]
+    # The deck's own host; None when it cannot be told: then an account
+    # moveto lists is this host's, any other one another host's.
+    host: str | None
+    exclude: frozenset[str]
+    log: Callable[[str], None]
+    said: set[str] = field(default_factory=set)
+    # login -> host of each account of another host at the last read.
+    hosts: dict[str, str] = field(default_factory=dict)
+    # Logins moveto has said it enters: not asked again, since a whole tab
+    # is never taken back to the screen alone.
+    entered: set[str] = field(default_factory=set)
+
+    def __call__(self) -> list[Account]:
+        read = self.placement()    # AccountsUnreadable when it cannot be read
+        try:
+            listed = parse_moveto_list(self.moveto_list(), exclude=self.exclude)
+        except Exception as error:
+            raise AccountsUnreadable(f"moveto --list: {error}") from None
+        placed = {login: host for login, host in read.agents.items() if login not in self.exclude}
+        roles = {a.login: a.role for a in listed}
+        host = self.local_name(read)
+        reasons = {login: "the hosts registry places it on no host" for login in roles.keys() - placed.keys()}
+        reasons.update({login: "the hosts registry's kinds marks it human"
+                        for login in roles.keys() & read.humans})
+        reasons = {login: why for login, why in reasons.items() if login not in self.exclude}
+        # Said again should the reason change, or end and come back.
+        said = {f"{login}:{why}" for login, why in reasons.items()}
+        for login, why in sorted(reasons.items()):
+            if f"{login}:{why}" not in self.said:
+                self.log(f"{login}: moveto lists it, {why}; no tab for it")
+        for entry in read.malformed:
+            self._once(f"malformed:{entry}", f"the hosts registry places {entry} on no host name; no tab for it")
+        self.said = {key for key in self.said if key.startswith(("host:", "malformed:"))} | said
+
+        def here(login: str) -> bool:
+            return placed[login] == host if host is not None else login in roles
+
+        # Accounts of this host in moveto's order, as before the registry,
+        # then the other hosts', by host and login. A login placed here that
+        # moveto does not list (its account not made yet, or no clone in it)
+        # has no tab, as before the registry.
+        accounts = [a for a in listed if a.login in placed and here(a.login)]
+        self.entered &= placed.keys()
+        for login in sorted(placed, key=lambda login: (placed[login], login)):
+            if here(login):
+                continue
+            if login not in self.entered and self.enters(login):
+                self.entered.add(login)
+            accounts.append(Account(login, roles.get(login, UNBOUND), host=placed[login],
+                                    enterable=login in self.entered))
+        self.hosts = {a.login: a.host for a in accounts if a.host is not None}
+        return accounts
+
+    def local_name(self, read: Placement) -> str | None:
+        """This host's name as the registry knows it, or None. A host the
+        registry names, with or without an agent placed on it, keeps its
+        name: a login placed elsewhere is another host's account even when
+        moveto lists one of that name here. A name the registry does not
+        know is said once, and the accounts moveto lists are this host's:
+        taken by name, every one would read as another host's."""
+        # A host an agent is placed on is one too, whether `hosts` lists it or not.
+        known = read.hosts | frozenset(read.agents.values())
+        if self.host is None or self.host in known:
+            self.said = {key for key in self.said if not key.startswith("host:")}
+            return self.host
+        self._once(f"host:{self.host}", f"this host ({self.host}) is no host the hosts registry names; "
+                   "the accounts moveto lists are taken as this host's")
+        return None
+
+    def prime(self, read: Placement) -> None:
+        """Which accounts are another host's, before the first whole read
+        (which also needs moveto): by placement alone, when this host's
+        name is known to the registry."""
+        host = self.local_name(read)
+        if host is not None:
+            self.hosts = {login: placed for login, placed in read.agents.items()
+                          if placed != host and login not in self.exclude}
+
+    def _once(self, key: str, line: str) -> None:
+        if key not in self.said:
+            self.said.add(key)
+            self.log(line)
+
+    def placed_on(self, login: str) -> str | None:
+        """The host of an account of another host; None for one of this
+        host, or one not placed."""
+        return self.hosts.get(login)
 
 
 def seed_workspace(role: str, catalog: dict | None) -> str:
@@ -217,6 +392,10 @@ class AccountTab:
     # label, a role's label repeated): a tab with any is not shown one pane
     # at a time, since its second row (ui.pane_tabs) does not appear.
     extra: int = 0
+    # Its one pane is the agent pane: the tab of an account of another host
+    # that moveto cannot enter yet. Undetermined too, so an account of this
+    # host never takes such a tab for its own.
+    view_only: bool = False
 
 
 def read_tab(login: str, tab_id: str, workspace_id: str, panes: list[PaneInfo]) -> AccountTab:
@@ -225,7 +404,8 @@ def read_tab(login: str, tab_id: str, workspace_id: str, panes: list[PaneInfo]) 
         return AccountTab(login, tab_id, workspace_id, by_role, extra=len(panes) - len(by_role))
     if len(panes) == 1 and not panes[0].label:
         return AccountTab(login, tab_id, workspace_id, by_role, adopt=panes[0].pane_id)
-    return AccountTab(login, tab_id, workspace_id, by_role, undetermined=True)
+    return AccountTab(login, tab_id, workspace_id, by_role, undetermined=True,
+                      view_only=len(panes) == 1 and AGENT in by_role)
 
 
 # ------------------------------------------------------------- the stream
@@ -317,6 +497,31 @@ def for_this_host(record: StateRecord | None, host: str | None) -> bool:
     """Whether a stream record describes an account on the deck's own host.
     With the host unknown every record is taken, as before hosts mattered."""
     return record is not None and (host is None or record.host == host)
+
+
+def placed_there(record: StateRecord | None, host: str | None,
+                 placed_on: Callable[[str], str | None]) -> bool:
+    """Whether a stream record describes an account of another host, from
+    the host the registry places it on: such an account reports from
+    there, and the same login on any other host is another account."""
+    return (record is not None and host is not None and record.host != host
+            and placed_on(record.login) == record.host)
+
+
+def takes_record(record: StateRecord | None, host: str | None,
+                 placed_on: Callable[[str], str | None]) -> bool:
+    """Whether the deck takes a stream record: one of this host's account,
+    or of another host's account from the host it is placed on. A record
+    of this host for a login placed on another is of another account of
+    the same name, never mixed into that one's."""
+    if record is None:
+        return False
+    if host is None:
+        # This host's name unknown: every record is taken, as before hosts
+        # mattered, but an account of another host's only from there.
+        return placed_on(record.login) in (None, record.host)
+    return ((for_this_host(record, host) and placed_on(record.login) is None)
+            or placed_there(record, host, placed_on))
 
 
 def live_of(record: StateRecord | None, now_utc: datetime.datetime) -> Live | None:
@@ -1148,6 +1353,9 @@ class Deck:
     loaded: bool = False
     instance: tuple[int, int] | None = None
     placed: set[str] = field(default_factory=set)
+    # Accounts of another host whose tab shows their agent screen only:
+    # moveto could not enter them when it was made.
+    view_only: set[str] = field(default_factory=set)
     unarmed: set[str] = field(default_factory=set)
     said: set[str] = field(default_factory=set)
     mapped_at: float | None = None
@@ -1274,7 +1482,7 @@ class Deck:
         # the list as a map read does.
         accounts = self._listed(now, whole=only is None)
         if accounts is None and only is not None:
-            # moveto --list failed, not herdr: the accounts stay in retry.
+            # The account list failed, not herdr: the accounts stay in retry.
             return
         tabs = self._tabs({a.login for a in accounts}) if accounts is not None else None
         if tabs is None:
@@ -1371,9 +1579,20 @@ class Deck:
         if not SAFE_LOGIN.match(login):
             self._say(login, f"{login!r}: not a plain login; its tab is left alone")
             return True
-        if tab is not None and not tab.undetermined:
+        if account.host is not None:
+            if tab is not None and tab.view_only and account.enterable:
+                # moveto enters it now: its agent-screen-only tab makes way
+                # for a whole one, made below.
+                self._drop_agent_pane(login)
+                self.view_only.discard(login)
+                self.herdr.call("tab", "close", tab.tab_id)
+                self.log(f"{login} on {account.host}: moveto enters it now; its tab is made whole")
+                tab = None
+            elif not account.enterable and (tab is None or tab.view_only or tab.adopt is not None):
+                return self._restore_view_only(account, tab, spare, now)
+        elif tab is not None and not tab.undetermined:
             tab = self._to_role_workspace(account, tab, workspace_labels)
-        if tab is None and account.role == UNBOUND:
+        if tab is None and account.role == UNBOUND and account.host is None:
             if first_setup:
                 self.seed_on_bind.add(login)
             # Its role's group is known as soon as the role is bound, so the
@@ -1383,14 +1602,15 @@ class Deck:
                       f"role's workspace once one is (fabric-role bind, as {login})")
             return False
         if tab is None:
-            seeded = seed_workspace(account.role, self.catalog)
-            first = first_setup or login in self.seed_on_bind
-            label = seeded if first or seeded in workspace_labels else NEW_WORKSPACE
-            workspace = ensure_workspace(self.herdr, label, self.cwd, spare)
-            made = self.herdr.call("tab", "create", "--workspace", workspace, "--cwd", self.cwd,
-                                   "--label", login, "--no-focus")
-            tab = AccountTab(login, made["tab"]["tab_id"], workspace, {},
-                             adopt=made["root_pane"]["pane_id"])
+            if account.host is not None:
+                # Another host's account: its workspace is its host's, which
+                # names where it runs; its role may not be known here.
+                label = account.host
+            else:
+                seeded = seed_workspace(account.role, self.catalog)
+                first = first_setup or login in self.seed_on_bind
+                label = seeded if first or seeded in workspace_labels else NEW_WORKSPACE
+            tab = self._new_tab(login, ensure_workspace(self.herdr, label, self.cwd, spare))
             self.seed_on_bind.discard(login)
         if tab.undetermined:
             self._say(login, f"{login}: its tab was split by hand and has no harness pane; left alone")
@@ -1445,6 +1665,30 @@ class Deck:
                 self.tracks[login] = attached(self.live(login))
             else:
                 self.tracks[login] = classify(seen, self.live(login)) or Track(State.IDLE)
+        return True
+
+    def _new_tab(self, login: str, workspace: str) -> AccountTab:
+        made = self.herdr.call("tab", "create", "--workspace", workspace, "--cwd", self.cwd,
+                               "--label", login, "--no-focus")
+        return AccountTab(login, made["tab"]["tab_id"], workspace, {}, adopt=made["root_pane"]["pane_id"])
+
+    def _restore_view_only(self, account, tab, spare, now) -> bool:
+        """An account of another host that moveto cannot enter yet: a tab in
+        its host's workspace with one pane, its agent screen, and no shell
+        to type into. Made whole once moveto enters it (_refresh)."""
+        login = account.login
+        if tab is None:
+            tab = self._new_tab(login, ensure_workspace(self.herdr, account.host, self.cwd, spare))
+        if tab.adopt is not None:
+            self.herdr.call("pane", "rename", tab.adopt, AGENT)
+            pane = tab.adopt
+        else:
+            pane = tab.panes[AGENT]
+        self.agent_pane[login] = pane
+        self.view_only.add(login)
+        self.waiting.setdefault((login, pane, VIEW), now)
+        self._say(f"{login}:view-only", f"{login} on {account.host}: moveto cannot enter it yet; "
+                  "its tab shows its agent screen only")
         return True
 
     def _to_role_workspace(self, account, tab: AccountTab, workspace_labels) -> AccountTab:
@@ -1879,7 +2123,7 @@ class Deck:
         self.mapped_at = now
         accounts = self._listed(now)
         if accounts is None:
-            # moveto --list failed, not herdr: the map read last stays.
+            # The account list failed, not herdr: the map read last stays.
             return not self.lost
         tabs = self._tabs({a.login for a in accounts}, quiet=self.lost)
         if tabs is None:
@@ -1901,6 +2145,9 @@ class Deck:
         self.placed = {a.login for a in accounts}
         self.retry &= self.placed
         self.seed_on_bind &= self.placed
+        self.view_only &= self.placed
+        # One moveto enters now is restored whole at this read.
+        self.retry |= self.view_only & {a.login for a in accounts if a.enterable}
         # An account placed while the deck runs gets its tab now; one whose
         # harness a person closed stays closed until the next restore.
         self.retry |= newly
@@ -1930,7 +2177,7 @@ class Deck:
         """The account's panes are followed no more, until a restore. A pane
         the deck reported into gives back the agent row, name and labels the
         deck set, so a pane that is still there (relabelled, or its account
-        gone from moveto --list) does not keep them. Whether its session was
+        gone from the account list) does not keep them. Whether its session was
         running (`befores`, `unsettled`) is kept."""
         pane = self.harness_pane.get(login)
         if pane is not None and login in self.sent:
@@ -2266,8 +2513,12 @@ class Deck:
         except Exception as error:
             # listed_at stays: the next map read reads the list again.
             self.list_failed_at = now
-            self.log(f"cannot read the accounts (moveto --list): {printable(str(error))}")
+            # Said once per reason: a read that keeps failing is tried at
+            # every look, and the log would carry it every 2 s.
+            why = printable(str(error))
+            self._say(f"accounts:{why}", f"cannot read the accounts: {why}")
             return None
+        self.said = {key for key in self.said if not key.startswith("accounts:")}
         self.account_list, self.listed_at = accounts, now
         return accounts
 
@@ -2549,6 +2800,20 @@ def moveto_list() -> str:
     ).stdout
 
 
+def moveto_enters(login: str) -> bool:
+    """Whether moveto enters an account of another host: it answers
+    `moveto <login> --print` with `via: ssh` once it reaches that host's
+    pinned sshd (agent-fabric ADR-048). Today's moveto refuses a login
+    this host has no account for: a tab with its agent screen only, until
+    it answers. Any failure is "not yet", asked again at the next read."""
+    try:
+        result = subprocess.run(["moveto", login, "--print"], capture_output=True, text=True,
+                                timeout=30, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and "via: ssh" in result.stdout.splitlines()
+
+
 def moveto_modes() -> frozenset[str]:
     """The modes this host's moveto has. agent-fabric's activation PR adds
     --wait and --watch, and fabric-resume's second-session refusal with
@@ -2761,6 +3026,8 @@ def main(argv: list[str] | None = None) -> int:
         description="Fleet Deck: every agent account's herdr tab, restored and followed.",
     )
     parser.add_argument("--catalog", help="the role catalogue (identities/roles/catalog.json)")
+    parser.add_argument("--registry", help="the hosts registry whose placement lists the accounts "
+                        "(default: runtime/hosts/registry.json of the catalogue's agent-fabric checkout)")
     parser.add_argument("--exclude", action="append", default=[], help="a login to leave out")
     parser.add_argument("--cwd", default=os.path.expanduser("~/projects"))
     parser.add_argument("--no-fleet-tab", action="store_true",
@@ -2788,13 +3055,21 @@ def main(argv: list[str] | None = None) -> int:
             "state records of the same login on other hosts may be mixed in")
     records = StreamRecords()
     woken = threading.Event()
+    exclude = {getpass.getuser(), *args.exclude}
+    registry = args.registry or registry_path(args.catalog)
+    source = AccountSource(placement=lambda: read_placement(registry), moveto_list=moveto_list,
+                           enters=moveto_enters, host=host, exclude=frozenset(exclude), log=log)
 
     def take(raw: str) -> None:
         record = parse_state_line(raw)
-        if for_this_host(record, host):
+        if takes_record(record, host, source.placed_on):
             records[record.login] = record
             woken.set()
 
+    with contextlib.suppress(AccountsUnreadable):
+        # Before the snapshot, so its records of other hosts' accounts are
+        # taken too; the deck's first look reads the whole list again.
+        source.prime(read_placement(registry))
     lines = states_snapshot(log)
     hosts = {r.host for r in map(parse_state_line, lines) if r is not None}
     if host is not None and hosts and host not in hosts:
@@ -2804,7 +3079,6 @@ def main(argv: list[str] | None = None) -> int:
     for line in lines:
         take(line)
 
-    exclude = {getpass.getuser(), *args.exclude}
     path = befores_path()
     socket_path = herdr_socket_path()
     modes = moveto_modes()
@@ -2816,7 +3090,7 @@ def main(argv: list[str] | None = None) -> int:
     config = herdr_config_path()
     deck = Deck(
         herdr=Herdr(),
-        accounts=lambda: parse_moveto_list(moveto_list(), exclude=exclude),
+        accounts=source,
         records=records,
         modes=modes,
         cwd=args.cwd,
