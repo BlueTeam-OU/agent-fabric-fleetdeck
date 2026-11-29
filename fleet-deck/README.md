@@ -262,14 +262,35 @@ is one the check does not cover.
 ## Restore
 
 When the deck starts, and whenever FleetDeck's server comes back after being
-lost or replaced, every placed account (`moveto --list`, without the
-deck's own login) gets its tab. The account list is read again every
+lost or replaced, every placed account gets its tab: every login the hosts
+registry's `placement` names, on any host, but the deck's own login, a
+login `--exclude` names, and one `kinds` marks `human` (agent-fabric
+ADR-044). The registry is `runtime/hosts/registry.json` of the
+agent-fabric checkout the role catalogue is read from (`--registry`
+names another). `moveto --list` still gives an account's role and is the
+way into an account of this host; a login it lists that the registry
+places nowhere gets no tab, said once in the deck's log, and a login
+placed on this host that it does not list gets none either, as before.
+The account list is read again every
 60 s and the tab map every 10 s: `moveto --list` runs a sudo per account,
 and at the map's pace it was most of the controller's CPU. So an account
 placed, removed or bound while the deck runs is seen within 60 s, and a
 placed one gets its tab then. One whose restore failed part-way is
 restored again whole within 10 s, and is followed in nothing until then.
-A failed list read is tried again at the next map read.
+A failed list read (a registry that cannot be read, has no placement or
+places no agent, or a failing `moveto --list`) is said, the list read
+last is kept, and it is tried again at the next map read: the list is
+never read as empty.
+- **An account of another host.** Its tab is in a workspace named after
+  its host, whatever its role. The deck asks `moveto <login> --print`
+  at each list read; while that does not answer `via: ssh` (today's moveto
+  enters only accounts of this host), the tab holds one pane, the agent's
+  screen, with no shell, and the deck's log says once that moveto cannot
+  enter it yet. Once moveto answers `via: ssh` (it reaches that host's
+  pinned sshd, agent-fabric ADR-048), that tab is closed and a whole one
+  made, entered by the same moveto words as any other; a whole tab is
+  never taken back to the screen alone. Its state records are taken
+  from the host the registry places it on.
 - **The tab.** A missing tab is created. On a host's first setup the role
   catalogue's group seeds the workspace; afterwards a new account goes to
   its group's workspace if one still exists, else to `New`. An account
@@ -441,7 +462,8 @@ blocked`) sounds as any agent that needs attention does.
     them (`docs/fleetdeck/IDENTITY.md`).
   - A different or unreadable instance is a loss of FleetDeck, and its next
     answer is a restore.
-  - A failing `moveto --list` is not a loss: the last tab map stays.
+  - A failing account list (`moveto --list`, the hosts registry) is not
+    a loss: the last tab map stays.
 - **What the deck does to panes:** it starts a fixed `moveto <account>
   [--wait|--resume|--watch]` only in the operator's own bare shell. While
   moveto runs, it never types into a pane, sends a key or closes one. A
@@ -575,7 +597,7 @@ to decide `--resume`.
 - **A fall still pending when the deck stops** is kept with its server
   instance. At the next start it settles only if that same server is
   still running.
-- **An account that leaves `moveto --list`** is dropped at the next write.
+- **An account that leaves the account list** is dropped at the next write.
 
 ## Views
 

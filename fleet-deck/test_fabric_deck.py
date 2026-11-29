@@ -1,3 +1,4 @@
+import dataclasses
 import datetime
 import json
 import os
@@ -92,6 +93,140 @@ class ParseMovetoList(unittest.TestCase):
             parse_moveto_list(text, exclude={"user"}),
             [Account("rust-ui-dev-01", "rust-ui-dev")],
         )
+
+
+MOVETO_LIST = (
+    "user               fabric-coordinator  agent-fabric\n"
+    "rust-ui-dev-01     rust-ui-dev         herdr\n"
+    "backend-dev-01     backend-dev         interweave\n"
+    "fabric-probe       -                   \n"
+)
+REGISTRY = {
+    "placement": {
+        "user": "develop-qzapp",
+        "backend-dev-01": "develop-qzapp",
+        "rust-ui-dev-01": "develop-qzapp",
+        "fabric-probe-h2": "fabric-h2",
+        "owner-h2": "fabric-h2",
+    },
+    "kinds": {"owner-h2": "human"},
+}
+
+
+def account_source(registry=REGISTRY, listing=MOVETO_LIST, host="develop-qzapp", enters=()):
+    logs = []
+    source = fabric_deck.AccountSource(
+        placement=lambda: fabric_deck.parse_placement(registry),
+        moveto_list=lambda: listing,
+        enters=lambda login: login in enters,
+        host=host,
+        exclude=frozenset({"user"}),
+        log=logs.append,
+    )
+    return source, logs
+
+
+class Placement(unittest.TestCase):
+    def test_every_placed_agent_on_any_host_is_an_account_humans_and_the_deck_login_not(self):
+        source, _ = account_source()
+        self.assertEqual(source(), [
+            Account("rust-ui-dev-01", "rust-ui-dev"),
+            Account("backend-dev-01", "backend-dev"),
+            Account("fabric-probe-h2", UNBOUND, host="fabric-h2", enterable=False),
+        ])
+        self.assertEqual(source.placed_on("fabric-probe-h2"), "fabric-h2")
+
+    def test_another_hosts_account_is_enterable_once_moveto_says_it_enters_it(self):
+        source, _ = account_source(enters={"fabric-probe-h2"})
+        self.assertEqual(source()[-1], Account("fabric-probe-h2", UNBOUND, host="fabric-h2", enterable=True))
+
+    def test_moveto_is_asked_until_it_enters_and_not_after(self):
+        asked, answer = [], [False]
+        source, _ = account_source()
+        source.enters = lambda login: asked.append(login) is None and answer[0]
+        source()
+        answer[0] = True
+        self.assertTrue(source()[-1].enterable)
+        answer[0] = False
+        self.assertTrue(source()[-1].enterable, "not taken back")
+        self.assertEqual(asked, ["fabric-probe-h2", "fabric-probe-h2"])
+
+    def test_a_login_moveto_lists_but_the_registry_places_nowhere_has_no_tab_said_once(self):
+        source, logs = account_source()
+        source()
+        source()
+        self.assertNotIn("fabric-probe", [a.login for a in source()])
+        said = [line for line in logs if line.startswith("fabric-probe:")]
+        self.assertEqual(len(said), 1, logs)
+        self.assertIn("places it on no host", said[0])
+
+    def test_unplaced_again_after_being_placed_is_said_again(self):
+        registry = json.loads(json.dumps(REGISTRY))
+        source, logs = account_source(registry=registry)
+        source()
+        registry["placement"]["fabric-probe"] = "develop-qzapp"
+        self.assertIn("fabric-probe", [a.login for a in source()])
+        del registry["placement"]["fabric-probe"]
+        source()
+        self.assertEqual(sum(line.startswith("fabric-probe:") for line in logs), 2)
+
+    def test_a_login_placed_here_that_moveto_does_not_list_has_no_tab_as_before(self):
+        registry = json.loads(json.dumps(REGISTRY))
+        registry["placement"]["web-dev-01"] = "develop-qzapp"
+        source, _ = account_source(registry=registry)
+        self.assertNotIn("web-dev-01", [a.login for a in source()])
+
+    def test_with_the_host_unknown_what_moveto_lists_is_this_hosts(self):
+        source, _ = account_source(host=None)
+        self.assertEqual([(a.login, a.host) for a in source()], [
+            ("rust-ui-dev-01", None), ("backend-dev-01", None), ("fabric-probe-h2", "fabric-h2")])
+
+    def test_a_registry_with_no_placement_or_no_agent_placed_is_unreadable_never_empty(self):
+        for registry in ({}, {"placement": []}, {"placement": {}}, {"placement": {"owner": "h"},
+                                                                     "kinds": {"owner": "human"}}):
+            with self.subTest(registry=registry), self.assertRaises(ValueError):
+                fabric_deck.parse_placement(registry)
+
+    def test_an_unreadable_registry_or_moveto_list_fails_the_whole_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "registry.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("{not json")
+            with self.assertRaisesRegex(fabric_deck.AccountsUnreadable, "hosts registry"):
+                fabric_deck.read_placement(path)
+            with self.assertRaisesRegex(fabric_deck.AccountsUnreadable, "hosts registry"):
+                fabric_deck.read_placement(os.path.join(directory, "missing.json"))
+
+        def fails():
+            raise subprocess.CalledProcessError(1, ["moveto", "--list"])
+        source, _ = account_source()
+        source.moveto_list = fails
+        with self.assertRaisesRegex(fabric_deck.AccountsUnreadable, "moveto --list"):
+            source()
+
+    def test_the_registry_is_the_catalogues_checkouts(self):
+        self.assertEqual(fabric_deck.registry_path("/r/agent-fabric/identities/roles/catalog.json"),
+                         "/r/agent-fabric/runtime/hosts/registry.json")
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": "/af"}):
+            self.assertEqual(fabric_deck.registry_path(None), "/af/runtime/hosts/registry.json")
+
+
+class MovetoEnters(unittest.TestCase):
+    def enters(self, script):
+        with tempfile.TemporaryDirectory() as directory:
+            if script is not None:
+                path = os.path.join(directory, "moveto")
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write("#!/bin/sh\n" + script)
+                os.chmod(path, 0o755)
+            with mock.patch.dict(os.environ, {"PATH": directory}):
+                return fabric_deck.moveto_enters("fabric-probe-h2")
+
+    def test_only_a_print_that_says_via_ssh_enters(self):
+        self.assertTrue(self.enters('[ "$2" = --print ] && printf "/home/x/projects\\ntitle: x\\nvia: ssh\\n"\n'))
+        self.assertFalse(self.enters('printf "/home/x/projects\\ntitle: x\\n"\n'), "a sudo entry is no remote one")
+        self.assertFalse(self.enters('echo "moveto: no such account: fabric-probe-h2" >&2; exit 1\n'))
+        self.assertFalse(self.enters(None), "no moveto at all")
 
 
 class Seed(unittest.TestCase):
@@ -3438,6 +3573,119 @@ class TypedAtBareShell(unittest.TestCase):
         first.join(5)
         self.assertFalse(typed)
         self.assertEqual(second, [], "nothing typed after the attach")
+
+
+REMOTE = Account("probe-h2", UNBOUND, host="fabric-h2", enterable=False)
+
+
+def remote_deck(enterable=False, **kwargs):
+    """A deck with one account of this host (ui) and one placed on
+    fabric-h2, whose entry the test switches."""
+    h = Harness(**kwargs)
+    h.remote = dataclasses.replace(REMOTE, enterable=enterable)
+    h.deck.accounts = lambda: [Account("ui", "rust-ui-dev"), h.remote]
+    return h
+
+
+def tab_of(h, login):
+    """(workspace label, the tab's pane labels) of the tab labelled login."""
+    labels = {w["workspace_id"]: w["label"] for w in h.herdr.workspace_list}
+    for workspace, tabs in h.herdr.tabs.items():
+        for tab in tabs:
+            if tab["label"] == login:
+                return labels[workspace], sorted(p["label"] for p in h.herdr.panes.values()
+                                                 if p["tab_id"] == tab["tab_id"])
+    return None
+
+
+def tab_id_of(h, login):
+    return next(t["tab_id"] for tabs in h.herdr.tabs.values() for t in tabs if t["label"] == login)
+
+
+class OtherHost(unittest.TestCase):
+    def test_an_account_moveto_cannot_enter_gets_its_agent_screen_only_in_its_hosts_workspace(self):
+        h = remote_deck(catalog=CATALOG)
+        h.deck.restore(0)
+        self.assertEqual(tab_of(h, "probe-h2"), ("fabric-h2", ["agent"]))
+        self.assertEqual(tab_of(h, "ui"), ("Rust Developer", ["agent", "harness", "shell", "status"]),
+                         "this host's account as before")
+        agent = h.deck.agent_pane["probe-h2"]
+        h.deck.follow(1)
+        self.assertEqual(h.herdr.runs(agent), [agent_view_command("probe-h2", start=MARK)])
+        self.assertFalse(any("probe-h2" in run and "moveto" in run for run in h.herdr.runs()),
+                         "no moveto is typed for it")
+        self.assertNotIn("probe-h2", h.deck.harness_pane)
+        h.deck.follow(h.at(ACCOUNT_LIST_REFRESH_S + 1))
+        said = [line for line in h.logs if "moveto cannot enter it yet" in line]
+        self.assertEqual(len(said), 1, h.logs)
+        self.assertIn("probe-h2 on fabric-h2", said[0])
+
+    def test_its_tab_is_made_whole_once_moveto_enters_it(self):
+        h = remote_deck()
+        h.deck.restore(0)
+        h.deck.follow(1)
+        h.remote = dataclasses.replace(h.remote, enterable=True)
+        h.deck.follow(h.at(ACCOUNT_LIST_REFRESH_S + 1))
+        self.assertEqual(tab_of(h, "probe-h2"), ("fabric-h2", ["agent", "harness", "shell", "status"]))
+        self.assertEqual(sum(t["label"] == "probe-h2" for tabs in h.herdr.tabs.values() for t in tabs), 1,
+                         "the agent-screen-only tab was closed")
+        self.assertIn("probe-h2", h.deck.harness_pane)
+        self.assertNotIn("probe-h2", h.deck.view_only)
+        h.herdr.focused_tab = tab_id_of(h, "probe-h2")
+        h.deck.follow(h.at(ACCOUNT_LIST_REFRESH_S + 2))
+        self.assertIn("moveto probe-h2 --watch", h.herdr.runs(), "entered by the same moveto words")
+        self.assertTrue(any("moveto enters it now" in line for line in h.logs))
+
+    def test_an_account_moveto_enters_from_the_start_gets_a_whole_tab_in_its_hosts_workspace(self):
+        h = remote_deck(enterable=True, catalog=CATALOG)
+        h.remote = dataclasses.replace(h.remote, role="rust-ui-dev")
+        h.deck.restore(0)
+        self.assertEqual(tab_of(h, "probe-h2"), ("fabric-h2", ["agent", "harness", "shell", "status"]))
+
+    def test_a_whole_tab_is_kept_when_moveto_stops_entering_it(self):
+        h = remote_deck(enterable=True)
+        h.deck.restore(0)
+        h.remote = dataclasses.replace(h.remote, enterable=False)
+        h.deck.restore(h.at(ACCOUNT_LIST_REFRESH_S + 1))
+        self.assertEqual(tab_of(h, "probe-h2"), ("fabric-h2", ["agent", "harness", "shell", "status"]))
+        self.assertNotIn("probe-h2", h.deck.view_only)
+
+    def test_its_agent_screen_only_tab_is_never_paused_or_taken_by_focus(self):
+        h = remote_deck()
+        h.deck.restore(0)
+        h.deck.follow(1)
+        agent = h.deck.agent_pane["probe-h2"]
+        h.herdr.focused_tab = tab_id_of(h, "probe-h2")
+        h.deck.follow(h.at(2))
+        h.herdr.focused_tab = tab_id_of(h, "ui")
+        h.deck.follow(h.at(3))
+        self.assertNotIn(agent, h.deck.pausing)
+        self.assertNotIn("probe-h2", h.deck.to_pause)
+        self.assertEqual(len(h.herdr.runs(agent)), 1, "its screen only, started once")
+
+    def test_an_unreadable_account_list_keeps_the_last_tabs_and_says_why(self):
+        h = remote_deck()
+        h.deck.restore(0)
+        before = (tab_of(h, "ui"), tab_of(h, "probe-h2"))
+
+        def unreadable():
+            raise fabric_deck.AccountsUnreadable("the hosts registry /r/registry.json: it has no placement")
+        h.deck.accounts = unreadable
+        h.deck.follow(h.at(ACCOUNT_LIST_REFRESH_S + 1))
+        self.assertEqual((tab_of(h, "ui"), tab_of(h, "probe-h2")), before)
+        self.assertEqual(h.deck.placed, {"ui", "probe-h2"}, "never read as empty")
+        self.assertTrue(any(line.startswith("cannot read the accounts: the hosts registry") for line in h.logs),
+                        h.logs)
+
+    def test_its_state_records_are_taken_from_the_host_it_is_placed_on_only(self):
+        placed = {"probe-h2": "fabric-h2"}.get
+        there = parse_state_line(json.dumps({"address": "fabric-h2/probe-h2", "ts": "2026-10-08T09:00:00Z"}))
+        elsewhere = parse_state_line(json.dumps({"address": "other/probe-h2", "ts": "2026-10-08T09:00:00Z"}))
+        here = parse_state_line(json.dumps({"address": "develop-qzapp/ui", "ts": "2026-10-08T09:00:00Z"}))
+        self.assertTrue(fabric_deck.placed_there(there, "develop-qzapp", placed))
+        self.assertFalse(fabric_deck.placed_there(elsewhere, "develop-qzapp", placed))
+        self.assertFalse(fabric_deck.placed_there(here, "develop-qzapp", placed), "this host's: for_this_host")
+        self.assertFalse(fabric_deck.placed_there(there, None, placed), "host unknown: every record is taken already")
 
 
 if __name__ == "__main__":
