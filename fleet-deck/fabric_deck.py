@@ -322,7 +322,8 @@ class AccountSource:
         moveto lists one of that name here. A name the registry does not
         know is said once, and the accounts moveto lists are this host's:
         taken by name, every one would read as another host's."""
-        known = read.hosts or frozenset(read.agents.values())
+        # A host an agent is placed on is one too, whether `hosts` lists it or not.
+        known = read.hosts | frozenset(read.agents.values())
         if self.host is None or self.host in known:
             self.said = {key for key in self.said if not key.startswith("host:")}
             return self.host
@@ -513,6 +514,12 @@ def takes_record(record: StateRecord | None, host: str | None,
     or of another host's account from the host it is placed on. A record
     of this host for a login placed on another is of another account of
     the same name, never mixed into that one's."""
+    if record is None:
+        return False
+    if host is None:
+        # This host's name unknown: every record is taken, as before hosts
+        # mattered, but an account of another host's only from there.
+        return placed_on(record.login) in (None, record.host)
     return ((for_this_host(record, host) and placed_on(record.login) is None)
             or placed_there(record, host, placed_on))
 

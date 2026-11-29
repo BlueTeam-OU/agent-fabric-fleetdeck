@@ -3745,6 +3745,18 @@ class OtherHost(unittest.TestCase):
         self.assertFalse(takes("develop-qzapp/probe-h2"), "a same-named account of this host")
         self.assertTrue(takes("develop-qzapp/ui"))
         self.assertFalse(takes("other/ui"))
+        unknown = lambda address: fabric_deck.takes_record(line(address), None, placed)
+        self.assertTrue(unknown("fabric-h2/probe-h2"), "this host unnamed: from its placed host still")
+        self.assertFalse(unknown("develop-qzapp/probe-h2"))
+        self.assertTrue(unknown("develop-qzapp/ui"), "every other record, as before hosts mattered")
+
+    def test_a_host_an_agent_is_placed_on_is_known_though_hosts_omits_it(self):
+        registry = {"hosts": {"fabric-h2": {}},
+                    "placement": {"rust-ui-dev-01": "develop-qzapp", "backend-dev-01": "fabric-h2"}}
+        source, logs = account_source(registry=registry)
+        self.assertEqual([(a.login, a.host) for a in source()],
+                         [("rust-ui-dev-01", None), ("backend-dev-01", "fabric-h2")])
+        self.assertFalse(any("no host the hosts registry names" in line for line in logs), logs)
 
 
 if __name__ == "__main__":
