@@ -3735,7 +3735,7 @@ class OtherHost(unittest.TestCase):
         self.assertTrue(fabric_deck.placed_there(there, "develop-qzapp", placed))
         self.assertFalse(fabric_deck.placed_there(elsewhere, "develop-qzapp", placed))
         self.assertFalse(fabric_deck.placed_there(here, "develop-qzapp", placed), "this host's: for_this_host")
-        self.assertFalse(fabric_deck.placed_there(there, None, placed), "host unknown: every record is taken already")
+        self.assertFalse(fabric_deck.placed_there(there, None, placed), "host unknown: takes_record decides")
 
     def test_a_record_of_this_host_for_a_login_placed_elsewhere_is_not_mixed_in(self):
         placed = {"probe-h2": "fabric-h2"}.get
