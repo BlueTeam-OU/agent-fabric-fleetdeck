@@ -2219,6 +2219,37 @@ class Follow(unittest.TestCase):
                          "its labelled panes are taken as they are")
         self.assertEqual(h.herdr.runs(moved), [], "nothing is typed into its running moveto")
 
+    def test_a_duplicate_tab_left_when_the_followed_one_closes_stays_the_operators(self):
+        # Another tab carrying the login is not the followed tab moved: which
+        # tab is the account's is the operator's to sort out (account_tabs).
+        h, harness = self.ready()
+        h.herdr.add_tab("ui", [("d0", "harness", BARE)])
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), harness, "the duplicate changes nothing")
+        followed = h.herdr.panes[harness]["tab_id"]
+        for pane in [p for p, info in h.herdr.panes.items() if info["tab_id"] == followed]:
+            del h.herdr.panes[pane]
+        for tabs in h.herdr.tabs.values():
+            tabs[:] = [t for t in tabs if t["tab_id"] != followed]
+        calls = len(h.herdr.calls)
+        h.deck.follow(RESTORE_SETTLE_S + 3 + 2 * PANE_MAP_REFRESH_S)
+        h.deck.follow(RESTORE_SETTLE_S + 5 + 2 * PANE_MAP_REFRESH_S)
+        self.assertNotIn("ui", h.deck.harness_pane, "forgotten until a restore, as a closed tab is")
+        self.assertFalse(any(c[:2] == ("pane", "split") for c in h.herdr.calls[calls:]))
+        self.assertEqual(h.herdr.runs("d0"), [], "nothing typed into the operator's tab")
+        self.assertEqual(h.herdr.reports("d0"), [])
+
+    def test_a_moved_tab_is_not_taken_back_to_its_harness(self):
+        # The pane a person picked in it stays picked: the tab was shown once
+        # (_show_harness), and moving it does not make it a new one.
+        h, harness = self.ready()
+        tab = h.herdr.panes[harness]["tab_id"]
+        calls = len(h.herdr.calls)
+        move_tab(h.herdr, tab)
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        h.deck.follow(RESTORE_SETTLE_S + 3 + PANE_MAP_REFRESH_S)
+        self.assertFalse(any(c[:2] == ("pane", "zoom") for c in h.herdr.calls[calls:]))
+
     def test_a_herdr_server_that_comes_back_is_a_restore(self):
         h, harness = self.ready()
         h.herdr.down = True
@@ -2896,6 +2927,16 @@ def account_tab(herdr, login, shell=None, status=None, workspace="w1"):
     ], workspace), names
 
 
+def move_tab(herdr, tab, workspace="w8", label="Operators"):
+    """Moves a tab to another workspace as FleetDeck does: the moved tab and
+    its panes get new ids. Its panes by label at their new ids."""
+    if not any(w["workspace_id"] == workspace for w in herdr.workspace_list):
+        herdr.workspace_list.append({"workspace_id": workspace, "label": label})
+        herdr.tabs[workspace] = []
+    new_tab = herdr.call("tab", "move", tab, "--workspace", workspace)["tab"]["tab_id"]
+    return new_tab, {pane["label"]: p for p, pane in herdr.panes.items() if pane["tab_id"] == new_tab}
+
+
 class Focus(unittest.TestCase):
     """An account tab's shell and status panes hold their ssh only while the
     tab is focused (the owner, 2026-10-26)."""
@@ -2969,6 +3010,26 @@ class Focus(unittest.TestCase):
         sent = [c for c in self.herdr.calls if c[:2] in (("pane", "send-keys"), ("pane", "run"))
                 and c[2] == self.a[1]]
         self.assertEqual([c[3] for c in sent][-2:], ["ctrl+u", "moveto ui"],
+                         "a half-typed line is dropped, never run with moveto appended")
+
+    def test_a_paused_tab_moved_then_focused_has_its_line_cleared_before_moveto(self):
+        # A move keeps the tab's focus marks: its paused shell is the same
+        # prompt a person back on the tab may already be typing at.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.herdr.focused_tab = self.b_tab
+        self.look(1 + ENTRY_GRACE_S + 1)   # past the grace: its moveto never started
+        self.assertIn(self.a[1], self.h.deck.resumed)
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        at = 1 + ENTRY_GRACE_S + 1 + fabric_deck.PANE_MAP_REFRESH_S
+        self.look(at)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.herdr.focused_tab = moved
+        self.look(at + 2)
+        sent = [c[3] for c in self.herdr.calls if c[:2] in (("pane", "send-keys"), ("pane", "run"))
+                and c[2] == panes["shell"]]
+        self.assertEqual(sent[-2:], ["ctrl+u", "moveto ui"],
                          "a half-typed line is dropped, never run with moveto appended")
 
     def test_a_pause_herdr_did_not_answer_is_tried_again_at_the_next_look(self):
