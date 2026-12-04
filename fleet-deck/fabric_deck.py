@@ -1313,6 +1313,9 @@ class Deck:
     )
     tracks: dict[str, Track] = field(default_factory=dict)
     harness_pane: dict[str, str] = field(default_factory=dict)
+    # login -> the tab its followed harness pane was found in: a tab id
+    # other than this at a map read is the same tab moved (_refresh).
+    harness_tab: dict[str, str] = field(default_factory=dict)
     # Logins carried by more than one tab at the last map read.
     shared: set[str] = field(default_factory=set)
     # login -> when its harness pane began waiting for the restore decision
@@ -1645,6 +1648,7 @@ class Deck:
         # be started at theirs; decide_pending drops whichever turns out to run
         # this account's moveto already.
         self.harness_pane[login] = harness
+        self.harness_tab[login] = tab.tab_id
         self.tracks[login] = Track(State.IDLE)
         roles = ((SHELL, PLAIN), (STATUS, WATCH), (AGENT, VIEW))
         if self.attach:
@@ -2132,7 +2136,7 @@ class Deck:
         if self.lost:
             self.lost = False
             self._say("restoring", "herdr's server answers: restoring")
-            for kept in (self.tracks, self.harness_pane, self.pending, self.waiting, self.sent,
+            for kept in (self.tracks, self.harness_pane, self.harness_tab, self.pending, self.waiting, self.sent,
                          self.agent_pane, self.view_seen, self.harness_shown, self.pausing, self.ending,
                          self.resumed, self.to_pause, self.typed_at):
                 kept.clear()
@@ -2162,7 +2166,18 @@ class Deck:
         for login in list(self.harness_pane):
             tab = tabs.get(login)
             if tab is None or tab.panes.get(HARNESS) != self.harness_pane[login]:
+                moved = (tab is not None and HARNESS in tab.panes
+                         and tab.tab_id != self.harness_tab.get(login))
                 self._forget(login)
+                if moved:
+                    # Its tab, under another id, still holds a harness pane:
+                    # a moved tab and its panes get new ids
+                    # (_to_role_workspace), whoever moved it. The same
+                    # harness, restored at this read and followed there. In
+                    # the same tab a harness closed or relabelled by a person
+                    # waits for the next restore.
+                    self.retry.add(login)
+                    self.log(f"{login}: its harness is now {tab.panes[HARNESS]}; following it there")
         # The agent pane is checked as the harness is: one a person closed or
         # relabelled is the deck's no more, its screen never started there again.
         for login, pane in list(self.agent_pane.items()):
@@ -2192,6 +2207,7 @@ class Deck:
             self.ending.discard(pane)
             self.resumed.discard(pane)
         self.harness_pane.pop(login, None)
+        self.harness_tab.pop(login, None)
         self.attached_at.pop(login, None)
         self.attach_quick.pop(login, None)
         self.attach_halted.discard(login)

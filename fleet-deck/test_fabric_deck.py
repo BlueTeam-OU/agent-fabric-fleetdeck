@@ -2198,6 +2198,27 @@ class Follow(unittest.TestCase):
         h.deck.follow(RESTORE_SETTLE_S + 3 + PANE_MAP_REFRESH_S)
         self.assertFalse(any(harness in c for c in h.herdr.calls[calls:]))
 
+    def test_a_harness_whose_tab_moved_is_followed_on_its_new_pane(self):
+        # A moved tab's panes get new ids and keep their labels: the same
+        # harness, followed on, never taken for one a person closed.
+        h, harness = self.ready()
+        h.herdr.workspace_list.append({"workspace_id": "w8", "label": "Operators"})
+        h.herdr.tabs["w8"] = []
+        tab = next(t["tab_id"] for tabs in h.herdr.tabs.values() for t in tabs if t["label"] == "ui")
+        h.herdr.call("tab", "move", tab, "--workspace", "w8")
+        moved = next(p for p, pane in h.herdr.panes.items() if pane["label"] == "harness")
+        self.assertNotEqual(moved, harness)
+        splits = sum(c[:2] == ("pane", "split") for c in h.herdr.calls)
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        h.deck.follow(RESTORE_SETTLE_S + 3 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), moved)
+        self.assertTrue(h.herdr.reports(moved), "its state is reported on the moved pane")
+        last = h.herdr.reports(moved)[-1]
+        self.assertIn(("--display-agent", "dormant"), list(zip(last, last[1:])))
+        self.assertEqual(sum(c[:2] == ("pane", "split") for c in h.herdr.calls), splits,
+                         "its labelled panes are taken as they are")
+        self.assertEqual(h.herdr.runs(moved), [], "nothing is typed into its running moveto")
+
     def test_a_herdr_server_that_comes_back_is_a_restore(self):
         h, harness = self.ready()
         h.herdr.down = True
