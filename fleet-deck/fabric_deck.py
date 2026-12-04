@@ -1313,6 +1313,10 @@ class Deck:
     )
     tracks: dict[str, Track] = field(default_factory=dict)
     harness_pane: dict[str, str] = field(default_factory=dict)
+    # login -> its tab as the deck took it (restore) or last followed it
+    # (_follow_moved): a move is told from it, never from the last map read,
+    # which a focus read or another account's restore may have rewritten.
+    followed_tab: dict[str, AccountTab] = field(default_factory=dict)
     # Logins carried by more than one tab at the last map read.
     shared: set[str] = field(default_factory=set)
     # login -> when its harness pane began waiting for the restore decision
@@ -1645,6 +1649,7 @@ class Deck:
         # be started at theirs; decide_pending drops whichever turns out to run
         # this account's moveto already.
         self.harness_pane[login] = harness
+        self.followed_tab[login] = dataclasses.replace(tab, panes=dict(panes), adopt=None)
         self.tracks[login] = Track(State.IDLE)
         roles = ((SHELL, PLAIN), (STATUS, WATCH), (AGENT, VIEW))
         if self.attach:
@@ -2126,7 +2131,7 @@ class Deck:
         if accounts is None:
             # The account list failed, not herdr: the map read last stays.
             return not self.lost
-        before, shared_before = self.tabs or {}, self.shared
+        shared_before = self.shared
         tabs = self._tabs({a.login for a in accounts}, quiet=self.lost)
         if tabs is None:
             self._lose("herdr's server does not answer; waiting for it")
@@ -2134,7 +2139,7 @@ class Deck:
         if self.lost:
             self.lost = False
             self._say("restoring", "herdr's server answers: restoring")
-            for kept in (self.tracks, self.harness_pane, self.pending, self.waiting, self.sent,
+            for kept in (self.tracks, self.harness_pane, self.followed_tab, self.pending, self.waiting, self.sent,
                          self.agent_pane, self.view_seen, self.harness_shown, self.pausing, self.ending,
                          self.resumed, self.to_pause, self.typed_at):
                 kept.clear()
@@ -2154,7 +2159,7 @@ class Deck:
         # harness a person closed stays closed until the next restore.
         self.retry |= newly
         for login in list(self.harness_pane):
-            self._follow_moved(login, before.get(login), tabs.get(login), shared_before)
+            self._follow_moved(login, self.followed_tab.get(login), tabs.get(login), shared_before)
         listed = {pane for tab in tabs.values() for pane in tab.panes.values()}
         for key in [k for k in self.waiting if k[1] not in listed]:
             del self.waiting[key]  # closed by a person: re-created only at a restore
@@ -2184,16 +2189,18 @@ class Deck:
         get new ids (_to_role_workspace). Everything the deck holds on the old
         ids is carried to the new ones by role, so the harness is followed
         there as it was, with nothing restored, typed or shown again. It is
-        the same tab only when the login was one tab's at both reads: with a
-        duplicate, which tab carries it is the operator's to sort out
-        (account_tabs), and the deck forgets the account as before."""
+        the same tab only when the login was one tab's when it was followed,
+        at the last read and now: with a duplicate, which tab carries it is the
+        operator's to sort out (account_tabs), and the deck forgets the account
+        as before."""
         if (old is None or new is None or new.tab_id == old.tab_id
                 or old.panes.get(HARNESS) != self.harness_pane.get(login)
-                or login in shared_before or new.others
+                or old.others or login in shared_before or new.others
                 or new.undetermined or set(new.panes) != set(old.panes)):
             return
         ids = {old.panes[role]: new.panes[role] for role in old.panes}
         self.harness_pane[login] = ids[old.panes[HARNESS]]
+        self.followed_tab[login] = new
         if login in self.agent_pane:
             self.agent_pane[login] = ids.get(self.agent_pane[login], self.agent_pane[login])
         self.waiting = {(who, ids.get(pane, pane), mode): at
@@ -2230,6 +2237,7 @@ class Deck:
             self.ending.discard(pane)
             self.resumed.discard(pane)
         self.harness_pane.pop(login, None)
+        self.followed_tab.pop(login, None)
         self.attached_at.pop(login, None)
         self.attach_quick.pop(login, None)
         self.attach_halted.discard(login)
