@@ -2253,6 +2253,29 @@ class Follow(unittest.TestCase):
         self.assertIn(h.herdr.panes[panes["harness"]]["tab_id"], h.deck.harness_shown, "shown once, as before the move")
         self.assertFalse(any(c[:2] == ("pane", "zoom") for c in h.herdr.calls[calls:]))
 
+    def test_a_tab_with_a_pane_closed_since_its_restore_is_followed_when_moved(self):
+        # The tab is taken as each read finds it: its agent pane closed by a
+        # person and let go, the same tab moved is still the account's.
+        h, harness = self.ready()
+        agent = h.deck.agent_pane["ui"]
+        del h.herdr.panes[agent]
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        self.assertNotIn("ui", h.deck.agent_pane)
+        _, panes = move_tab(h.herdr, h.herdr.panes[harness]["tab_id"])
+        h.deck.follow(RESTORE_SETTLE_S + 3 + 2 * PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), panes["harness"])
+        self.assertTrue(h.herdr.reports(panes["harness"]))
+
+    def test_a_tab_moved_twice_is_followed_both_times(self):
+        h, harness = self.ready()
+        _, first = move_tab(h.herdr, h.herdr.panes[harness]["tab_id"])
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), first["harness"])
+        _, second = move_tab(h.herdr, h.herdr.panes[first["harness"]]["tab_id"], "w7", "Elsewhere")
+        h.deck.follow(RESTORE_SETTLE_S + 3 + 2 * PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), second["harness"])
+        self.assertTrue(h.herdr.reports(second["harness"]))
+
     def test_a_herdr_server_that_comes_back_is_a_restore(self):
         h, harness = self.ready()
         h.herdr.down = True
@@ -3064,6 +3087,66 @@ class Focus(unittest.TestCase):
         self.herdr.proc[panes["shell"]] = BARE
         self.look(at + 2)
         self.assertEqual(self.herdr.runs(panes["shell"]), [fabric_deck.PAUSED_COMMAND])
+        self.assertEqual(self.h.hung, [51], "its moveto hung up once, not again on its new id")
+
+    def test_a_paused_tab_moved_and_focused_before_the_next_map_read_connects_again(self):
+        # The focus read that finds the moved tab follows the move before it
+        # applies the focus: the shell's ending moveto is the pause's, and the
+        # pane is armed again, not paused.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.herdr.proc[self.a[1]] = in_moveto("ui", pid=51)
+        self.herdr.focused_tab = self.b_tab
+        self.look(3)
+        self.assertEqual(self.h.hung, [51])
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        self.herdr.focused_tab = moved
+        self.look(5)
+        self.herdr.proc[panes["shell"]] = BARE   # the hang-up ends it now
+        for at in range(7, 7 + 2 * fabric_deck.PANE_MAP_REFRESH_S, 2):
+            self.look(at)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.assertEqual(self.herdr.runs(panes["shell"])[-1:], ["moveto ui"])
+        self.assertNotIn(fabric_deck.PAUSED_COMMAND, self.herdr.runs(panes["shell"]))
+
+    def test_a_moveto_typed_just_before_a_move_keeps_its_grace(self):
+        # Typed at the old id, still starting at the new one: a lost focus
+        # within the grace waits to see it run rather than type into it.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.assertEqual(self.herdr.runs(self.a[1]), ["moveto ui"])
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        self.herdr.focused_tab = moved
+        self.look(2)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.herdr.focused_tab = self.b_tab
+        self.look(3)
+        self.assertEqual(self.herdr.runs(panes["shell"]), [], "within the grace: nothing typed")
+
+    def test_a_duplicate_focused_before_the_next_map_read_stays_the_operators(self):
+        # The followed tab closed and the duplicate focused at once: the focus
+        # read sees one tab, but the read before it saw two.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        dup = self.herdr.add_tab("ui", [("d0", "harness", BARE), ("d1", "shell", BARE),
+                                        ("d2", "status", BARE), ("d3", "agent", BARE)])
+        at = 1 + fabric_deck.PANE_MAP_REFRESH_S
+        self.look(at)
+        self.assertIn("ui", self.h.deck.shared)
+        for pane in self.a:
+            del self.herdr.panes[pane]
+        for tabs in self.herdr.tabs.values():
+            tabs[:] = [t for t in tabs if t["tab_id"] != self.a_tab]
+        self.herdr.focused_tab = dup
+        for later in range(at + 2, at + 2 + 2 * fabric_deck.PANE_MAP_REFRESH_S, 2):
+            self.look(later)
+        self.assertNotIn("ui", self.h.deck.harness_pane, "forgotten until a restore")
+        for pane in ("d0", "d1", "d2", "d3"):
+            self.assertEqual(self.herdr.runs(pane), [], pane)
+            self.assertEqual(self.herdr.reports(pane), [], pane)
 
     def test_a_pause_herdr_did_not_answer_is_tried_again_at_the_next_look(self):
         self.herdr.focused_tab = self.a_tab
