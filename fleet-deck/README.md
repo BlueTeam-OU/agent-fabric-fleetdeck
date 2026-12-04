@@ -472,7 +472,12 @@ blocked`) sounds as any agent that needs attention does.
 - **What the deck does to panes:** it starts a fixed `moveto <account>
   [--wait|--resume|--watch]` only in the operator's own bare shell. While
   moveto runs, it never types into a pane, sends a key or closes one. A
-  pane a person closes stays closed until the next restore.
+  pane a person closes stays closed until the next restore. A tab moved to
+  another workspace, by the deck or anyone else, gets new pane ids and is
+  still the account's: the next map read follows its harness there as it
+  was, typing and zooming nothing. While a second tab carries the same
+  login, the deck takes no tab for a moved one; which is the account's is
+  the operator's to sort out.
 - **A safeguard stop** is shown, never recovered by the deck. When an idle
   session's screen ends on Claude Code's own error for a turn the model's
   safeguards refused (both `API Error` and `safeguards flagged` in the

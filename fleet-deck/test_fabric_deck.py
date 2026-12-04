@@ -2198,6 +2198,84 @@ class Follow(unittest.TestCase):
         h.deck.follow(RESTORE_SETTLE_S + 3 + PANE_MAP_REFRESH_S)
         self.assertFalse(any(harness in c for c in h.herdr.calls[calls:]))
 
+    def test_a_harness_whose_tab_moved_is_followed_on_its_new_pane(self):
+        # A moved tab's panes get new ids and keep their labels: the same
+        # harness, followed on, never taken for one a person closed.
+        h, harness = self.ready()
+        h.herdr.workspace_list.append({"workspace_id": "w8", "label": "Operators"})
+        h.herdr.tabs["w8"] = []
+        tab = next(t["tab_id"] for tabs in h.herdr.tabs.values() for t in tabs if t["label"] == "ui")
+        h.herdr.call("tab", "move", tab, "--workspace", "w8")
+        moved = next(p for p, pane in h.herdr.panes.items() if pane["label"] == "harness")
+        self.assertNotEqual(moved, harness)
+        splits = sum(c[:2] == ("pane", "split") for c in h.herdr.calls)
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        h.deck.follow(RESTORE_SETTLE_S + 3 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), moved)
+        self.assertTrue(h.herdr.reports(moved), "its state is reported on the moved pane")
+        last = h.herdr.reports(moved)[-1]
+        self.assertIn(("--display-agent", "dormant"), list(zip(last, last[1:])))
+        self.assertEqual(sum(c[:2] == ("pane", "split") for c in h.herdr.calls), splits,
+                         "its labelled panes are taken as they are")
+        self.assertEqual(h.herdr.runs(moved), [], "nothing is typed into its running moveto")
+
+    def test_a_duplicate_tab_left_when_the_followed_one_closes_stays_the_operators(self):
+        # Another tab carrying the login is not the followed tab moved: which
+        # tab is the account's is the operator's to sort out (account_tabs).
+        h, harness = self.ready()
+        h.herdr.add_tab("ui", [("d0", "harness", BARE), ("d1", "shell", BARE),
+                               ("d2", "status", BARE), ("d3", "agent", BARE)])
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), harness, "the duplicate changes nothing")
+        followed = h.herdr.panes[harness]["tab_id"]
+        for pane in [p for p, info in h.herdr.panes.items() if info["tab_id"] == followed]:
+            del h.herdr.panes[pane]
+        for tabs in h.herdr.tabs.values():
+            tabs[:] = [t for t in tabs if t["tab_id"] != followed]
+        calls = len(h.herdr.calls)
+        h.deck.follow(RESTORE_SETTLE_S + 3 + 2 * PANE_MAP_REFRESH_S)
+        h.deck.follow(RESTORE_SETTLE_S + 5 + 2 * PANE_MAP_REFRESH_S)
+        self.assertNotIn("ui", h.deck.harness_pane, "forgotten until a restore, as a closed tab is")
+        self.assertFalse(any(c[:2] == ("pane", "split") for c in h.herdr.calls[calls:]))
+        self.assertEqual(h.herdr.runs("d0"), [], "nothing typed into the operator's tab")
+        self.assertEqual(h.herdr.reports("d0"), [])
+
+    def test_a_moved_tab_is_not_taken_back_to_its_harness(self):
+        # The pane a person picked in it stays picked: the tab was shown once
+        # (_show_harness), and moving it does not make it a new one.
+        h, harness = self.ready()
+        tab = h.herdr.panes[harness]["tab_id"]
+        calls = len(h.herdr.calls)
+        _, panes = move_tab(h.herdr, tab)
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        h.deck.follow(RESTORE_SETTLE_S + 3 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), panes["harness"], "followed there")
+        self.assertIn(h.herdr.panes[panes["harness"]]["tab_id"], h.deck.harness_shown, "shown once, as before the move")
+        self.assertFalse(any(c[:2] == ("pane", "zoom") for c in h.herdr.calls[calls:]))
+
+    def test_a_tab_with_a_pane_closed_since_its_restore_is_followed_when_moved(self):
+        # The tab is taken as each read finds it: its agent pane closed by a
+        # person and let go, the same tab moved is still the account's.
+        h, harness = self.ready()
+        agent = h.deck.agent_pane["ui"]
+        del h.herdr.panes[agent]
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        self.assertNotIn("ui", h.deck.agent_pane)
+        _, panes = move_tab(h.herdr, h.herdr.panes[harness]["tab_id"])
+        h.deck.follow(RESTORE_SETTLE_S + 3 + 2 * PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), panes["harness"])
+        self.assertTrue(h.herdr.reports(panes["harness"]))
+
+    def test_a_tab_moved_twice_is_followed_both_times(self):
+        h, harness = self.ready()
+        _, first = move_tab(h.herdr, h.herdr.panes[harness]["tab_id"])
+        h.deck.follow(RESTORE_SETTLE_S + 1 + PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), first["harness"])
+        _, second = move_tab(h.herdr, h.herdr.panes[first["harness"]]["tab_id"], "w7", "Elsewhere")
+        h.deck.follow(RESTORE_SETTLE_S + 3 + 2 * PANE_MAP_REFRESH_S)
+        self.assertEqual(h.deck.harness_pane.get("ui"), second["harness"])
+        self.assertTrue(h.herdr.reports(second["harness"]))
+
     def test_a_herdr_server_that_comes_back_is_a_restore(self):
         h, harness = self.ready()
         h.herdr.down = True
@@ -2875,6 +2953,16 @@ def account_tab(herdr, login, shell=None, status=None, workspace="w1"):
     ], workspace), names
 
 
+def move_tab(herdr, tab, workspace="w8", label="Operators"):
+    """Moves a tab to another workspace as FleetDeck does: the moved tab and
+    its panes get new ids. Its panes by label at their new ids."""
+    if not any(w["workspace_id"] == workspace for w in herdr.workspace_list):
+        herdr.workspace_list.append({"workspace_id": workspace, "label": label})
+        herdr.tabs[workspace] = []
+    new_tab = herdr.call("tab", "move", tab, "--workspace", workspace)["tab"]["tab_id"]
+    return new_tab, {pane["label"]: p for p, pane in herdr.panes.items() if pane["tab_id"] == new_tab}
+
+
 class Focus(unittest.TestCase):
     """An account tab's shell and status panes hold their ssh only while the
     tab is focused (the owner, 2026-10-26)."""
@@ -2949,6 +3037,116 @@ class Focus(unittest.TestCase):
                 and c[2] == self.a[1]]
         self.assertEqual([c[3] for c in sent][-2:], ["ctrl+u", "moveto ui"],
                          "a half-typed line is dropped, never run with moveto appended")
+
+    def test_a_paused_tab_moved_then_focused_has_its_line_cleared_before_moveto(self):
+        # A move keeps the tab's focus marks: its paused shell is the same
+        # prompt a person back on the tab may already be typing at.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.herdr.focused_tab = self.b_tab
+        self.look(1 + ENTRY_GRACE_S + 1)   # past the grace: its moveto never started
+        self.assertIn(self.a[1], self.h.deck.resumed)
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        at = 1 + ENTRY_GRACE_S + 1 + fabric_deck.PANE_MAP_REFRESH_S
+        self.look(at)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.herdr.focused_tab = moved
+        self.look(at + 2)
+        sent = [c[3] for c in self.herdr.calls if c[:2] in (("pane", "send-keys"), ("pane", "run"))
+                and c[2] == panes["shell"]]
+        self.assertEqual(sent[-2:], ["ctrl+u", "moveto ui"],
+                         "a half-typed line is dropped, never run with moveto appended")
+
+    def test_a_moved_tab_focused_before_the_next_map_read_is_still_followed(self):
+        # A focus read takes the new map first: the move is told from the tab
+        # the deck followed, not from whichever read came last.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        self.herdr.focused_tab = moved
+        for at in range(3, 3 + 3 * fabric_deck.PANE_MAP_REFRESH_S, 2):
+            self.look(at)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.assertTrue(self.herdr.reports(panes["harness"]), "its state is reported on the moved pane")
+        self.assertEqual(self.herdr.runs(panes["harness"]), [], "nothing typed into its harness")
+
+    def test_a_paused_line_waiting_for_its_shell_is_typed_in_the_moved_pane(self):
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.herdr.proc[self.a[1]] = in_moveto("ui", pid=51)
+        self.herdr.focused_tab = self.b_tab
+        self.look(3)
+        self.assertEqual(self.h.hung, [51])
+        self.assertIn(self.a[1], self.h.deck.pausing, "the line waits for the shell")
+        _, panes = move_tab(self.herdr, self.a_tab)
+        at = 3 + fabric_deck.PANE_MAP_REFRESH_S
+        self.look(at)
+        self.herdr.proc[panes["shell"]] = BARE
+        self.look(at + 2)
+        self.assertEqual(self.herdr.runs(panes["shell"]), [fabric_deck.PAUSED_COMMAND])
+        self.assertEqual(self.h.hung, [51], "its moveto hung up once, not again on its new id")
+
+    def test_a_paused_tab_moved_and_focused_before_the_next_map_read_connects_again(self):
+        # The focus read that finds the moved tab follows the move before it
+        # applies the focus: the shell's ending moveto is the pause's, and the
+        # pane is armed again, not paused.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.herdr.proc[self.a[1]] = in_moveto("ui", pid=51)
+        self.herdr.focused_tab = self.b_tab
+        self.look(3)
+        self.assertEqual(self.h.hung, [51])
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        self.herdr.focused_tab = moved
+        self.look(5)
+        self.herdr.proc[panes["shell"]] = BARE   # the hang-up ends it now
+        for at in range(7, 7 + 2 * fabric_deck.PANE_MAP_REFRESH_S, 2):
+            self.look(at)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.assertEqual(self.herdr.runs(panes["shell"])[-1:], ["moveto ui"])
+        self.assertNotIn(fabric_deck.PAUSED_COMMAND, self.herdr.runs(panes["shell"]))
+
+    def test_a_moveto_typed_just_before_a_move_keeps_its_grace(self):
+        # Typed at the old id, still starting at the new one: a lost focus
+        # within the grace waits to see it run rather than type into it.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        self.assertEqual(self.herdr.runs(self.a[1]), ["moveto ui"])
+        moved, panes = move_tab(self.herdr, self.a_tab)
+        self.herdr.focused_tab = moved
+        self.look(2)
+        self.assertEqual(self.h.deck.harness_pane.get("ui"), panes["harness"])
+        self.herdr.focused_tab = self.b_tab
+        self.look(3)
+        self.assertEqual(self.herdr.runs(panes["shell"]), [], "within the grace: nothing typed")
+
+    def test_a_duplicate_focused_before_the_next_map_read_stays_the_operators(self):
+        # The followed tab closed and the duplicate focused at once: the focus
+        # read sees one tab, but the read before it saw two.
+        self.herdr.focused_tab = self.a_tab
+        self.h.deck.restore(0)
+        self.look(1)
+        dup = self.herdr.add_tab("ui", [("d0", "harness", BARE), ("d1", "shell", BARE),
+                                        ("d2", "status", BARE), ("d3", "agent", BARE)])
+        at = 1 + fabric_deck.PANE_MAP_REFRESH_S
+        self.look(at)
+        self.assertIn("ui", self.h.deck.shared)
+        for pane in self.a:
+            del self.herdr.panes[pane]
+        for tabs in self.herdr.tabs.values():
+            tabs[:] = [t for t in tabs if t["tab_id"] != self.a_tab]
+        self.herdr.focused_tab = dup
+        for later in range(at + 2, at + 2 + 2 * fabric_deck.PANE_MAP_REFRESH_S, 2):
+            self.look(later)
+        self.assertNotIn("ui", self.h.deck.harness_pane, "forgotten until a restore")
+        for pane in ("d0", "d1", "d2", "d3"):
+            self.assertEqual(self.herdr.runs(pane), [], pane)
+            self.assertEqual(self.herdr.reports(pane), [], pane)
 
     def test_a_pause_herdr_did_not_answer_is_tried_again_at_the_next_look(self):
         self.herdr.focused_tab = self.a_tab

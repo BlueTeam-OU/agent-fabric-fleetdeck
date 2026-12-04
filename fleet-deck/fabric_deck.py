@@ -1313,6 +1313,10 @@ class Deck:
     )
     tracks: dict[str, Track] = field(default_factory=dict)
     harness_pane: dict[str, str] = field(default_factory=dict)
+    # login -> its tab as the deck took it (restore) or found it at the last
+    # map read of any kind (_tabs), its panes and duplicates as they were then:
+    # a move is told from it (_follow_moved).
+    followed_tab: dict[str, AccountTab] = field(default_factory=dict)
     # Logins carried by more than one tab at the last map read.
     shared: set[str] = field(default_factory=set)
     # login -> when its harness pane began waiting for the restore decision
@@ -1645,6 +1649,7 @@ class Deck:
         # be started at theirs; decide_pending drops whichever turns out to run
         # this account's moveto already.
         self.harness_pane[login] = harness
+        self.followed_tab[login] = dataclasses.replace(tab, panes=dict(panes), adopt=None)
         self.tracks[login] = Track(State.IDLE)
         roles = ((SHELL, PLAIN), (STATUS, WATCH), (AGENT, VIEW))
         if self.attach:
@@ -2117,7 +2122,8 @@ class Deck:
 
     def _refresh(self, now: float) -> bool:
         """Read the tab map again. A harness pane that is gone (closed, or its
-        shell ended) is followed again only after the next restore. A herdr
+        shell ended) is followed again only after the next restore; one whose
+        tab moved is followed on (_follow_moved). A herdr
         server that could not be reached and now answers again was
         restarted: that is a restore."""
         self.mapped_at = now
@@ -2132,7 +2138,7 @@ class Deck:
         if self.lost:
             self.lost = False
             self._say("restoring", "herdr's server answers: restoring")
-            for kept in (self.tracks, self.harness_pane, self.pending, self.waiting, self.sent,
+            for kept in (self.tracks, self.harness_pane, self.followed_tab, self.pending, self.waiting, self.sent,
                          self.agent_pane, self.view_seen, self.harness_shown, self.pausing, self.ending,
                          self.resumed, self.to_pause, self.typed_at):
                 kept.clear()
@@ -2173,6 +2179,50 @@ class Deck:
             self._restore_fleet_tab(recheck=self.fleet_unsettled)
         return True
 
+    def _follow_moved(self, login: str, new: AccountTab | None, shared: set[str]) -> None:
+        """A followed tab moved to another workspace, by the deck or anyone
+        else, is the same tab: its panes keep their labels and processes but
+        get new ids (_to_role_workspace). Everything the deck holds on the old
+        ids is carried to the new ones by role, so the harness is followed
+        there as it was, with nothing restored, typed or shown again. It is
+        the same tab only when the login was one tab's at the last read and at
+        this one (`shared`): with a duplicate, which tab carries it is the
+        operator's to sort out (account_tabs), and the deck forgets the account
+        as before. A tab still where it was is taken as this read found it, so
+        a pane a person closed since is not missed at its next move."""
+        old = self.followed_tab.get(login)
+        if old is None or old.panes.get(HARNESS) != self.harness_pane.get(login):
+            return
+        if new is not None and new.tab_id == old.tab_id:
+            if new.panes.get(HARNESS) == old.panes[HARNESS]:
+                self.followed_tab[login] = new
+            return
+        if (new is None or login in shared or new.undetermined
+                or set(new.panes) != set(old.panes)):
+            # Its tab is gone, not moved: no later read takes another tab for
+            # it, and the next map read forgets the account (_refresh).
+            del self.followed_tab[login]
+            return
+        ids = {old.panes[role]: new.panes[role] for role in old.panes}
+        self.harness_pane[login] = ids[old.panes[HARNESS]]
+        self.followed_tab[login] = new
+        if login in self.agent_pane:
+            self.agent_pane[login] = ids.get(self.agent_pane[login], self.agent_pane[login])
+        self.waiting = {(who, ids.get(pane, pane), mode): at
+                        for (who, pane, mode), at in self.waiting.items()}
+        self.pausing = {ids.get(pane, pane): who for pane, who in self.pausing.items()}
+        self.typed_at = {ids.get(pane, pane): at for pane, at in self.typed_at.items()}
+        for marks in (self.view_seen, self.ending, self.resumed):
+            moved = marks & ids.keys()
+            marks -= moved
+            marks |= {ids[pane] for pane in moved}
+        if old.tab_id in self.harness_shown:
+            self.harness_shown.add(new.tab_id)
+        # The state is reported on the new pane at once, not after
+        # RESEND_AFTER_S, whatever herdr kept on the pane across the move.
+        self.sent.pop(login, None)
+        self.log(f"{login}: its tab moved; following its harness in {self.harness_pane[login]}")
+
     def _forget(self, login: str) -> None:
         """The account's panes are followed no more, until a restore. A pane
         the deck reported into gives back the agent row, name and labels the
@@ -2192,6 +2242,7 @@ class Deck:
             self.ending.discard(pane)
             self.resumed.discard(pane)
         self.harness_pane.pop(login, None)
+        self.followed_tab.pop(login, None)
         self.attached_at.pop(login, None)
         self.attach_quick.pop(login, None)
         self.attach_halted.discard(login)
@@ -2542,7 +2593,14 @@ class Deck:
             if not quiet:
                 self.log(f"cannot read herdr's tabs: {printable(str(error))}")
             return None
-        self.shared = {login for login, tab in tabs.items() if tab.others}
+        shared = {login for login, tab in tabs.items() if tab.others}
+        if not self.lost:
+            # Every read follows a move, whichever asked for it (a map read, a
+            # focus read, a restore): one that only noted the new map would
+            # leave the next read nothing to tell the move from.
+            for login in list(self.harness_pane):
+                self._follow_moved(login, tabs.get(login), self.shared | shared)
+        self.shared = shared
         self.tabs = tabs
         return tabs
 
