@@ -1007,15 +1007,15 @@ pub(super) const CLIPBOARD_TEXT_READ_BUDGET: std::time::Duration =
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ClipboardStalled;
 
-// macOS reads through this; Linux reads through platform/linux/clipboard.rs,
-// which also bounds writes, and keeps only the tests below.
+// macOS's reader (pbpaste); Linux reads through platform/linux/clipboard.rs,
+// which also bounds writes. Test builds keep it on every Unix for the tests below.
 #[cfg(any(target_os = "macos", test))]
 /// Runs one clipboard read command until `deadline`. `Ok(None)` means it could
 /// not run or gave no text, so the caller may try another command.
 ///
-/// The command runs in its own process group, killed whole on timeout: wl-paste
-/// hands the copy to a helper process that inherits the pipe, and killing only
-/// the command would leave that helper holding the reader open.
+/// The command runs in its own process group, killed whole on timeout: a
+/// helper that inherits the pipe would otherwise hold the reader open after
+/// the command itself is killed.
 pub(super) fn read_clipboard_command_text(
     program: &str,
     args: &[&str],
@@ -1096,8 +1096,8 @@ pub(super) fn read_clipboard_command_text(
 mod clipboard_tests {
     use super::*;
 
-    // The reader is shared by Linux and macOS; these run on both, so neither
-    // platform's build carries it untested.
+    // macOS's reader, tested on every Unix test build: CI has no macOS leg, so
+    // the Linux run is the one that exercises it.
     fn clipboard_deadline(millis: u64) -> std::time::Instant {
         std::time::Instant::now() + std::time::Duration::from_millis(millis)
     }

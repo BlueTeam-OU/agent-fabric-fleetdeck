@@ -748,7 +748,11 @@ mod tests {
     #[test]
     fn cli_text_never_names_the_herdr_command() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = vec![root.join("cli.rs")];
+        // The server's ready message is CLI output too, printed by `server`.
+        let mut files = vec![
+            root.join("cli.rs"),
+            root.join("server/headless/bootstrap.rs"),
+        ];
         // api/schema: since #5212 the cli_params! declarations there carry
         // argument help.
         let mut dirs = vec![root.join("cli"), root.join("api").join("schema")];
@@ -762,16 +766,19 @@ mod tests {
                 }
             }
         }
-        // Split so that these lines are not a match themselves. The second
-        // pattern is the product name inside a string literal; identifiers
-        // such as PaneRightClickTarget::Herdr stand outside quotes.
+        // Split so that these lines are not a match themselves. The product
+        // name is matched on any line, not only between quotes on one line:
+        // a multi-line literal's continuation has none. The one identifier it
+        // names, the PaneRightClickTarget::Herdr variant, is taken out first.
         let command = regex::Regex::new(concat!(r"\bherdr", r" [a-z<{\[-]")).unwrap();
-        let product = regex::Regex::new(concat!(r#""[^"]*\bHer"#, r#"dr\b[^"]*""#)).unwrap();
+        let product = regex::Regex::new(concat!(r"\bHer", r"dr\b")).unwrap();
+        let identifier = regex::Regex::new(concat!(r"::Her", r"dr\b|^\s*Her", r"dr,\s*$")).unwrap();
         let mut found = Vec::new();
         for file in &files {
             for (number, line) in std::fs::read_to_string(file).unwrap().lines().enumerate() {
+                let text = identifier.replace_all(line, "");
                 if !line.trim_start().starts_with("//")
-                    && (command.is_match(line) || product.is_match(line))
+                    && (command.is_match(&text) || product.is_match(&text))
                 {
                     found.push(format!(
                         "{}:{}: {}",
