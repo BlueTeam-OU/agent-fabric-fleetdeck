@@ -1,7 +1,8 @@
 use clap::Command;
 
 use crate::api::schema::tabs::{
-    tab_id, TabCreateProjection, TabListProjection, TabRenameProjection,
+    tab_id, TabCreateProjection, TabListProjection, TabMoveToWorkspaceProjection,
+    TabRenameProjection,
 };
 use crate::api::schema::{Method, Request, TabTarget};
 
@@ -13,7 +14,7 @@ cli_projection! {
     }
 }
 
-const LEAVES: [Leaf; 6] = [
+const LEAVES: [Leaf; 7] = [
     Leaf {
         name: "list",
         about: "List tabs",
@@ -48,6 +49,15 @@ const LEAVES: [Leaf; 6] = [
         id: "cli:tab:rename",
         arguments: TabRenameProjection::arguments,
         method: |matches| TabRenameProjection::from_matches(matches).map(Method::TabRename),
+    },
+    Leaf {
+        name: "move",
+        about: "Move a tab, its panes still running, to another workspace",
+        id: "cli:tab:move",
+        arguments: TabMoveToWorkspaceProjection::arguments,
+        method: |matches| {
+            TabMoveToWorkspaceProjection::from_matches(matches).map(Method::TabMoveToWorkspace)
+        },
     },
     Leaf {
         name: "close",
@@ -123,6 +133,14 @@ mod tests {
                 serde_json::json!({"id":"cli:tab:focus","method":"tab.focus","params":{"tab_id":"2"}}),
             ),
             (
+                vec!["move", "2", "--workspace", "3"],
+                serde_json::json!({"id":"cli:tab:move","method":"tab.move_to_workspace","params":{"tab_id":"2","workspace_id":"3","focus":false}}),
+            ),
+            (
+                vec!["move", "2", "--workspace", "3", "--index", "0", "--focus"],
+                serde_json::json!({"id":"cli:tab:move","method":"tab.move_to_workspace","params":{"tab_id":"2","workspace_id":"3","insert_index":0,"focus":true}}),
+            ),
+            (
                 vec!["close", "tab-2"],
                 serde_json::json!({"id":"cli:tab:close","method":"tab.close","params":{"tab_id":"tab-2"}}),
             ),
@@ -135,6 +153,12 @@ mod tests {
         }
         assert!(
             matches!(parse(&["create", "--env", "=value"]), Err(ParseError::Usage(message)) if message == "env key must not be empty")
+        );
+        assert!(
+            matches!(parse(&["move", "2", "--workspace", "3", "--index", "first"]), Err(ParseError::Usage(message)) if message == "--index takes a tab position: 0 is the first")
+        );
+        assert!(
+            matches!(parse(&["move", "2"]), Err(ParseError::Clap(error)) if error.exit_code() == 2)
         );
     }
 

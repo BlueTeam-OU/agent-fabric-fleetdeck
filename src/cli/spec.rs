@@ -442,7 +442,7 @@ mod tests {
                 let mut output = Vec::new();
                 assert!(
                     super::write_requested_help(&args, &mut output, || {}).unwrap(),
-                    "help was not handled for herdr {} {flag}",
+                    "help was not handled for agent-fabric-fleetdeck {} {flag}",
                     path.join(" ")
                 );
                 let output = String::from_utf8(output).unwrap();
@@ -452,7 +452,7 @@ mod tests {
                         crate::identity::BIN_NAME,
                         path.join(" ")
                     )),
-                    "unexpected help for herdr {}: {output}",
+                    "unexpected help for agent-fabric-fleetdeck {}: {output}",
                     path.join(" ")
                 );
             }
@@ -522,7 +522,7 @@ mod tests {
             for option in options {
                 assert!(
                     option_arg(&cmd, option).is_required_set(),
-                    "herdr {} --{option} should be required",
+                    "agent-fabric-fleetdeck {} --{option} should be required",
                     path.join(" ")
                 );
             }
@@ -586,7 +586,7 @@ mod tests {
                     .render_long_help()
                     .to_string()
                     .contains("--json"),
-                "herdr worktree {subcommand} should not advertise --json"
+                "agent-fabric-fleetdeck worktree {subcommand} should not advertise --json"
             );
         }
     }
@@ -680,7 +680,7 @@ mod tests {
         let mut output = Vec::new();
         assert!(
             super::write_requested_help(&args, &mut output, || {}).unwrap(),
-            "help was not handled for herdr {}",
+            "help was not handled for agent-fabric-fleetdeck {}",
             path.join(" ")
         );
         String::from_utf8(output).unwrap()
@@ -692,7 +692,7 @@ mod tests {
             let help = long_help(&[group]);
             assert!(
                 help.contains(super::super::AGENT_HELP_FOOTER),
-                "herdr {group} is missing agent resources: {help}"
+                "agent-fabric-fleetdeck {group} is missing agent resources: {help}"
             );
         }
 
@@ -736,8 +736,49 @@ mod tests {
         ] {
             let mut cmd = super::command();
             let mut output = Vec::new();
-            clap_complete::generate(shell, &mut cmd, "herdr", &mut output);
+            clap_complete::generate(shell, &mut cmd, crate::identity::BIN_NAME, &mut output);
             assert!(!output.is_empty(), "empty {shell:?} completion output");
         }
+    }
+
+    /// FleetDeck's command text names its own binary (docs/fleetdeck/IDENTITY.md).
+    /// A scan of the source rather than of rendered help: bin names set at parse
+    /// time, override usages and hand-written usage text never reach one tree,
+    /// and an upstream import brings new ones in each of those forms.
+    #[test]
+    fn cli_text_never_names_the_herdr_command() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![root.join("cli.rs")];
+        let mut dirs = vec![root.join("cli")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    files.push(path);
+                }
+            }
+        }
+        // Split so that this line is not a match itself.
+        let command = regex::Regex::new(concat!(r"\bherdr", r" [a-z<{\[-]")).unwrap();
+        let mut found = Vec::new();
+        for file in &files {
+            for (number, line) in std::fs::read_to_string(file).unwrap().lines().enumerate() {
+                if !line.trim_start().starts_with("//") && command.is_match(line) {
+                    found.push(format!(
+                        "{}:{}: {}",
+                        file.display(),
+                        number + 1,
+                        line.trim()
+                    ));
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "say agent-fabric-fleetdeck:\n{}",
+            found.join("\n")
+        );
     }
 }

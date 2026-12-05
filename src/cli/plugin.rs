@@ -30,7 +30,7 @@ pub(super) fn run_plugin_command(args: &[String]) -> std::io::Result<i32> {
         _ => {}
     }
     let (method, json) = match projection::parse(
-        command().bin_name("herdr plugin"),
+        command().bin_name("agent-fabric-fleetdeck plugin"),
         args,
         bindings::from_matches,
     ) {

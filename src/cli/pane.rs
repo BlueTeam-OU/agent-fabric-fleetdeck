@@ -789,6 +789,14 @@ mod tests {
             assert_eq!(params.mode, mode);
         }
         assert!(request("zoom", &["--on", "--off"]).is_err());
+        let Method::PaneZoomInTab(params) = request("zoom", &["issue-3", "--on", "--in-tab"])
+            .unwrap()
+            .method
+        else {
+            panic!("--in-tab sends pane.zoom_in_tab")
+        };
+        assert_eq!(params.pane_id.as_deref(), Some("issue-3"));
+        assert_eq!(params.mode, PaneZoomMode::On);
     }
 
     #[test]

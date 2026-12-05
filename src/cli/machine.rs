@@ -8,14 +8,14 @@ use serde::Serialize;
 use crate::client::endpoint::{EndpointCatalog, ProfileId, MAX_LABEL_BYTES};
 
 const HELP: &str = "Usage:
-  herdr machine list [--json]
-  herdr machine status [<label-or-id>] [--json]
-  herdr machine reconnect <label-or-id>
-  herdr machine add <ssh-target> [--label <label>] [--remote-session <name>]
-  herdr machine rename <profile-id> --label <label>
-  herdr machine remove <profile-id>
-  herdr machine enable <profile-id>
-  herdr machine disable <profile-id>
+  agent-fabric-fleetdeck machine list [--json]
+  agent-fabric-fleetdeck machine status [<label-or-id>] [--json]
+  agent-fabric-fleetdeck machine reconnect <label-or-id>
+  agent-fabric-fleetdeck machine add <ssh-target> [--label <label>] [--remote-session <name>]
+  agent-fabric-fleetdeck machine rename <profile-id> --label <label>
+  agent-fabric-fleetdeck machine remove <profile-id>
+  agent-fabric-fleetdeck machine enable <profile-id>
+  agent-fabric-fleetdeck machine disable <profile-id>
 
 Add prepares the remote Herdr installation and starts its server before saving.
 Missing or incompatible installations require approval in an interactive terminal.

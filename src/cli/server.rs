@@ -248,7 +248,7 @@ fn server_live_handoff(args: &[String]) -> std::io::Result<i32> {
 
 fn parse_live_handoff_params(args: &[String]) -> Result<ServerLiveHandoffParams, ParseError> {
     projection::parse(
-        live_handoff_command().bin_name("herdr server live-handoff"),
+        live_handoff_command().bin_name("agent-fabric-fleetdeck server live-handoff"),
         args,
         ServerLiveHandoffProjection::from_matches,
     )

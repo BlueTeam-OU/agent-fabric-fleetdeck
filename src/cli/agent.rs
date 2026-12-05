@@ -37,7 +37,7 @@ pub(super) fn run_agent_command(args: &[String]) -> std::io::Result<i32> {
         _ => args,
     };
     let operation = match super::projection::parse(
-        command().bin_name("herdr agent"),
+        command().bin_name("agent-fabric-fleetdeck agent"),
         args,
         bindings::from_matches,
     ) {

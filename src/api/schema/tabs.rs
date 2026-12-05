@@ -61,18 +61,38 @@ pub struct TabMoveParams {
     pub insert_index: usize,
 }
 
-/// Moves a tab, its panes still running, into another workspace. A method
-/// of its own rather than a field on `tab.move`: an older server would
-/// ignore the field, reorder the tab in place and report success.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct TabMoveToWorkspaceParams {
-    pub tab_id: String,
-    pub workspace_id: String,
-    /// Where among the target workspace's tabs; the end when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub insert_index: Option<usize>,
-    #[serde(default)]
-    pub focus: bool,
+cli_params! {
+    /// Moves a tab, its panes still running, into another workspace. A method
+    /// of its own rather than a field on `tab.move`: an older server would
+    /// ignore the field, reorder the tab in place and report success.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+    pub struct TabMoveToWorkspaceParams => TabMoveToWorkspaceProjection {
+        pub tab_id: String => Field::new(String::new()).input(tab_id()),
+        pub workspace_id: String => Field::new(String::new()).input(
+            Input::value("workspace", "WORKSPACE_ID", |slot, value| {
+                *slot = crate::cli::normalize_workspace_id(value);
+                Ok(())
+            })
+            .required(),
+        ),
+        /// Where among the target workspace's tabs; the end when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub insert_index: Option<usize> => Field::new(None).input(
+            Input::value("index", "N", |slot, value| {
+                *slot = Some(value.parse::<usize>().map_err(|_| {
+                    crate::cli::projection::ParseError::Usage(
+                        "--index takes a tab position: 0 is the first".into(),
+                    )
+                })?);
+                Ok(())
+            }),
+        ),
+        #[serde(default)]
+        pub focus: bool => Field::new(false).input(Input::flag("focus", |slot, _| {
+            *slot = true;
+            Ok(())
+        })),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
