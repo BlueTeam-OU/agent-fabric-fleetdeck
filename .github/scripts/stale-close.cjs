@@ -102,7 +102,8 @@ function classify(issue, team) {
 }
 
 function escapeCell(text) {
-  return String(text).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  // Backslashes first, or an input's own \| would end the cell (CodeQL js/incomplete-sanitization).
+  return String(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 }
 
 function renderReport({ repo, dryRun, minAgeDays, candidates, wouldClose, skipped, team }) {
