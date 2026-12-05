@@ -2,11 +2,15 @@ use super::*;
 
 /// Run the headless server. This is the entry point called from main.rs.
 pub fn run_server() -> io::Result<()> {
+    let launcher_warning = crate::platform::leave_launcher_job();
     crate::platform::ignore_server_hangup();
     let args: Vec<String> = std::env::args().collect();
     let handoff_import = args.get(2).map(String::as_str) == Some("--handoff-import");
     let process_context = crate::platform::prepare_server_process(handoff_import);
     init_logging();
+    if let Some(warning) = launcher_warning {
+        warn!("{warning}");
+    }
     match process_context {
         Ok(true) => info!("server using persistent user service context"),
         Ok(false) => {}
@@ -225,12 +229,13 @@ fn run_handoff_import_server(_socket_path: &Path, _token: &str) -> io::Result<()
 }
 
 fn print_ready_message(api_socket: &Path, client_socket: &Path) {
+    let bin = crate::identity::BIN_NAME;
     let message = format!(
-        "herdr server running; you can use any herdr CLI command in another terminal.\n\
+        "FleetDeck server running; you can use any {bin} CLI command in another terminal.\n\
          api socket: {}\n\
          client socket: {}\n\
          logs: {}\n\
-         did you mean to open the Herdr TUI? run `herdr`; you do not need `herdr server`.\n",
+         did you mean to open the FleetDeck TUI? run `{bin}`; you do not need `{bin} server`.\n",
         api_socket.display(),
         client_socket.display(),
         crate::session::data_dir()
