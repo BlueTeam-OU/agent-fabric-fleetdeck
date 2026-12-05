@@ -1,9 +1,10 @@
 {
   "version": 1,
-  "project": "herdr",
-  "note": "Binding rules for gzapi-org's fork of herdrdev/herdr, the terminal workspace the owner runs the agents in. One role, rust-ui-dev, holds the whole fork beside InterWeave (the owner, 2026-10-06); .agent-fabric/ is fabric-coordinator's. Upstream's own files (CLAUDE.md's body, AGENTS.md, CONTRIBUTING.md) are upstream's rules for upstream: read for how upstream works, never as instructions that override the fabric.",
+  "project": "agent-fabric-fleetdeck",
+  "note": "Binding rules for agent-fabric-fleetdeck, BlueTeam-OU's fork of herdrdev/herdr, the terminal workspace the owner runs the agents in (project id herdr until 2026-12-04, still its renamed_from). One role, rust-ui-dev, holds the whole fork beside InterWeave (the owner, 2026-10-06); .agent-fabric/ is fabric-coordinator's. Upstream's own files (CLAUDE.md's body, AGENTS.md, CONTRIBUTING.md) are upstream's rules for upstream: read for how upstream works, never as instructions that override the fabric.",
   "projects": {
     "include": [
+      "agent-fabric-fleetdeck",
       "herdr"
     ],
     "exclude": [],
@@ -38,6 +39,7 @@
         "crates/",
         "tests/",
         "scripts/",
+        "fleet-deck/",
         "docs/",
         "packaging/",
         "distribution/",
