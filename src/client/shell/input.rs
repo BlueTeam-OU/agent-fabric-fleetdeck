@@ -134,8 +134,15 @@ impl ClientShellState {
     /// so any plain text is a commit (kitty sends those as text too). A legacy
     /// host sends both as plain text; non-ASCII text has no key in the
     /// keyboard model, so only that is treated as a commit there.
+    /// Only text bound for the focused pane is a commit. In prefix, navigate
+    /// and other Herdr-owned input, plain text is still a key that may run a
+    /// binding (#5255).
     fn host_text_commit(&self, key: &crate::input::TerminalKey) -> Option<String> {
-        if !self.host_reports_all_keys || key.kind != KeyEventKind::Press {
+        if !self.host_reports_all_keys
+            || key.kind != KeyEventKind::Press
+            || self.mode != ClientShellMode::Terminal
+            || self.overlay.is_some()
+        {
             return None;
         }
         let plain_text = key
@@ -237,6 +244,7 @@ impl ClientShellState {
 
     pub(crate) fn handle_raw_events(&mut self, events: Vec<RawInputEvent>) -> ClientShellInput {
         let mut outcome = ClientShellInput::default();
+        let mut host_palette_changed = false;
         if !events.is_empty() && self.endpoint_error.take().is_some() {
             self.endpoint_error_deadline = None;
             outcome.repaint = true;
@@ -351,40 +359,34 @@ impl ClientShellState {
                     self.host_appearance = Some(appearance);
                     self.host_appearance_explicit = true;
                     outcome.query_host_theme = true;
-                    if self.config.theme_runtime.auto_switch {
-                        self.config.palette = crate::app::client_palette_for_appearance(
-                            &self.config.theme_runtime,
-                            appearance,
-                        );
+                    host_palette_changed = true;
+                }
+                RawInputEvent::HostDefaultColor { kind, color } => {
+                    if kind == crate::terminal_theme::DefaultColorKind::Background
+                        && self.host_theme.background != Some(color)
+                    {
                         outcome.repaint = true;
                     }
-                }
-                RawInputEvent::HostDefaultColor {
-                    kind: crate::terminal_theme::DefaultColorKind::Background,
-                    color,
-                } => {
-                    if self.host_background != Some(color) {
-                        self.host_background = Some(color);
-                        outcome.repaint = true;
-                    }
-                    if !self.host_appearance_explicit {
-                        let appearance = color.inferred_appearance();
-                        self.host_appearance = Some(appearance);
-                        if self.config.theme_runtime.auto_switch {
-                            self.config.palette = crate::app::client_palette_for_appearance(
-                                &self.config.theme_runtime,
-                                appearance,
-                            );
-                            outcome.repaint = true;
-                        }
+                    self.host_theme = self.host_theme.with_color(kind, color);
+                    host_palette_changed = true;
+                    if kind == crate::terminal_theme::DefaultColorKind::Background
+                        && !self.host_appearance_explicit
+                    {
+                        self.host_appearance = Some(color.inferred_appearance());
                     }
                 }
-                RawInputEvent::HostDefaultColor { .. }
-                | RawInputEvent::HostPaletteColors { .. }
-                | RawInputEvent::HostCellSizeReport { .. }
-                | RawInputEvent::Unsupported => {}
+                RawInputEvent::HostPaletteColors { colors } => {
+                    for (index, color) in colors {
+                        self.host_theme = self.host_theme.with_palette_color(index, color);
+                    }
+                    host_palette_changed = true;
+                }
+                RawInputEvent::HostCellSizeReport { .. } | RawInputEvent::Unsupported => {}
             }
             self.reconcile_input_source();
+        }
+        if host_palette_changed {
+            outcome.repaint |= self.refresh_host_palette();
         }
         outcome.repaint |= self.resume_mobile_switcher_if_ready();
         outcome

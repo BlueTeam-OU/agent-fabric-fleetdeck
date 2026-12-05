@@ -29,9 +29,10 @@ How this was established, from the repository alone:
   that preview on `master`
   (`git describe --tags 3d9d2b18` gives
   `preview-2026-09-29-9dc3a1df2b56-46-g3d9d2b18`).
-- The merge base of `origin/master` and `upstream/master` today is
-  `2563803d`, not the fork point: it moved with the sync recorded below.
-  It is the newest upstream commit present, not where the fork began.
+- The merge base of `origin/master` and `upstream/master` is not the fork
+  point: it moves with every sync recorded below (`e8d7d970` after the
+  newest). It is the newest upstream commit present, not where the fork
+  began.
 
 So the fork began from Herdr's unreleased `master` carrying version 0.9.3,
 not from the v0.9.3 release commit. 0.9.3 is the inherited version
@@ -127,8 +128,10 @@ implies a whole upstream release.
 | Upstream SHA | Upstream release | Local commit / PR | Purpose | FleetDeck release |
 |---|---|---|---|---|
 | `a124eed7` … `2563803d`: 15 commits, `3d9d2b18..2563803d` on herdrdev/herdr `master` (#5017, #5021, #5057, #4977, #4979, #5061, #5062, #5064, #4983, #5085, #5089, #5087, #5091, #4961, #5090) | none: unreleased upstream `master` after v0.9.3 | merge `3875d7c4`, landed by PR #8 (`bb350a78`, 2026-10-09) | keep current with Herdr's fixes (key encoding, Windows sessions, kitty graphics, shell detection, navigation) | 0.10.0 (first release containing it) |
+| `2563803d`..`212b710b`: 11 commits on herdrdev/herdr `master` (#5174, #5173, #4971, #5171, #4988, #5092, #4984, #5088, #5149, #5152) | none: unreleased upstream `master` | merge `45371429`, landed by PR #27 (`0cb736c2`, 2026-10-13) | keep current with Herdr's fixes (row added 2026-12-04; the merge had not recorded one) | 0.10.0 |
+| `241b99cd` … `e8d7d970`: 42 commits, `212b710b..e8d7d970` on herdrdev/herdr `master`, 2026-10-13 to 2026-11-20 (#5212, #5232, #5192, #5242, #5241, #5247, #5249, #5252, #5269, #5270, #5276, #5277, #5282, #5278, #5280, #5275, #5308, #5303, #5236, #5310, #5463, #5467, #5476, #5511, #5510, #5517, #5518, #5583, #5519, #5585, #6093, #6097, #6092, #6107) | none on `master`: Herdr's v0.9.4 and v0.9.5 were promoted from side commits in this period, and no `upstream/v*` tag contains `e8d7d970` | merge on branch `develop-qzapp/rust-ui-dev-01/feat/j356-fleetdeck-fetch-update-deprecation-warning` (job j356) | keep current with Herdr: the clap-based CLI and shared command contracts (#5212), endpoint connection recovery, bounded clipboard helpers (#5583), shutdown and handoff fixes | |
 
-`git log --oneline 3875d7c4^1..3875d7c4^2` lists the 15 commits.
+`git log --oneline <merge>^1..<merge>^2` lists a merge's commits.
 Nothing has been imported by cherry-pick yet.
 
 ## How to import from upstream
