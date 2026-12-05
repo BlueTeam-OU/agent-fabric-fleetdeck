@@ -664,9 +664,11 @@ fn unmatched_release_never_takes_a_held_key_while_herdr_owns_another_press() {
     state.set_snapshot(Box::new(snapshot()));
     state.set_pane_surface(surface());
 
-    // Hold `a` in the pane, then press the prefix: Herdr owns that press.
+    // Hold `a` in the pane, then press the prefix (FleetDeck's ctrl+6): the
+    // client owns that press.
     let _ = state.handle_input_bytes(b"a");
-    let _ = state.handle_input_bytes(b"\x1b[98;5u");
+    let _ = state.handle_input_bytes(b"\x1b[54;5u");
+    assert_eq!(state.mode, ClientShellMode::Prefix);
     // A release the leases cannot name must not be charged to the held `a`.
     let stray = state.handle_input_bytes(b"\x1b[47;1:3u");
     assert!(pane_key_events(&stray).is_empty());
@@ -1211,7 +1213,8 @@ fn committed_text_still_reaches_a_report_all_pane_as_text() {
     assert_eq!(pane_text_commits(&ascii), ["n"]);
 
     // And after leaving prefix mode the pane gets text commits again.
-    let _ = state.handle_input_bytes(b"\x1b[98;5u");
+    let _ = state.handle_input_bytes(b"\x1b[54;5u");
+    assert_eq!(state.mode, ClientShellMode::Prefix);
     let _ = state.handle_input_bytes(b"\x1b");
     assert_eq!(state.mode, ClientShellMode::Terminal);
     let after = state.handle_input_bytes("\u{3042}".as_bytes());
