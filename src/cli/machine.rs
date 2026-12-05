@@ -17,11 +17,11 @@ const HELP: &str = "Usage:
   agent-fabric-fleetdeck machine enable <profile-id>
   agent-fabric-fleetdeck machine disable <profile-id>
 
-Add prepares the remote Herdr installation and starts its server before saving.
+Add prepares the remote FleetDeck installation and starts its server before saving.
 Missing or incompatible installations require approval in an interactive terminal.
-Changes apply automatically to open local Herdr clients.
+Changes apply automatically to open local FleetDeck clients.
 Removing or disabling a machine leaves its remote sessions running.
-Saved machines contain only a label, SSH target, explicit Herdr session, and enabled state.
+Saved machines contain only a label, SSH target, explicit FleetDeck session, and enabled state.
 SSH credentials and key material remain owned by OpenSSH.";
 
 #[derive(Serialize)]

@@ -749,7 +749,9 @@ mod tests {
     fn cli_text_never_names_the_herdr_command() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut files = vec![root.join("cli.rs")];
-        let mut dirs = vec![root.join("cli")];
+        // api/schema: since #5212 the cli_params! declarations there carry
+        // argument help.
+        let mut dirs = vec![root.join("cli"), root.join("api").join("schema")];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -760,12 +762,17 @@ mod tests {
                 }
             }
         }
-        // Split so that this line is not a match itself.
+        // Split so that these lines are not a match themselves. The second
+        // pattern is the product name inside a string literal; identifiers
+        // such as PaneRightClickTarget::Herdr stand outside quotes.
         let command = regex::Regex::new(concat!(r"\bherdr", r" [a-z<{\[-]")).unwrap();
+        let product = regex::Regex::new(concat!(r#""[^"]*\bHer"#, r#"dr\b[^"]*""#)).unwrap();
         let mut found = Vec::new();
         for file in &files {
             for (number, line) in std::fs::read_to_string(file).unwrap().lines().enumerate() {
-                if !line.trim_start().starts_with("//") && command.is_match(line) {
+                if !line.trim_start().starts_with("//")
+                    && (command.is_match(line) || product.is_match(line))
+                {
                     found.push(format!(
                         "{}:{}: {}",
                         file.display(),
@@ -777,7 +784,7 @@ mod tests {
         }
         assert!(
             found.is_empty(),
-            "say agent-fabric-fleetdeck:\n{}",
+            "say agent-fabric-fleetdeck, or FleetDeck for the product:\n{}",
             found.join("\n")
         );
     }

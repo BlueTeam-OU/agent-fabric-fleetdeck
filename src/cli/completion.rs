@@ -156,7 +156,7 @@ mod tests {
     fn script(shell: clap_complete::Shell, source: &clap::Command) -> String {
         let mut command = super::completion_command(source);
         let mut output = Vec::new();
-        clap_complete::generate(shell, &mut command, "herdr", &mut output);
+        clap_complete::generate(shell, &mut command, crate::identity::BIN_NAME, &mut output);
         String::from_utf8(output).expect("completion is utf8")
     }
 

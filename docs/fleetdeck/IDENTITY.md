@@ -85,8 +85,9 @@ with every command spelled `agent-fabric-fleetdeck`.
 | `skills/herdr/SKILL.md`, `docs/next/`, `docs/preview/`, `docs/versions/`, `CHANGELOG.md`, `README.zh-CN.md`, `AGENTS.md`, `CONTRIBUTING.md` | Herdr's documentation and history. They describe Herdr, with its macOS and Windows installs, Homebrew and `herdr.dev` links, which is why the command is rewritten at print time and this file exists. Keeping them verbatim keeps upstream imports small. FleetDeck has no website and publishes none of them: its documentation is `README.md`, `docs/fleetdeck/`, `fleet-deck/README.md`, `--help` and `--skill`. |
 | The Homebrew and mise detection in `src/update.rs` | It only matches a binary named `herdr` in a Homebrew Cellar or a mise install. FleetDeck has no formula or mise backend, so a FleetDeck binary never matches and the code is inert. No FleetDeck formula is implied. |
 | `vendor/`, `crates/ghostty-vt`, copyright and licence notices | Third-party and upstream attribution. |
+| `CLAUDE.md`, a symlink to `AGENTS.md`, which upstream removed in b796ca60 | Claude Code reads its project instructions from `CLAUDE.md`, not `AGENTS.md`, and the fleet's sessions run Claude Code; without it they would miss `AGENTS.md`, its endpoint contract and its fork section. Restored at each import that removes it. |
 | `distribution/agent-guide.md` | Herdr's setup guide for agents, which Herdr publishes. It is no longer linked from FleetDeck's help. |
-| `.github/workflows/pr-gate.yml`, `label-next-release-issues.yml`, `website-deploy.yml` | Herdr's contributor gate, issue bot and website deploy. They run only in `herdrdev/herdr` and are inert here; FleetDeck has none of the three. |
+| `.github/workflows/pr-gate.yml`, `label-next-release-issues.yml`, `website-deploy.yml`, `stale-close.yml` (with `.github/scripts/stale-close.cjs`) | Herdr's contributor gate, issue bot, website deploy and stale-issue closer. They run only in `herdrdev/herdr` and are inert here; FleetDeck has none of the four. |
 
 ## Moving an existing installation
 
