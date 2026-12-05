@@ -382,8 +382,12 @@ fn machine_setup_accepts_a_native_windows_probe_without_a_posix_probe() {
     let order: Vec<&str> = result.command_order.lines().collect();
     assert_eq!(order.first().copied(), Some("windows"), "{}", result.output);
     assert!(!order.contains(&"posix-probe"), "{}", result.output);
+    // FleetDeck releases only Linux builds, so a Windows host is refused
+    // before any install prompt (Herdr's test expects the prompt's cancel).
     assert!(
-        result.output.contains("installation cancelled"),
+        result
+            .output
+            .contains("FleetDeck releases are built for Linux only"),
         "{}",
         result.output
     );

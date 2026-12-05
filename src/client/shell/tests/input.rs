@@ -1156,7 +1156,8 @@ fn report_all_kitty_host_state(snapshot: crate::protocol::ClientShellSnapshot) -
 fn plain_text_after_the_prefix_runs_the_prefix_binding_on_a_report_all_host() {
     // Prefix as a key report, then a plain `q` (Tern, IME commit).
     let mut state = report_all_kitty_host_state(snapshot());
-    let _ = state.handle_input_bytes(b"\x1b[98;5u");
+    // FleetDeck's prefix is ctrl+6 (Herdr's ctrl+b): CSI 54;5u reported.
+    let _ = state.handle_input_bytes(b"\x1b[54;5u");
     assert_eq!(state.mode, ClientShellMode::Prefix);
     let detach = state.handle_input_bytes(b"q");
     assert!(detach.detach, "plain q after a reported prefix must detach");
@@ -1164,8 +1165,8 @@ fn plain_text_after_the_prefix_runs_the_prefix_binding_on_a_report_all_host() {
 
     // Raw prefix byte and the key in one write (Ghostty `text:` bind).
     let mut state = report_all_kitty_host_state(snapshot());
-    let detach = state.handle_input_bytes(b"\x02q");
-    assert!(detach.detach, "one-write ^B q must detach");
+    let detach = state.handle_input_bytes(b"\x1eq");
+    assert!(detach.detach, "one-write ^6 q must detach");
     assert!(pane_text_commits(&detach).is_empty());
 }
 
@@ -1180,7 +1181,7 @@ fn plain_text_in_navigate_mode_runs_the_navigate_binding_on_a_report_all_host() 
     snapshot.workspaces.push(second);
     let mut state = report_all_kitty_host_state(snapshot);
 
-    let _ = state.handle_input_bytes(b"\x1b[98;5u");
+    let _ = state.handle_input_bytes(b"\x1b[54;5u");
     let _ = state.handle_input_bytes(b"\x1b[119u");
     assert_eq!(state.mode, ClientShellMode::Navigate);
     let jump = state.handle_input_bytes(b"2");

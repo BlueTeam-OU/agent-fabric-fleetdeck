@@ -95,8 +95,8 @@ operations::define_operations! {
     PaneSwap(PaneSwapParams) => "pane.swap", true, true;
     PaneMove(PaneMoveParams) => "pane.move", true, false;
     PaneZoom(PaneZoomParams) => "pane.zoom", true, true;
-    // `pane.zoom` that leaves the shown tab alone: a new name, as an older
-    // server ignoring a flag would switch tabs and still report success.
+    /// `pane.zoom` that leaves the shown tab alone: a new name, as an older
+    /// server ignoring a flag would switch tabs and still report success.
     PaneZoomInTab(PaneZoomParams) => "pane.zoom_in_tab", true, false;
     PaneLayout(PaneLayoutParams) => "pane.layout", false, false;
     PaneProcessInfo(PaneProcessInfoParams) => "pane.process_info", false, false;
