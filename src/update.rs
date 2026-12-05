@@ -4328,9 +4328,11 @@ mod tests {
             // FleetDeck has published no stable release: the manifest offers
             // nothing, and no installed build sees it as an update.
             assert!(manifest.assets.is_empty());
-            assert!(release_info_from_manifest(&manifest, &Version::current(), false)
-                .expect("an empty manifest is valid")
-                .is_none());
+            assert!(
+                release_info_from_manifest(&manifest, &Version::current(), false)
+                    .expect("an empty manifest is valid")
+                    .is_none()
+            );
             return;
         }
 
