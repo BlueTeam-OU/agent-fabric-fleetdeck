@@ -988,7 +988,9 @@ whole, with what to do, and no section reads as empty or "none".
   without the names of the layers that passed it on (`op:jobs: `,
   `fabric-ctl jobs: `), whatever source it came from (revised: phase 1;
   phase 1 built it so, and this line said "same source and reason").
-  It is drawn in FAILED and starts with `not read:`:
+  It is drawn in FAILED and starts with `not read:`, or `not read on
+  <host>:` for one host's cause where the screen's title does not name
+  the host (revised: #73 review):
   `not read: this login is not a host operator; jobs, host, tokens and
   usage cannot be read. Open the deck as the operator's login.`
   The wording is a proposal; the meaning must carry the cause, what is
@@ -1063,9 +1065,14 @@ whole, with what to do, and no section reads as empty or "none".
     host are one cause of two sections, which section 10 makes a banner
     (revised: #73 review). The program and the `as <login>` go
     everywhere. Where the host is drawn, by screen:
-    - A banner, and the line past the banners, whose cause is one
-      host's: `not read on <host>: <cause>. It blocks <sections>.`
-      Built to this text, ux-designer-01's board today would draw as
+    - A banner whose cause is one host's, on a screen whose title
+      lines do not name that host (the board, Hosts, job detail once
+      C2 has moved `@ <host>` off): `not read on <host>: <cause>. It
+      blocks <sections>.` On the agent view, and on job detail while
+      its title holds `@ <host>`, the banner reads `not read: <cause>.
+      …` as before. The line past the banners counts causes and names
+      none, so it takes no host; a further cause said whole in place
+      follows its screen's rule here. Built to this text, ux-designer-01's board today would draw as
       its second banner `not read on fabric-h2: Host key verification
       failed. It blocks resources and closed jobs.`
     - The board's footer `?` line: `on <host>` after the count (the
@@ -1075,10 +1082,13 @@ whole, with what to do, and no section reads as empty or "none".
     - Hosts: not drawn in a block's own line; the block's heading
       names it.
     - Job detail: not drawn while the title line holds `@ <host>`; once
-      C2's drop order has moved it off, the why reads `not read on
-      <host>: <cause>`.
-    - The PRs view's per-agent and unplaced lines: `on <host>` after
-      the agent, as the footer does, since that view names no host.
+      C2's drop order has moved it off, a why reads `not read on
+      <host>: <cause>`, and the stale line reads `~ stale: the last
+      good value; the fresh read failed on <host>: <cause>`.
+    - The PRs view's per-agent lines: `on <host>` after the agent, as
+      the footer does, since that view names no host. Its unplaced
+      line has no agent: a why there that came through hostexec reads
+      `not a placed agent's: not read on <host>: <cause>`.
   - A section is named, in every why, by one word from this list, never
     by its source's identifier (revised: #73 review). #73 draws
     `closed_jobs`, `proc`, `states`, `prs_unplaced` and the rest as the
@@ -1123,8 +1133,9 @@ whole, with what to do, and no section reads as empty or "none".
   read for 31 agents: … sudo: a password is required` counts the two
   fabric-h2 agents, whose own why is `Host key verification failed.`
   (section 16). Now:
-  - A section's agents whose cause a banner gives join the `see top`
-    line; the section's other agents get a line for each other cause.
+  - A section's agents whose cause blocks two or more sections (a
+    banner's, or one the line past the banners counts) join the `see
+    top` line, so no such cause is cut into the footer; the section's other agents get a line for each other cause.
     A section can be on both.
   - A section's lines are ordered by how many agents each counts, most
     first, and in the order first met when equal.
@@ -1161,7 +1172,8 @@ block's `not read` and `Agents not read` lines) there is no
 `hostexec:`, no `op:` and no source identifier (`closed_jobs`, `proc`);
 a section heading's source (`op:jobs`, `proc-local`) is not a why line
 and stays. Each footer `?` line's count equals the number of agents
-whose own agent view gives that cause; a cause of one host names it;
+whose own agent view gives that cause; a cause of one host names it
+on the board and on Hosts;
 and at 80 every footer line keeps at least the start of its cause after
 the count.
 
