@@ -545,18 +545,21 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
         top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
         source = closed_rec if closed else jobs_rec
         # No banner can stand above a found job: its own list was read, so at
-        # most one list failed, and a banner needs two. Each why is said here.
+        # most one list failed, and a banner needs two. The why that bears on
+        # this job is said here; a failed closed list says nothing about a job
+        # the open list holds, so it is not.
         if stale(source):
             why = clean(source.get("why") or "no answer")
             top += [[(part, WARN)] for part in
                     wrap_cells(f"{STALE} stale: the last good value; the fresh read failed: {why}", width, indent="  ")]
-        if closed and failed(jobs_rec):
+        if closed and ok_data(jobs_rec) is None:
             # A reopened job is in the open list only; with that list unread,
-            # "closed" is the closed list's word, not a fact about now.
-            why = clean(jobs_rec.get("why") or "no answer")
+            # "closed" is the closed list's word, not a fact about now. The
+            # mark is the cell's: `?` failed with its why, `…` not read yet.
+            said = (f"{NOT_READ} open jobs not read: {clean(jobs_rec.get('why') or 'no answer')}" if failed(jobs_rec)
+                    else f"{UNREAD} open jobs not read yet")
             top += [[(part, WARN)] for part in
-                    wrap_cells(f"{UNREAD} open jobs not read, so a reopened job still shows closed here: {why}",
-                               width, indent="  ")]
+                    wrap_cells(f"{said}; a reopened job still shows closed here", width, indent="  ")]
 
     def missing() -> list[Line]:
         """Why a section has no value: the list that would hold it."""

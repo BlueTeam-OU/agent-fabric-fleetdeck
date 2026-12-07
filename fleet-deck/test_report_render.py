@@ -360,7 +360,9 @@ class StaleJob(unittest.TestCase):
     def test_a_closed_job_whose_open_list_failed_says_it_may_have_been_reopened(self):
         down = {"status": "failed", "why": "op:jobs: timeout"}
         rows = text(rr.job_lines("a", "h", "j39", down, CLOSED, status(), 100))
-        self.assertTrue(any(r.startswith("… open jobs not read") and "op:jobs: timeout" in r for r in rows))
+        self.assertTrue(any(r.startswith("? open jobs not read: op:jobs: timeout") for r in rows))
+        unread = text(rr.job_lines("a", "h", "j39", None, CLOSED, status(), 100))
+        self.assertTrue(any(r.startswith("… open jobs not read yet; a reopened job") for r in unread))
         self.assertFalse(any("open jobs not read" in r for r in text(rr.job_lines("a", "h", "j39", JOBS, CLOSED,
                                                                                    status(), 100))))
 
