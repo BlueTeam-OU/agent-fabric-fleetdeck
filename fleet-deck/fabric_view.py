@@ -687,7 +687,7 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         if resting:
             lines = [[(PAUSED_LINE, vr.DIM)]]
         elif agent_view is not None and agent_nav.help:
-            lines = vr.help_lines(agent_view.agent, agent_nav.help_keys(), width, height)
+            lines = vr.help_lines(agent_view.agent, agent_nav.help_keys(), width, height, ascii_only)
         elif agent_view is not None:
             a = agents_of({agent_view.agent: placements[agent_view.agent]}, store, agent_view.sections,
                           agent_view.whys, fleet)[0]
@@ -764,13 +764,13 @@ def screen_lines(nav: Nav, view: View, placements, store: Store, focused: bool |
     sections, so its status line says how old what it shows is. A height
     of None draws the whole screen, unscrolled: a snapshot."""
     if nav.help:
-        return vr.help_lines(SCREEN_TITLES[nav.screen], screen_help(nav), width, height)
+        return vr.help_lines(SCREEN_TITLES[nav.screen], screen_help(nav), width, height, ascii_only)
     agents = agents_of(placements, store, view.sections, view.whys, view.fleet)
     if nav.screen == BOARD:
         nav.place(vr.board_order(agents, nav.needs_first, datetime.datetime.now(datetime.timezone.utc)))
         return vr.board_lines(nav.rows, host_records(agents), status(view, agents, focused, store),
                               None if view.snapshot else nav.selected, width, height, nav.needs_first,
-                              nav.compact, nav.notice)
+                              nav.compact, nav.notice, ascii_only)
     if nav.screen == COMPARE:
         lines, nav.scroll = rr.compare_lines(agents, nav.metric, status(view, agents, focused, store),
                                              nav.scroll, width, height, ascii_only)
@@ -783,7 +783,7 @@ def screen_lines(nav: Nav, view: View, placements, store: Store, focused: bool |
     keys = rr.PRS_KEYS if nav.back is None else rr.PRS_IN_TAB_KEYS
     unplaced = store.get(UNPLACED, FLEET)
     lines, nav.scroll = rr.prs_lines(agents, unplaced, status(view, agents, focused, store),
-                                     nav.scroll, width, height, keys)
+                                     nav.scroll, width, height, keys, ascii_only)
     return lines
 
 
@@ -930,7 +930,7 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
         # the screen says so in each section.
         st = vr.Status(focused=None, fetching=(), now=datetime.datetime.now(datetime.timezone.utc), oldest=None,
                        from_cache=False, snapshot=True)
-        return rr.pr_detail_lines(pr[0], pr[1], st, width)
+        return rr.pr_detail_lines(pr[0], pr[1], st, width, ascii_only)
     try:
         placements = fleet.load_placements(fleet.roots.engine_root())
     except Exception as e:  # noqa: BLE001 — said in one line, never a traceback

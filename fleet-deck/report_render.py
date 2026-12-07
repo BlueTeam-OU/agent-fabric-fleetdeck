@@ -18,7 +18,7 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
-                         status_line, tokens_total, wrap_cells)
+                         status_line, tokens_total, wrap_cells, cause_of, sep)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -110,7 +110,7 @@ def compare_lines(agents: list[Agent], metric: int, st: Status, scroll: int, wid
     largest. Operational, not a score: the label says so where the metric
     is named, since a ranked bar reads as one."""
     m = METRICS[metric % len(METRICS)]
-    top = [status_line(f"Compare · {m.title}", st, width),
+    top = [status_line(f"Compare{sep(ascii_only)}{m.title}", st, width, ascii_only),
            [(fit(f"{m.title}: operational, not a score", width), DIM)]]
     rows = [(a, *metric_value(a, m)) for a in agents]
     # Unknown values last, in the board's order; known ones largest first.
@@ -223,7 +223,7 @@ def text_of(value, default: str = NONE) -> str:
 
 def plan_lines(record: dict | None, st: Status, scroll: int, width: int, height: int | None,
                ascii_only: bool = False, keys: str = PLAN_KEYS) -> tuple[list[Line], int]:
-    top = [status_line("Plans", st, width)]
+    top = [status_line("Plans", st, width, ascii_only)]
     footer = [[(fit(keys, width), DIM)]]
     body: list[Line] = []
     if record is None:
@@ -251,23 +251,23 @@ def plan_body(plan: dict, now: datetime.datetime, width: int, ascii_only: bool) 
     done = sum(1 for s in steps if s.get("state") == "done")
     head = f"{text_of(plan.get('id'), '?')}  {text_of(plan.get('title'), '')}"
     out: list[Line] = [[(fit(head, width), BOLD)],
-                       [(fit(f"  {text_of(plan.get('status'))} · {done} of {len(steps)} steps done", width), DIM)]]
-    out += board(steps, width)
+                       [(fit(f"  {text_of(plan.get('status'))}{sep(ascii_only)}{done} of {len(steps)} steps done", width), DIM)]]
+    out += board(steps, width, ascii_only)
     out.append([("", NORMAL)])
     out += gantt(steps, now, width, ascii_only)
     return out
 
 
-def card(step: dict) -> tuple[str, str]:
+def card(step: dict, ascii_only: bool = False) -> tuple[str, str]:
     state = text_of(step.get("state"), "unknown")
     lane = lane_of(state)
     # The lane says most of the state; the card says what the lane does not.
     mark = "" if state in (lane, "planned", "queued", "active", "delivered", "done") else f"{state}: "
     style = WARN if state in ("blocked", "unknown") else DIM if state == "dropped" else NORMAL
-    return f"{text_of(step.get('id'), '?')} {mark}{text_of(step.get('title'), '')} · {text_of(step.get('owner'))}", style
+    return f"{text_of(step.get('id'), '?')} {mark}{text_of(step.get('title'), '')}{sep(ascii_only)}{text_of(step.get('owner'))}", style
 
 
-def board(steps: list[dict], width: int) -> list[Line]:
+def board(steps: list[dict], width: int, ascii_only: bool = False) -> list[Line]:
     """The steps by state: lanes side by side where they fit, one lane per
     line block where they do not. An empty lane is drawn, so the board
     keeps its shape from plan to plan."""
@@ -281,7 +281,7 @@ def board(steps: list[dict], width: int) -> list[Line]:
         for i in range(max(len(ss) for _, ss in lanes)):
             line: Line = [("  ", NORMAL)]
             for j, (_, ss) in enumerate(lanes):
-                text, style = card(ss[i]) if i < len(ss) else ("", NORMAL)
+                text, style = card(ss[i], ascii_only) if i < len(ss) else ("", NORMAL)
                 line.append(((" " if j else "") + pad(text, col, False), style))
             out.append(line)
         return out
@@ -289,7 +289,7 @@ def board(steps: list[dict], width: int) -> list[Line]:
     for name, ss in lanes:
         out.append([(fit(f"  {name} ({len(ss)})", width), BOLD)])
         for s in ss:
-            text, style = card(s)
+            text, style = card(s, ascii_only)
             out.append([(fit(f"    {text}", width), style)])
     return out
 
@@ -351,7 +351,7 @@ def gantt(steps: list[dict], now: datetime.datetime, width: int, ascii_only: boo
     solid, hollow = (BAR_ASCII, HOLLOW_ASCII) if ascii_only else (BAR, HOLLOW)
     now_mark = NOW_MARK_ASCII if ascii_only else NOW_MARK
     now_x = x(now)
-    out: list[Line] = [[(pad("step · owner", label_w, False) + "  ", BOLD),
+    out: list[Line] = [[(pad(f"step{sep(ascii_only)}owner", label_w, False) + "  ", BOLD),
                         (axis_line(lo, hi, now, axis_w, now_x), DIM)]]
     for sid, s in zip(ids, steps):
         span = sp[sid]
@@ -369,7 +369,7 @@ def gantt(steps: list[dict], now: datetime.datetime, width: int, ascii_only: boo
         style = WARN if state in ("blocked", "unknown") else DIM if span.estimated or state == "dropped" else NORMAL
         out.append([(pad(label, label_w, False) + "  ", NORMAL), ("".join(row), style),
                     (" est" if span.estimated else "", DIM)])
-    out.append([(fit(f"  {now_mark} now {clock(now.isoformat(), now)} · solid: from the job's log · "
+    out.append([(fit(f"  {now_mark} now {clock(now.isoformat(), now)}{sep(ascii_only)}solid: from the job's log{sep(ascii_only)}"
                      f"{hollow} est: no time recorded, drawn after what it waits for", width), DIM)])
     return out
 
@@ -395,7 +395,7 @@ def pr_rows(data: dict | None) -> list[dict]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
-def pr_entry(p: dict, width: int) -> list[Line]:
+def pr_entry(p: dict, width: int, ascii_only: bool = False) -> list[Line]:
     num = pr_number(p.get("number", p.get("pr")))
     label = f"#{num}" if num else "no PR"
     repo = text_of(p.get("repo"), "")
@@ -413,7 +413,7 @@ def pr_entry(p: dict, width: int) -> list[Line]:
     if p.get("draft") is True:
         facts.append("draft")
     if facts:
-        out.append([(fit("      " + " · ".join(facts), width), DIM)])
+        out.append([(fit("      " + sep(ascii_only).join(facts), width), DIM)])
     verdict = p.get("verdict")
     if isinstance(verdict, str) and verdict:
         out.append([(fit(f"      {verdict}", width), verdict_style(verdict))])
@@ -455,7 +455,7 @@ def pr_caveat(data: dict) -> str:
 
 
 def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: int, width: int,
-              height: int | None, keys: str = PRS_KEYS) -> tuple[list[Line], int]:
+              height: int | None, keys: str = PRS_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
     """In-flight pull requests by owner, each with the gate's verdict. An
     agent with none is left out; one whose PRs were not read is said."""
     body: list[Line] = []
@@ -474,9 +474,9 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
             continue
         shown += len(prs)
         mark = stale_caveat(rec, st.now) or pr_caveat(data)
-        body.append([(a.login, BOLD), (f" · {pr_count(len(prs))}{mark}", WARN if mark else DIM)])
+        body.append([(a.login, BOLD), (f"{sep(ascii_only)}{pr_count(len(prs))}{mark}", WARN if mark else DIM)])
         for p in prs:
-            body += pr_entry(p, width)
+            body += pr_entry(p, width, ascii_only)
         body += bare_line(bare, width)
     others, others_bare = split_prs(pr_rows(ok_data(unplaced)))
     if failed(unplaced):
@@ -484,9 +484,9 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
     elif others or others_bare:
         shown += len(others)
         mark = stale_caveat(unplaced, st.now) or pr_caveat(ok_data(unplaced) or {})
-        body.append([("not a placed agent's", BOLD), (f" · {pr_count(len(others))}{mark}", WARN if mark else DIM)])
+        body.append([("not a placed agent's", BOLD), (f"{sep(ascii_only)}{pr_count(len(others))}{mark}", WARN if mark else DIM)])
         for p in others:
-            body += [[(fit(f"    {text_of(p.get('owner'), '?')}", width), DIM)]] + pr_entry(p, width)
+            body += [[(fit(f"    {text_of(p.get('owner'), '?')}", width), DIM)]] + pr_entry(p, width, ascii_only)
         body += bare_line(others_bare, width)
     if unread:
         body.append([(fit(f"  {UNREAD} not read yet for {len(unread)} agent(s)", width), DIM)])
@@ -494,7 +494,7 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
         body = [[("  no pull requests in flight", DIM)]]
     # fleet.py reads the gate in agent-fabric's checkout only; each row's
     # repo says so too, but the scope belongs where the count is.
-    top = [status_line(f"Pull requests in flight · {shown}", st, width),
+    top = [status_line(f"Pull requests in flight{sep(ascii_only)}{shown}", st, width, ascii_only),
            [(fit("agent-fabric only: other repositories are not read", width), DIM)]]
     return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
 
@@ -533,16 +533,23 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
     """One job's nine sections, in the spec's order. A job no list could be
     read for draws every section as not read, under one banner: the one
     refusal blocks them all."""
-    dot = "|" if ascii_only else "·"
+    dot = sep(ascii_only).strip()
     job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
     pairs = [(n, r.get("why") or "no answer") for n, r in (("jobs", jobs_rec), ("closed_jobs", closed_rec)) if failed(r)]
     causes = shared_causes(pairs, least=1 if job is None else 2)
     j = job or {}
     state, priority = words(j.get("state")) if job else NOT_READ, words(j.get("priority")) if job and not closed else NOT_READ
-    top = [status_line(f"{login} @ {host} {dot} {job_id} {dot} {state} {dot} {priority}", st, width),
+    top = [status_line(f"{login} @ {host} {dot} {job_id} {dot} {state} {dot} {priority}", st, width, ascii_only),
            *banner_lines(causes, width)]
     if job is not None:
         top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
+        source = closed_rec if closed else jobs_rec
+        if stale(source):
+            # The E rule: a cause the banner already says is pointed at.
+            why = clean(source.get("why") or "no answer")
+            why = "(see top)" if cause_of(why) in causes else why
+            top += [[(part, WARN)] for part in
+                    wrap_cells(f"{STALE} stale: the last good value; the fresh read failed: {why}", width, indent="  ")]
 
     def missing() -> list[Line]:
         """Why a section has no value: the list that would hold it."""
@@ -606,10 +613,10 @@ PR_SECTIONS = ("Title, state and author", "Gate facts", "Description", "Reviews 
 NO_PR_READER = "not read: no PR detail reader yet"
 
 
-def pr_detail_lines(repo: str, number: int, st: Status, width: int) -> list[Line]:
+def pr_detail_lines(repo: str, number: int, st: Status, width: int, ascii_only: bool = False) -> list[Line]:
     """C3's five sections, each said not read: nothing reads a PR's detail
     yet (spec Q-P6), and saying so is the screen until something does."""
-    out: list[Line] = [status_line(f"{clean(repo)}#{number}", st, width)]
+    out: list[Line] = [status_line(f"{clean(repo)}#{number}", st, width, ascii_only)]
     for title in PR_SECTIONS:
         out += [[("", NORMAL)], [(title, BOLD)], [(f"  {NO_PR_READER}", DIM)]]
     return [fit_line(line, width) for line in out]

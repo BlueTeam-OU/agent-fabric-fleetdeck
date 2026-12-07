@@ -8,6 +8,7 @@ pressure.mjs; tools/fabric/fleet.py's prs_read and closed_jobs_read),
 because they answer only a host operator and were not read live.
 """
 
+import contextlib
 import datetime
 import unittest
 
@@ -92,6 +93,35 @@ def status(**kw):
 
 def texts(lines):
     return [vr.line_text(line) for line in lines]
+
+
+@contextlib.contextmanager
+def recorded_fits():
+    """Every line fit_line was given, as (unfitted text, fitted text, width),
+    from the renderers' own calls: the unfitted width is not recoverable
+    from the output, and a layout differs per width."""
+    import report_render as rr
+    real, seen = vr.fit_line, []
+
+    def record(line, width):
+        out = real(line, width)
+        seen.append((vr.line_text([(vr.clean(t), st) for t, st in line]), vr.line_text(out), width))
+        return out
+
+    vr.fit_line, rr.fit_line = record, record
+    try:
+        yield seen
+    finally:
+        vr.fit_line, rr.fit_line = real, real
+
+
+def assert_cuts_marked(case, seen):
+    """A line wider than its width ends in `…` (trailing blanks are no
+    loss, so they do not count); and some line was cut, or this proves nothing."""
+    cut = [(wide, got) for wide, got, width in seen if vr.cells(wide.rstrip()) > width]
+    case.assertTrue(cut, "no line was cut: the test would pass on a fit_line that never marks")
+    for wide, got in cut:
+        case.assertTrue(got.endswith("…"), (wide, got))
 
 
 class Board(unittest.TestCase):
@@ -861,9 +891,11 @@ class LineFit(unittest.TestCase):
 
     def test_every_board_and_agent_line_fits_and_every_cut_is_marked(self):
         agents = [non_operator("a"), fleet()[0]]
-        for width in (40, 80):
-            for line in vr.board_lines(agents, {"develop-qzapp": HOST}, status(), 0, width, 40):
-                self.assertLessEqual(vr.cells(vr.line_text(line)), width)
+        with recorded_fits() as seen:
+            for width in (40, 80):
+                for line in vr.board_lines(agents, {"develop-qzapp": HOST}, status(), 0, width, 40):
+                    self.assertLessEqual(vr.cells(vr.line_text(line)), width)
+        assert_cuts_marked(self, seen)
         host = texts([vr.fit_line(vr.host_line("develop-qzapp", HOST), 40)])[0]
         self.assertTrue(host.endswith("…"), host)
 
@@ -876,6 +908,38 @@ class Help(unittest.TestCase):
         self.assertTrue(any(r.startswith("  ?") for r in rows))
         self.assertEqual(rows[-1], "any key closes this list")
         self.assertEqual(len(texts(vr.help_lines("board", vr.board_help(True, False), 80, 10))), 10)
+
+    def test_a_list_the_pane_cuts_says_how_many_keys_are_hidden(self):
+        keys = vr.board_help(True, False)
+        whole = texts(vr.help_lines("board", keys, 80, None))
+        rows = texts(vr.help_lines("board", keys, 80, 12))
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(rows[-1], "any key closes this list")
+        shown = [r for r in rows[2:-2] if not r.startswith("…")]
+        self.assertEqual(rows[-2], f"… {len(keys) - len(shown)} more keys: the pane is too short to list them")
+        self.assertEqual(shown, whole[2:2 + len(shown)])
+        self.assertFalse(any(r.startswith("…") for r in texts(vr.help_lines("board", keys, 80, len(whole)))))
+
+    def test_ascii_mode_draws_no_dot_or_rule_in_any_title_or_status_line(self):
+        import report_render as rr
+        drawn = [[vr.status_line("Fleet", status(fetching=("jobs",)), 100, True)],
+                 [vr.status_line("Fleet", status(focused=False), 100, True)],
+                 [vr.status_line("Fleet", status(snapshot=True, focused=None), 100, True)],
+                 vr.help_lines("board", vr.board_help(True, False), 80, None, True),
+                 vr.hosts_lines([vr.Agent("a", "h", "agent", {"host": host_rec()})], ["h"], {"h": host_rec()},
+                                status(), 100, True),
+                 vr.board_lines(fleet(), {"develop-qzapp": HOST}, status(), 0, 140, 40, ascii_only=True),
+                 vr.agent_lines(fleet()[0], vr.Samples(), status(), 0, 100, None, ascii_only=True)[0],
+                 rr.compare_lines(fleet(), 0, status(), 0, 100, None, True)[0],
+                 rr.plan_lines(None, status(), 0, 100, None, True)[0],
+                 rr.prs_lines(fleet(), None, status(), 0, 100, None, ascii_only=True)[0],
+                 rr.job_lines("a", "h", "j40", JOBS, CLOSED, status(), 100, True),
+                 rr.pr_detail_lines("r", 1, status(), 100, True)]
+        for lines in drawn:
+            for row in texts(lines):
+                self.assertFalse(set(row) & set("·─"), row)
+        self.assertEqual(texts(drawn[3])[0], "Keys | board")
+        self.assertTrue(texts(drawn[4])[0].startswith("Hosts | 1 host | live | "))
 
     def test_every_footer_has_four_keys_and_the_help_key_and_fits_80(self):
         import report_render as rr

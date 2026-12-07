@@ -342,6 +342,21 @@ class PrDetail(unittest.TestCase):
         self.assertEqual([r for r in rows if r and not r.startswith(" ")][1:], list(rr.PR_SECTIONS))
         self.assertEqual(rows.count(f"  {rr.NO_PR_READER}"), 5)
 
+class StaleJob(unittest.TestCase):
+    def test_a_job_from_a_stale_record_says_so_under_its_title(self):
+        old = dict(JOBS, status="stale", age_s=600, why="op:jobs: timeout")
+        rows = text(rr.job_lines("a", "h", "j40", old, CLOSED, status(), 100))
+        i = next(n for n, r in enumerate(rows) if r.startswith("Fleet Deck R1"))
+        self.assertEqual(rows[i + 1], "~ stale: the last good value; the fresh read failed: op:jobs: timeout")
+        fresh = text(rr.job_lines("a", "h", "j40", JOBS, CLOSED, status(), 100))
+        self.assertFalse(any("stale" in r for r in fresh))
+
+    def test_a_closed_job_is_stale_by_the_closed_record_not_the_open_one(self):
+        old = dict(CLOSED, status="stale", age_s=600, why="hostexec: down")
+        rows = text(rr.job_lines("a", "h", "j39", JOBS, old, status(), 100))
+        self.assertTrue(any(r.startswith("~ stale") and "hostexec: down" in r for r in rows))
+        self.assertFalse(any("stale" in r for r in text(rr.job_lines("a", "h", "j40", JOBS, old, status(), 100))))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -919,22 +919,29 @@ class Status:
     snapshot: bool = False
 
 
-def status_line(title: str, st: Status, width: int) -> Line:
+def sep(ascii_only: bool) -> str:
+    """The joint between facts in drawn text. One place, so a screen that
+    forgets ASCII mode is one missing argument, never a stray `·`."""
+    return " | " if ascii_only else " · "
+
+
+def status_line(title: str, st: Status, width: int, ascii_only: bool = False) -> Line:
+    j = sep(ascii_only)
     if st.from_cache:
         when = f"from cache, {age(st.oldest, st.now)}" if st.oldest else "nothing read yet"
     else:
         when = f"oldest value {age(st.oldest, st.now)}" if st.oldest else "nothing read yet"
-    tail = f" · reading {', '.join(st.fetching)}" if st.fetching else ""
+    tail = f"{j}reading {', '.join(st.fetching)}" if st.fetching else ""
     if st.snapshot:
-        return [(fit(f"{title} · snapshot · {when}{tail}", width), BOLD)]
+        return [(fit(f"{title}{j}snapshot{j}{when}{tail}", width), BOLD)]
     if st.focused is True:
-        return [(fit(f"{title} · live · {when}{tail}", width), BOLD)]
+        return [(fit(f"{title}{j}live{j}{when}{tail}", width), BOLD)]
     # A paused view leads with it, and with how old what it shows is: after
     # the title, a 13-hour-old board read as the fleet now (2026-10-14). The
     # title comes next and the hint last, so a narrow pane cuts the hint,
     # never whose view this is.
     how = "not focused" if st.focused is False else "press a key to go live"
-    return [(fit(f"PAUSED · {when} · {title} · {how}{tail}", width), WARN)]
+    return [(fit(f"PAUSED{j}{when}{j}{title}{j}{how}{tail}", width), WARN)]
 
 
 def oldest_at(records) -> str | None:
@@ -943,11 +950,11 @@ def oldest_at(records) -> str | None:
     return min(stamps)[1] if stamps else None
 
 
-def board_title(agents: list[Agent], now: datetime.datetime) -> str:
+def board_title(agents: list[Agent], now: datetime.datetime, ascii_only: bool = False) -> str:
     # Short: on a narrow pane the status line's live and its age come after
     # it, and a paused line puts it after PAUSED and the age.
     need, unknown = needs_count(agents)
-    title = f"Fleet · {need} of {len(agents)} need you"
+    title = f"Fleet{sep(ascii_only)}{need} of {len(agents)} need you"
     unwatched = sum(1 for a in agents if unwatched_since(a, now) is not None)
     return (title + (f", {unknown} not known" if unknown else "")
             + (f", {unwatched} {UNWATCHED}" if unwatched else ""))
@@ -966,7 +973,7 @@ def board_help(needs_first: bool, compact: bool) -> tuple[tuple[str, str], ...]:
 
 def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
                 selected: int | None, width: int, height: int | None, needs_first: bool = False,
-                compact: bool = False, notice: str | None = None) -> list[Line]:
+                compact: bool = False, notice: str | None = None, ascii_only: bool = False) -> list[Line]:
     """The whole board for a width × height window: a status line, the
     header, the rows (scrolled to keep the selection in view), and the
     footer: host memory, what was not read, a notice, the keys. `agents`
@@ -974,7 +981,7 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     every row, and a selection of None marks no row: a snapshot."""
     cols = board_columns(agents, width, compact)
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
-    top = [status_line(board_title(agents, st.now), st, width), *banner_lines(causes, width), board_header(cols)]
+    top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *banner_lines(causes, width), board_header(cols)]
     footer = [host_line(h, r, causes) for h, r in sorted(hosts.items())]
     footer += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes)
     if notice:
@@ -1107,20 +1114,21 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
         out.append([("  state ", DIM), (state_word(data), BOLD), (f" since {since}", NORMAL)])
         session = data.get("last_session")
         if isinstance(session, str) and session:
-            more = " · resumable" if data.get("resumable") else ""
+            more = f"{sep(ascii_only)}resumable" if data.get("resumable") else ""
             out.append([(f"  session {session[:8]}{more}", NORMAL)])
     presence = ok_data(s.get("presence"))
     if presence is not None and isinstance(presence.get("presence"), dict):
         p = presence["presence"]
         word = "online" if p.get("online") else "offline"
-        out.append([(f"  {word} · {p.get('sessions') or 0} session(s)" + (" · planning" if p.get("planning") else ""), NORMAL)])
+        out.append([(f"  {word}{sep(ascii_only)}{p.get('sessions') or 0} session(s)"
+                     + (f"{sep(ascii_only)}planning" if p.get("planning") else ""), NORMAL)])
     jobs = open_jobs(ok_data(s.get("jobs")))
     waits = [j for j in jobs if j.get("state") == "blocked" and j.get("blocked_on")]
     for j in waits:
         out.append([("  waits on ", DIM), (fit(f"{j.get('blocked_on')} ({j.get('id')})", max(0, width - 11)), WARN)])
     out.append([("", NORMAL)])
 
-    out += attention_body(s.get("attention"), now, width, watch_line(a, now), see_top)
+    out += attention_body(s.get("attention"), now, width, watch_line(a, now), see_top, ascii_only)
 
     proc = s.get("proc")
     out.append(heading("Resources", proc, now))
@@ -1243,7 +1251,7 @@ def watch_line(a: Agent, now: datetime.datetime) -> Line:
 
 
 def attention_body(rec: dict | None, now: datetime.datetime, width: int,
-                   watch: Line | None = None, see_top=frozenset()) -> list[Line]:
+                   watch: Line | None = None, see_top=frozenset(), ascii_only: bool = False) -> list[Line]:
     """The attention panel: whether the person is wanted and since when,
     and the session's context and output, each unknown where fleet.py could
     not tell. A waiting job's words are above, under Session."""
@@ -1265,7 +1273,7 @@ def attention_body(rec: dict | None, now: datetime.datetime, width: int,
             out.append([("  unknown", FAILED), (": fleet.py sent a level this view does not know", NORMAL)])
         blocked, pending = data.get("blocked"), data.get("pending")
         out.append([(f"  jobs blocked {blocked if isinstance(blocked, int) else 'unknown'}"
-                     f" · queued {pending if isinstance(pending, int) else 'unknown'}", NORMAL)])
+                     f"{sep(ascii_only)}queued {pending if isinstance(pending, int) else 'unknown'}", NORMAL)])
         ctx, ctx_at = data.get("context_pct"), data.get("context_at")
         if isinstance(ctx, int) and not isinstance(ctx, bool) and parse_utc(ctx_at):
             out.append([(f"  context {ctx}% in use, sampled {age(ctx_at, now)}", NORMAL)])
@@ -1303,9 +1311,9 @@ def agent_project(a: Agent) -> str:
     return project
 
 
-def agent_where(a: Agent) -> str:
+def agent_where(a: Agent, ascii_only: bool = False) -> str:
     states = ok_data(a.sections.get("states")) or {}
-    return f"{states.get('role') or NONE} · {agent_project(a)}"
+    return f"{states.get('role') or NONE}{sep(ascii_only)}{agent_project(a)}"
 
 
 def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int, height: int | None,
@@ -1318,7 +1326,7 @@ def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int,
                            if failed(rec := a.sections.get(name)))
     # The banner goes under both title lines: line 2 is the title's, who
     # and where, and A2 keeps it there.
-    top = [status_line(f"{a.login} @ {a.host}", st, width), [(fit(agent_where(a), width), DIM)],
+    top = [status_line(f"{a.login} @ {a.host}", st, width, ascii_only), [(fit(agent_where(a, ascii_only), width), DIM)],
            *banner_lines(causes, width)]
     footer = [[(fit(keys, width), DIM)]]
     body = agent_body(a, samples, st.now, width, ascii_only, causes)
@@ -1539,7 +1547,7 @@ def hosts_lines(agents: list[Agent], order: list[str], hosts: dict[str, dict | N
     names = list(order) + [a.host for a in agents if a.host not in order]
     names = list(dict.fromkeys(names))
     causes = shared_causes(failed_pairs(agents, HOSTS_SECTIONS))
-    out = [status_line(f"Hosts · {len(names)} host{'' if len(names) == 1 else 's'}", st, width),
+    out = [status_line(f"Hosts{sep(ascii_only)}{len(names)} host{'' if len(names) == 1 else 's'}", st, width, ascii_only),
            *banner_lines(causes, width)]
     for i, host in enumerate(names):
         if i:
@@ -1549,15 +1557,21 @@ def hosts_lines(agents: list[Agent], order: list[str], hosts: dict[str, dict | N
     return [fit_line(line, width) for line in out]
 
 
-def help_lines(title: str, keys, width: int, height: int | None) -> list[Line]:
+def help_lines(title: str, keys, width: int, height: int | None, ascii_only: bool = False) -> list[Line]:
     """`?`: every key the screen takes, one a line with what it does. Any
     key closes it, and does nothing else (F16)."""
     key_w = max([0] + [cells(k) for k, _ in keys]) + 2
     body = [[(fit(f"  {k}" + " " * (key_w - cells(k)) + does, width), NORMAL)] for k, does in keys]
-    lines = [[(fit(f"Keys · {title}", width), BOLD)], [("", NORMAL)]] + body
+    lines = [[(fit(f"Keys{sep(ascii_only)}{title}", width), BOLD)], [("", NORMAL)]] + body
     foot = [[(fit("any key closes this list", width), DIM)]]
     if height is not None:
-        lines = lines[:max(0, height - 1)]
+        room = max(0, height - 1)
+        if len(lines) > room:
+            # Any key closes the list, so a row cut here could never be
+            # reached: the last visible row says how many are hidden.
+            shown = max(0, room - 1)
+            hidden = len(body) - max(0, shown - 2)
+            lines = lines[:shown] + [[(fit(f"… {hidden} more keys: the pane is too short to list them", width), WARN)]][:room]
         lines += [[("", NORMAL)]] * max(0, height - len(lines) - 1)
     return [fit_line(line, width) for line in lines + foot][:height]
 

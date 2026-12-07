@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import fabric_view as fv
 import report_render as rr
 import view_render as vr
-from test_view_render import FULL, PROC, ok
+from test_view_render import FULL, PROC, assert_cuts_marked, ok, recorded_fits
 
 # The board's, the agent view's and compare's sections, and plans.
 TTLS = {"states": 5, "presence": 30, "proc": 5, "jobs": 30, "closed_jobs": 60, "prs": 120,
@@ -217,10 +217,12 @@ class NewViews(unittest.TestCase):
         self.assertEqual(rows.count("  not read: no PR detail reader yet"), 5)
 
     def test_every_snapshot_line_fits_and_a_cut_one_ends_in_the_mark(self):
-        for screen, login, kw in (("board", None, {}), ("agent", "rust-ui-dev-02", {}), ("hosts", None, {}),
-                                  ("job", "rust-ui-dev-02", {"job": "j40"})):
-            for t in snap(FakeFleet(), screen, login, width=40, **kw):
-                self.assertLessEqual(vr.cells(t), 40, (screen, t))
+        with recorded_fits() as seen:
+            for screen, login, kw in (("board", None, {}), ("agent", "rust-ui-dev-02", {}), ("hosts", None, {}),
+                                      ("job", "rust-ui-dev-02", {"job": "j40"})):
+                for t in snap(FakeFleet(), screen, login, width=40, **kw):
+                    self.assertLessEqual(vr.cells(t), 40, (screen, t))
+        assert_cuts_marked(self, seen)
 
 
 class Command(unittest.TestCase):
