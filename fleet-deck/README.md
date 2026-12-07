@@ -673,8 +673,11 @@ account tabs as before.
   Esc on an overlay or the popup. On the board, `n` and `N` jump to the
   next and the previous agent that needs you, `s` switches between the
   needs-you order and the registry's, and `v` between the full board and a
-  compact one (agent, needs you, current job); the footer says what each
-  switches to.
+  compact one (agent, needs you, current job). `?` on every screen lists
+  every key that screen takes, one a line, with what it does now (`s` and
+  `v` say what they switch to); any key closes the list and does only
+  that, so `q` or Esc pressed to leave it never closes the pane. The
+  footer names a screen's four most used keys and `? keys`, on one line.
 - **The agent pane.** In an agent's tab, `prefix+a` (`ctrl+6 a`) shows
   the agent's screen, as `ctrl+6` F4 or a click on `agent` in the second
   row does, and `prefix+a` again shows the harness. The difference: a row
@@ -757,8 +760,23 @@ account tabs as before.
   looking; a server older than that answer reports focus changes only,
   and there the words stay until a key. A view opened by its action (the
   keys above) is opened focused and starts live.
+- **One cause, said once.** When the same refusal fails two or more
+  sections (the same cause once the names of the layers that passed it on,
+  such as `op:jobs: fabric-ctl jobs: fabric-ctl: `, are stripped), a
+  banner of at most three lines under the status line says it whole,
+  starting `not read:`, with the sections it blocks and, for a login that
+  is not a host operator, what to do. Each section it blocks then reads
+  `not read (see top)`: the board's footer and host lines, and the agent
+  view's sections. A section whose source failed always has a line under
+  its heading, and working jobs never read `none` when they were not read.
+- **The agent's title.** Line 1 is `<login> @ <host>`, then live, paused
+  or snapshot and the oldest value's age. Line 2 is the role and the
+  project of the agent's one active job; without exactly one, the
+  session's project with why: `(no single active job)`, `(job names no
+  project)` or `(jobs not read)`. The deck never picks one of several.
 - **What a cell says.** `…` means not read yet. `?` means its section failed,
-  and the board's footer says why, once per section. `-` means there is
+  and the board's footer says why, once per section. A line wider than the
+  pane ends in `…`, in the pane and in a snapshot alike. `-` means there is
   none. A value ending in `~` is stale: fleet.py's last good value, kept
   while a fresh read fails inside the section's stale window. The footer
   (board, compare), the owner's line (PRs) or the section (agent view)
@@ -774,7 +792,19 @@ account tabs as before.
   fleet-deck snapshot compare [--metric 1-7]
   fleet-deck snapshot plan
   fleet-deck snapshot prs
+  fleet-deck snapshot hosts              # one block a host (no pane yet)
+  fleet-deck snapshot job <login> <jN>   # one job's detail (no pane yet)
+  fleet-deck snapshot pr <repo>#<n>      # one PR's detail (no pane yet)
   ```
+
+  `hosts` draws each host of the registry, in its order: memory and
+  pressure, CPU load and the CPU slots held (`slots 1 of - held`: the host
+  op sends no total yet), each disk (`WARN` at 90 % or more), the agents
+  placed there, and the largest processes by login and program, never a
+  command line. `job` draws the job's sections from its account's jobs
+  op; branch, worktree, PR and creation time read `not read: the jobs op
+  does not send it yet`. `pr` reads nothing yet: each section reads `not
+  read: no PR detail reader yet`.
 
   Each fetches the view's sections once, as a pane does at open (each
   section's own TTL, fleet.py's cache within it), draws them with the
@@ -788,7 +818,9 @@ account tabs as before.
     as the pane draws it: `?`, and its why in the footer.
   - Exit 1, one line on stderr: the hosts registry or fleet.py cannot be
     read, or no section could.
-  - Exit 2: usage, or a login that is no placed agent.
+  - Exit 2: usage (`job` without a `jN`, a `pr` that is no `REPO#N`), a
+    login that is no placed agent, or a job that neither its open list nor
+    its closed list holds.
 
   It opens no pane and calls no FleetDeck socket, so it runs inside a
   pane too. What it reads is what the login running it may read (next).

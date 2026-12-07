@@ -267,5 +267,105 @@ class Prs(unittest.TestCase):
         self.assertIn("  no pull requests in flight", rows)
 
 
+
+class JobDetail(unittest.TestCase):
+    """Spec C2's nine sections from the jobs op's record of one job."""
+
+    def lines(self, jobs=JOBS, closed=CLOSED, job="j40", width=100):
+        return [vr.line_text(line) for line in
+                rr.job_lines("architect-cto-01", "develop-qzapp", job, jobs, closed, status(snapshot=True), width)]
+
+    def test_the_nine_sections_in_order_with_what_is_not_sent_said(self):
+        rows = self.lines()
+        self.assertTrue(rows[0].startswith("architect-cto-01 @ develop-qzapp · j40 · active · normal · snapshot"), rows[0])
+        self.assertEqual(rows[1], "Fleet Deck R1: fabric-view board and agent overlay as a herdr plugin")
+        heads = [r for r in rows if r and not r.startswith(" ") and r in (
+            "Project and topic", "Source", "Waiting", "Artifacts", "Branch", "Worktree", "PR", "Created and updated")]
+        self.assertEqual(heads, ["Project and topic", "Source", "Waiting", "Artifacts", "Branch", "Worktree", "PR",
+                                 "Created and updated"])
+        self.assertIn("  project herdr · topic fleet-deck", rows)
+        self.assertIn("  owner", rows)
+        self.assertIn("  not blocked", rows)
+        self.assertEqual(rows.count(f"  {rr.NOT_SENT}"), 3, "branch, worktree and PR")
+        self.assertIn(f"  created {rr.NOT_SENT}", rows)
+        self.assertIn("  updated 10:57Z (7 min ago)", rows)
+        for i, r in enumerate(rows):
+            if r in heads:
+                self.assertTrue(rows[i + 1].strip(), f"{r} is followed by a blank line")
+
+    def test_a_blocked_job_with_blockers_and_artifacts(self):
+        jobs = vr.open_jobs(JOBS["data"])
+        jobs[0] = dict(jobs[0], artifacts=["PR #12", "branch x"], cleared=True,
+                       blockers=[{"spec": "pr:org/repo#12", "state": "merged", "detail": None}])
+        rows = self.lines(ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": jobs}}), job="j34")
+        self.assertIn("  blocked on agent-fabric activation PR", rows)
+        self.assertIn("  pr:org/repo#12 merged", rows)
+        self.assertIn("  cleared: every checkable blocker passed", rows)
+        self.assertIn("  PR #12", rows)
+        self.assertIn("  branch x", rows)
+
+    def test_hostile_text_is_drawn_as_text(self):
+        jobs = vr.open_jobs(JOBS["data"])
+        jobs[1] = dict(jobs[1], title="ok\x1b]8;;http://x\x07click\x1b]8;;\x07\u202eevil\rX",
+                       artifacts=["a\x1b[2Jb"], blocked_on="\u2066x\u2069")
+        rows = self.lines(ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": jobs}}))
+        for r in rows:
+            self.assertFalse([c for c in r if vr.unicodedata.category(c)[0] == "C"], repr(r))
+        self.assertTrue(any(r.startswith("ok" + vr.CONTROL) for r in rows))
+
+    def test_a_closed_job_says_what_the_closed_list_does_not_send(self):
+        rows = self.lines(job="j39")
+        self.assertTrue(rows[0].startswith("architect-cto-01 @ develop-qzapp · j39 · done · ?"), rows[0])
+        self.assertIn(f"  {rr.CLOSED_ONLY}", rows)
+        self.assertIn("  project herdr · topic herdr", rows)
+
+    def test_jobs_not_read_is_one_banner_and_every_section_points_at_it(self):
+        refused = bad("op:jobs", "op:jobs: fabric-ctl jobs: fabric-ctl: x/y is not a host operator in "
+                      "runtime/hosts/registry.json — no agent would answer; not sent")
+        rows = self.lines(jobs=refused, closed=None)
+        self.assertTrue(rows[1].startswith("not read: x/y is not a host operator"), rows[1])
+        self.assertEqual(" ".join(rows).count("is not a host operator"), 1)
+        self.assertEqual(rows.count(f"  {vr.SEE_TOP}"), 8)
+
+    def test_where_a_job_is_listed(self):
+        self.assertEqual(rr.find_job(JOBS, CLOSED, "j40")[:2], (vr.open_jobs(JOBS["data"])[1], False))
+        self.assertTrue(rr.find_job(JOBS, CLOSED, "j39")[1])
+        self.assertEqual(rr.find_job(JOBS, CLOSED, "j999"), (None, False, True), "both lists read: not listed")
+        self.assertEqual(rr.find_job(bad("op:jobs", "x"), CLOSED, "j999"), (None, False, False))
+
+
+class PrDetail(unittest.TestCase):
+    def test_the_header_and_five_sections_each_not_read(self):
+        rows = [vr.line_text(line) for line in rr.pr_detail_lines(
+            "agent-fabric-fleetdeck", 70, status(snapshot=True, oldest=None), 80)]
+        self.assertEqual(rows[0], "agent-fabric-fleetdeck#70 · snapshot · nothing read yet")
+        self.assertEqual([r for r in rows if r and not r.startswith(" ")][1:], list(rr.PR_SECTIONS))
+        self.assertEqual(rows.count(f"  {rr.NO_PR_READER}"), 5)
+
+class StaleJob(unittest.TestCase):
+    def test_a_job_from_a_stale_record_says_so_under_its_title(self):
+        old = dict(JOBS, status="stale", age_s=600, why="op:jobs: timeout")
+        rows = text(rr.job_lines("a", "h", "j40", old, CLOSED, status(), 100))
+        i = next(n for n, r in enumerate(rows) if r.startswith("Fleet Deck R1"))
+        self.assertEqual(rows[i + 1], "~ stale: the last good value; the fresh read failed: op:jobs: timeout")
+        fresh = text(rr.job_lines("a", "h", "j40", JOBS, CLOSED, status(), 100))
+        self.assertFalse(any("stale" in r for r in fresh))
+
+    def test_a_closed_job_is_stale_by_the_closed_record_not_the_open_one(self):
+        old = dict(CLOSED, status="stale", age_s=600, why="hostexec: down")
+        rows = text(rr.job_lines("a", "h", "j39", JOBS, old, status(), 100))
+        self.assertTrue(any(r.startswith("~ stale") and "hostexec: down" in r for r in rows))
+        self.assertFalse(any("stale" in r for r in text(rr.job_lines("a", "h", "j40", JOBS, old, status(), 100))))
+
+    def test_a_closed_job_whose_open_list_failed_says_it_may_have_been_reopened(self):
+        down = {"status": "failed", "why": "op:jobs: timeout"}
+        rows = text(rr.job_lines("a", "h", "j39", down, CLOSED, status(), 100))
+        self.assertTrue(any(r.startswith("? open jobs not read: op:jobs: timeout") for r in rows))
+        unread = text(rr.job_lines("a", "h", "j39", None, CLOSED, status(), 100))
+        self.assertTrue(any(r.startswith("… open jobs not read yet; a reopened job") for r in unread))
+        self.assertFalse(any("open jobs not read" in r for r in text(rr.job_lines("a", "h", "j39", JOBS, CLOSED,
+                                                                                   status(), 100))))
+
+
 if __name__ == "__main__":
     unittest.main()

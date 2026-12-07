@@ -807,5 +807,69 @@ class FleetWide(unittest.TestCase):
         self.assertIn("serves no plans section", fv.fleet_record(view.store, "plans", view.whys)["why"])
 
 
+
+class KeyHelp(unittest.TestCase):
+    """`?` lists the screen's keys; any key closes it and does nothing else,
+    and the screen, its scroll and its selection are as they were (F16)."""
+
+    def test_question_mark_is_taken_by_no_screen_today(self):
+        self.assertNotIn("?", fv.SCREEN_KEYS)
+        self.assertEqual(fv.move(4, "?", 10, 99), 4)
+
+    def test_help_over_the_board_keeps_the_selection_and_q_only_closes_it(self):
+        nav = fv.Nav(fv.BOARD)
+        rows = [agent("a", "none"), agent("b", "needs_input"), agent("c", "none")]
+        nav.place(rows)
+        nav.key(fv.DOWN, 3, 10)
+        nav.key("n", 3, 10)
+        before = (nav.screen, nav.selected, nav.login, nav.scroll, nav.notice)
+        self.assertIsNone(nav.key("?", 3, 10))
+        self.assertTrue(nav.help)
+        for ev in ("q", fv.ESCAPE, fv.DOWN, "c", fv.ENTER, "r", "?"):
+            self.assertIsNone(nav.key(ev, 3, 10), ev)
+            self.assertFalse(nav.help, ev)
+            self.assertEqual((nav.screen, nav.selected, nav.login, nav.scroll, nav.notice), before, ev)
+            nav.key("?", 3, 10)
+
+    def test_help_on_every_fleet_screen_and_in_the_popup(self):
+        for screen in (fv.BOARD, fv.COMPARE, fv.PLAN):
+            nav = fv.Nav(screen, scroll=7)
+            nav.key("?", 3, 10)
+            self.assertTrue(nav.help)
+            self.assertTrue(fv.screen_help(nav))
+            nav.key(fv.PAGE_DOWN, 3, 10)
+            self.assertEqual((nav.screen, nav.scroll, nav.help), (screen, 7, False))
+        popup = fv.Nav(fv.PRS)
+        popup.key("?", 3, 10)
+        self.assertEqual(fv.screen_help(popup), fv.rr.PRS_HELP)
+        self.assertIsNone(popup.key(fv.ESCAPE, 3, 10), "Esc closes the help, not the popup")
+        self.assertEqual(popup.key(fv.ESCAPE, 3, 10), fv.QUIT)
+        in_tab = fv.Nav(fv.BOARD)
+        in_tab.key("P", 3, 10)
+        in_tab.key("?", 3, 10)
+        self.assertEqual(fv.screen_help(in_tab), fv.rr.PRS_IN_TAB_HELP)
+        in_tab.key(fv.ESCAPE, 3, 10)
+        self.assertEqual(in_tab.screen, fv.PRS, "still on PRs: Esc closed only the help")
+
+    def test_the_agent_view_in_its_three_contexts(self):
+        for context, close_key, closes in ((fv.FROM_BOARD, fv.ESCAPE, fv.BACK_TO_BOARD),
+                                           (fv.OVERLAY, fv.ESCAPE, fv.QUIT), (fv.OVERLAY, "q", fv.QUIT),
+                                           (fv.IN_TAB, fv.ESCAPE, None), (fv.IN_TAB, "q", None)):
+            nav = fv.AgentNav(context, scroll=5)
+            self.assertIsNone(nav.key("?", 10))
+            self.assertTrue(nav.help)
+            self.assertIsNone(nav.key(close_key, 10), (context, close_key))
+            self.assertEqual((nav.help, nav.scroll), (False, 5), context)
+            self.assertEqual(nav.key(close_key, 10), closes, (context, close_key))
+            self.assertTrue(nav.help_keys())
+        self.assertEqual(fv.AgentNav(fv.IN_TAB).keys(), fv.vr.TAB_KEYS)
+        self.assertEqual(fv.AgentNav(fv.FROM_BOARD).key("r", 10), fv.REFETCH)
+        nav = fv.AgentNav(fv.FROM_BOARD)
+        nav.key("?", 10)
+        self.assertIsNone(nav.key("r", 10), "r closing the help fetches nothing")
+        self.assertEqual(nav.key(fv.DOWN, 10), None)
+        self.assertEqual(nav.scroll, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
