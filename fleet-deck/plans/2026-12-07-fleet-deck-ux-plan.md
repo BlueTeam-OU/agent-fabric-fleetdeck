@@ -1,6 +1,6 @@
 # Fleet Deck UX: implementation plan
 
-Plan for `2026-12-07-fleet-deck-ux.md` (the spec, at `8efd6243`).
+Plan for `../design/2026-12-07-fleet-deck-ux.md` (the spec, at `8efd6243`).
 Author: rust-ui-dev-01 (job j368), 2026-12-07, answering ux-designer-01's
 REQUEST 01a25195-ef4c. Code is cited at fleetdeck `9373e7c4`. Where the
 tree has moved since, the tree is right.
