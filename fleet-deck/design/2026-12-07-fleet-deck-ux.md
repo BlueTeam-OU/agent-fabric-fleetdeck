@@ -228,12 +228,23 @@ moves from line 2 to line 1; line 2 keeps role and project.
 
 Line 2's project is the current job's: the project of the one active job
 (finding 14, Q-P7). Otherwise it reads the session's project followed
-by why it is not the job's, each case in its own words (revised: phase
-1): `(no single active job)` for none or more than one, `(job names no
-project)` for one job that names none, and `(jobs not read)` when the
-jobs could not be read. The deck never picks one.
+by why it is not the job's, each case in its own words (built in
+phase 1, kept): `(no single active job)` for none or more than one,
+`(job names no project)` for one job that names none, and `(jobs not
+read)` when the jobs could not be read. The deck never picks one.
+
+Two changes (revised: phase 1):
+- Jobs not read yet read `(jobs not read yet)`, apart from the failed
+  `(jobs not read)`, as `…` is apart from `?` (section 2). Phase 1 draws
+  `(jobs not read)` for both.
+- At narrow width the reason in parentheses is kept whole: the project
+  name is cut first, marked `…`, then the role. Phase 1 cuts line 2
+  from its end, so the reason goes first.
 
 Acceptance A2.1: `snapshot agent <login>` shows `@ <host>` on its first line.
+
+Acceptance A2.2: `snapshot agent <login> --width 40` for a login whose
+jobs are not read ends line 2 with `(jobs not read)`.
 
 ### A3. Tabs and workspaces (option only, not built)
 
@@ -389,27 +400,59 @@ a refresh, the screen keeps its last values in DIM under a line
 `<job id> is no longer listed by <login>'s jobs (as of <time>)`. Esc
 still goes back.
 
-A section can also be empty because its source does not carry it: a
-job found only in the closed list (the closed list keeps no source,
-waiting or artifacts), or data a build does not send yet. That is
-neither `…` nor a failure, and it is said once (revised: phase 1): the
-first such section reads `not kept: <why>`, for example `not kept: the
-closed jobs list does not keep it`, and each later section with the
-same reason reads `not kept (see <first section>)`. The build's own
-`not read (see Working jobs)` is the same pattern for a failure.
+A section can also be empty because its source does not carry it.
+That is neither `…` nor a failure, and each reason is said once
+(revised: phase 1), in one of two words:
+- `not kept: <why>` when the source holds no such value: a job found
+  only in the closed list, whose list keeps no source, waiting,
+  artifacts, branch, worktree, PR, creation time or priority. Example:
+  `not kept: the closed jobs list does not keep it`.
+- `not sent yet: <why>` when the account keeps the value and the op
+  does not send it (branch, worktree and working copy, section 9 Q-P2).
+  Example: `not sent yet: the jobs op does not send it`.
+
+A section both words fit (a closed job's branch) reads `not kept`: the
+value would be missing even once the op sends it. The first section
+with a reason reads it whole; each later section with the same reason
+reads `not kept (see <first section>)` or `not sent yet (see <first
+section>)`. In a section with more than one value (Created and
+updated), only the missing value's line carries the word, and the
+other lines show their values: `created: not kept (see Source)`. Phase
+1's `not read (see Working jobs)` is the same pattern for a failure.
+
+A closed-only job's title has no `· <priority>` (revised: phase 1):
+the closed list does not keep it, and phase 1's `?` there reads as a
+failure.
 
 A job found only in the closed list while the open list is not read
 gets one line under the title (built in phase 1, kept): the open list
-was not read, and a reopened job still shows closed here. Its cause
-follows the cause rule in section 10: when a banner already names the
-cause, the line reads `open jobs not read (see top); a reopened job
-still shows closed here`.
+was not read, and a reopened job still shows closed here. No banner
+ever stands above a found job: its own list was read, so at most one
+list failed, and a banner needs two (section 10). The line takes the
+open list's mark:
+- failed: `? open jobs not read: <cause>; a reopened job still shows
+  closed here`, with the cause under the cause rule (section 10);
+- not read yet: `… open jobs not read yet; a reopened job still shows
+  closed here` (built in phase 1, kept);
+- failed for the cause the stale line above it already gives (the
+  closed list stale for the same reason): `? open jobs not read (same
+  cause as above); a reopened job still shows closed here`, so the
+  cause is said once (revised: phase 1).
 
-Title line at narrow width (revised: phase 1): the status part
-(`live`, `paused` or `snapshot`, and the oldest value's age) is never
-cut. When the line does not fit, `· <priority>` is dropped first, then
-` @ <host>` (the agent view names it); only then is the rest cut,
-marked `…`.
+Title line at narrow width (revised: phase 1). The title line is the
+status line every view shares: the title, then the status (`live` or
+`snapshot`, then `oldest value <age>`, `from cache, <age>` or `nothing
+read yet`), then ` · reading <sections>` while a read is under way. A
+paused view leads with `PAUSED · <age>`, then the title, then the hint
+(`not focused` or `press a key to go live`) (F13). When the line does
+not fit, parts are dropped whole in this order until it does:
+1. the paused hint;
+2. ` · reading <sections>`;
+3. ` · <priority>`;
+4. ` @ <host>` (the agent view names it).
+Then the title (login, job id and state) is cut from its end, marked
+`…`. The status words are cut only when the pane is narrower than them
+alone (about 32 columns), and then the whole line is cut from its end.
 
 **Left out:** the job's state log. `control/jobs.py` :178 keeps it on
 the account on purpose. fabric-coordinator calls that the one
@@ -527,6 +570,9 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 - C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
 - C.5 `snapshot prs` as `user` lists an InterWeave PR once Q-C4 allows,
   and a pushed branch without a PR by name.
+- C.6 `snapshot job <login> <jN> --width 80` and `--width 40` end the
+  first line with the whole `snapshot · oldest value <age>` (revised:
+  phase 1, C2's title line).
 
 ## 6. Item D: a shell in the worktree (required; **waits on the owner ratifying an ADR-046 amendment**)
 
@@ -663,7 +709,7 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
 | PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
 | PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
-| the current job's project beside the session's | finding 14 | session binding only | python-dev (Q-P7) |
+| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`control/jobs.py` :179); phase 1 reads it | python-dev (Q-P7), done |
 
 **Questions for rulings (fabric-coordinator).**
 - Q-C1: D's shell action, against ADR-046's "a view only reads".
@@ -708,8 +754,11 @@ are to be timed on the fleet before a build.
 **Goal.** When one cause blocks many sections, the person reads it once,
 whole, with what to do, and no section reads as empty or "none".
 
-- When the same refusal (same source and reason) fails two or more
-  sections, a banner of up to three lines sits under the status line.
+- When the same cause fails two or more sections, a banner of up to
+  three lines sits under the status line. The cause is the refusal
+  without the names of the layers that passed it on (`op:jobs: `,
+  `fabric-ctl jobs: `), whatever source it came from (revised: phase 1;
+  phase 1 built it so, and this line said "same source and reason").
   It is drawn in FAILED and starts with `not read:`:
   `not read: this login is not a host operator; jobs, host, tokens and
   usage cannot be read. Open the deck as the operator's login.`
@@ -717,26 +766,48 @@ whole, with what to do, and no section reads as empty or "none".
   missing, and what to do.
 - Each distinct cause that fails two or more sections has its own
   banner, up to three lines each (built in phase 1, kept). At most two
-  banners are drawn (revised: phase 1). A third cause, and any later
-  one, is said in place in the first section it fails, as a cause of
-  one section is, and its other sections read `not read (see <that
-  section>)`.
+  banners are drawn (revised: phase 1), so that causes on many hosts
+  cannot fill the pane. They are ordered by how many sections each
+  blocks, most first, and in the order first met when equal.
+- With a third cause or more, one line follows the two banners
+  (revised: phase 1): `not read: <n> more causes also block
+  <sections>`, then where each is said whole. On the agent view and job
+  detail, each further cause is said whole in place in the first
+  section it fails, in reading order, and its other sections read `not
+  read (see <that section>)`; the line ends `; each is said under its
+  first section`. On the board and on Hosts, which have no section
+  bodies, the line ends `; Enter on an agent says each whole` (on
+  Hosts: `each host's block says it whole`). The board never cuts a
+  cause that blocks two or more sections into its footer.
 - In the agent view the banners sit under both title lines, so line 1
   stays name, host and status, and line 2 role and project (built in
   phase 1, kept).
 - **The cause rule**, for a banner and a `not read: <why>` in place
-  alike (revised: phase 1): the cause is said in the person's terms,
-  never as the chain of calls that carried it (`op:jobs: fabric-ctl
-  jobs: fabric-ctl: …` and `no agent would answer; not sent` are the
-  build's words, not the person's). Where the deck knows what to do,
-  the remedy follows the cause in place as in a banner: the job
-  detail's line for a non-operator login ends with the same `Open the
-  deck as the operator's login.` the banner gives. Naming the file to
-  fix (`runtime/hosts/registry.json`) is kept: that is where the
-  operator acts. The words are language-culture's to finalise.
+  alike (revised: phase 1):
+  - The cause is drawn without the layer names that carried it
+    (`op:jobs: fabric-ctl jobs: fabric-ctl: …`). Phase 1 strips them in
+    banners, but not in job detail's open-list line.
+  - The deck knows one cause today: a login that is not a host
+    operator. For it the deck draws that cause and its remedy, and it
+    drops the transport text fabric-ctl adds after it (`no agent would
+    answer; not sent`). That text says how the refusal travelled, which
+    the person cannot act on. Phase 1 draws it in the banner, and
+    `test_view_render.py` pins the whole cause, that text included.
+  - Every other cause is drawn as the op sends it, with the layer names
+    stripped. Saying it in the person's terms would need a cause code or
+    person-facing text from the ops, which they do not send. That is a
+    question for fabric-coordinator and python-dev (section 9). It is
+    not asked yet.
+  - Where the deck knows what to do, the remedy follows the cause in
+    place, as it does in a banner. Job detail's open-list line for a
+    non-operator login ends with the same `Open the deck as the
+    operator's login.` the banner gives.
+  - The file the refusal names (`runtime/hosts/registry.json`) is
+    drawn as the refusal names it.
+  - The words are language-culture's to finalise.
 - A cause of one section on the board's footer `?` line may be cut at
   narrow width, marked `…`; the agent view says it whole. The board
-  adds no footer line for it (K).
+  adds no footer line for it (K) (revised: phase 1).
 - Every affected cell reads `?` as today. The footer's `?` line, and
   every affected section line, reads `not read (see top)`, never the full
   text again.
@@ -820,27 +891,42 @@ a reading of the code, not of a person's screen.
 - E.1: on the board at 80 and the agent view at 80 and 200, the
   non-operator cause is printed whole once, under the title lines, with
   its remedy; every section heading has a line under it; Working and
-  Delivered read `not read (see top)`, never `none` (finding 13).
+  Delivered read `not read (see top)`, never `none` (finding 13). The
+  banner's wording changes still (item 3 below).
 - A2.1: `ux-designer-01 @ develop-qzapp` leads the agent view's first
   line; line 2 is role and project with `(jobs not read)`.
+- Section 9's Q-P7 row: the jobs op sends each job's project
+  (`control/jobs.py` :179), and phase 1 reads it; the row now says so.
 - The six choices phase 1 made where this text was silent are kept and
   written into A2, C2, section 10 and K above.
 
 **Unspecified, now specified** (each a change for the next build,
 marked `revised: phase 1` above):
 1. Job detail's title line at 80 columns cut the oldest value's age
-   (`… oldest value 5…`, `snapshot job ux-designer-01 j269 --width
-   80`). The status part is never cut now; C2 gives the drop order.
+   (`snapshot job ux-designer-01 j269 --width 80`; the review class's
+   fixture render gives `… oldest value 5 s …`). The status words are
+   now never cut above about 32 columns; C2 gives the drop order,
+   paused form included, and C.6 checks it.
 2. Job detail for a closed job repeated `not read: the closed jobs list
    does not send it` three times and `not read: the jobs op does not
-   send it yet` four times. An empty-by-source section is a state of
-   its own, `not kept`, said once (C2).
-3. The closed-only job's line said `op:jobs: fabric-ctl jobs:
-   fabric-ctl: … no agent would answer; not sent` and no remedy, while
-   the banner for the same cause gives one. The cause rule (section 10)
-   covers both.
-4. Banners had no limit: one banner per cause, so causes on many hosts
-   could fill the pane. Two at most now (section 10).
+   send it yet` four times, and its title read `· ?` for a priority the
+   closed list does not keep. An empty-by-source section is now a state
+   of its own, `not kept` or `not sent yet`, each said once, and the
+   closed job's title drops the priority (C2).
+3. The cause was drawn with the layers and transport text that carried
+   it: job detail's open-list line read `op:jobs: fabric-ctl jobs:
+   fabric-ctl: … no agent would answer; not sent` with no remedy, and
+   the banner kept fabric-ctl's `no agent would answer; not sent`. The
+   cause rule (section 10) covers both. It changes the banner text that
+   `test_view_render.py` pins whole. When the open list fails for the
+   cause the stale line above already gives, it is said once (C2).
+4. Banners had no limit and no order: one banner per cause, in the
+   order first met, so causes on many hosts could fill the pane. Now
+   there are two at most, ordered by sections blocked, and one line for
+   the rest says where each is said whole (section 10).
+5. A2's line 2 drew `(jobs not read)` for jobs not read yet, and its
+   end-cut lost the reason first. A2 now words the not-read-yet case
+   and keeps the reason; A2.2 checks it.
 
 **Blocked from this login.**
 - Every populated state: A1 (no grouping data), B's host blocks, C2's
