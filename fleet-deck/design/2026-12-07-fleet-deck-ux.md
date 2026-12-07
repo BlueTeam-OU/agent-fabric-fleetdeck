@@ -129,8 +129,9 @@ Required, for every item below.
   it opens, refreshes only while focused, and `r` refetches. A costly
   section (PR detail, host blocks) is read only while its screen shows.
   The status line names the oldest value's age, as now. On a narrow pane
-  its words take a short form (C2) and what else is on the line moves
-  down a line, but the age never leaves it: it is cut only on a pane
+  the paused hint and the reading tail give way first (on job detail
+  also the priority and the host, C2), its words take a short form
+  (C2), and the title moves down a line, but the age never leaves it: it is cut only on a pane
   narrower than the short status words alone, 28 cells at most
   (`snapshot · cached 10 min ago`) (revised: narrow).
 - **Style roles** (no brand values; the deck uses the terminal's
@@ -284,9 +285,10 @@ interweave (jobs not read)` on one line, or `@ develop-qzapp` with the
 where-piece on the line under it.
 
 The where-piece fits a line by giving up, in this order:
-1. the project is cut from its end, marked `…`, down to its first two
-   cells (`ag…`);
-2. the role is cut the same way (`ux…`);
+1. the project is cut from its end, marked `…`, only as far as the
+   line needs, and never below its first two cells (`ag…`);
+2. then the role, cut the same way (`ux-design…`, at most down to
+   `ux…`);
 3. only then, if it still does not fit after the piece before it, it
    starts a new line, whole again, and gives up 1 and 2 there;
 4. on a line of its own that still cannot hold it, the reason goes to
@@ -313,21 +315,25 @@ and line 3 is `ux-designer · interweave (jobs not read)`. A 25-cell
 login (`accountant-ee-blueteam-ou`) at 40 gives `snapshot · 3 min ago`
 on line 1 (step 5) and the login whole on line 2.
 
-These orders were walked over widths 20 to 200, both logins above, the
-six status forms and ages of 7 to 10 cells, by a script that counts
-cells as `view_render.py` `cells()` does: every case gives one result,
-no login is cut from its end, and the age and the reason stay whole
-wherever the pane can hold them.
+I walked these orders over widths 20 to 200, both logins above, the
+six status forms and ages of 7 to 10 cells, with a scratch script of
+mine that counts cells as `view_render.py` `cells()` does; it is not in
+the repository, so the acceptance below, not the script, is what a
+reviewer checks. In that walk every case gave one result, no login was
+cut from its end, and the age and the reason stayed whole wherever the
+pane could hold them.
 
 Acceptance A2.1: `snapshot agent <login> --width 200` shows `@ <host>`
 on its first line.
 
 Acceptance A2.2: for a login whose jobs are not read, `snapshot agent
 <login> --width <w>`, with `<w>` ten columns less than line 2's length
-at `--width 200`, ends line 2 with the whole `(jobs not read)`. Phase 1
-fails it: its cut takes the reason first. While the jobs are still
-being read, line 2 ends with `(jobs not read yet)` (checked on a test
-fixture with the jobs section pending).
+at `--width 200`, ends the where-piece's last line with the whole
+`(jobs not read)` (line 2, or a line under it once the login or host
+moved down, A2; revised: narrow). Phase 1 fails it: its cut takes the
+reason first. While the jobs are still being read, that line ends with
+`(jobs not read yet)` (checked on a test fixture with the jobs section
+pending).
 
 Acceptance A2.3 (revised: narrow): `snapshot agent ux-designer-01`,
 for this login whose jobs are not read and whose session project is
@@ -339,7 +345,7 @@ for this login whose jobs are not read and whose session project is
 - at `--width 40`, line 1 `ux-designer-01 · snapshot · <age>`, line 2
   `@ develop-qzapp`, line 3 `ux-designer · interweave (jobs not read)`;
 - at `--width 32`, line 1 `snapshot · <age>`, line 2 `ux-designer-01 @
-  develop-qzapp`, line 3 `ux… · in… (jobs not read)`.
+  develop-qzapp`, line 3 `ux-design… · in… (jobs not read)`.
 No width from 20 to 200 draws a `…` in the login or the host, or cuts
 the reason, and none from 21 up cuts the age (`snapshot · 10 min ago`
 is 21 cells). The check is written for this 14-cell login, its
@@ -347,7 +353,9 @@ host and project; another login moves its steps to other widths, by the
 arithmetic of the orders above.
 
 Acceptance A2.4 (revised: narrow), on test fixtures, because a snapshot
-is never live or paused, each with the oldest value `3 min ago`:
+is never live or paused, each on the host `develop-qzapp`, with the
+oldest value `3 min ago` and, where a login is 25 cells, its jobs not
+read (`(jobs not read)`):
 - at `--width 40`, a 25-cell login, snapshot: line 1 `snapshot · 3 min
   ago`, line 2 the login whole, line 3 beginning `@ <host>`;
 - at `--width 40`, a 25-cell login, paused: line 1 `PAUSED · 3 min
@@ -356,8 +364,8 @@ is never live or paused, each with the oldest value `3 min ago`:
   `ux-designer-01 · live · cached 3 min ago` (exactly 40 cells);
 - at `--width 20`, a 25-cell login, snapshot: line 1 `snapshot · 3 min
   ago`, line 2 the login cut in its middle, keeping its last three
-  cells (`accountant-ee-bl…-ou`), and the reason, where there is one,
-  whole on a line of its own.
+  cells (`accountant-ee-bl…-ou`), and `(jobs not read)` whole on a
+  line of its own.
 
 ### A3. Tabs and workspaces (option only, not built)
 
@@ -764,7 +772,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   active · `.
   The check is written for this login and job id; another login, state
   or id moves the steps by C2's arithmetic (a 25-cell login's line 1
-  takes the short form at 80).
+  takes the short form at 80 only with a long state and age: `j1351 ·
+  delivered` and an age of 9 cells or more).
 
 ## 6. Item D: a shell in the worktree (required; **waits on the owner ratifying an ADR-046 amendment**)
 
@@ -1137,7 +1146,8 @@ marked `revised: phase 1` above):
 1. Job detail's title line at 80 columns cut the oldest value's age
    (`snapshot job ux-designer-01 j269 --width 80`; the repository's
    `JobDetail` fixture gives `… snapshot · oldest va…` at 80). The status words are
-   now never cut above about 32 columns; C2 gives the drop order,
+   now never cut on a pane at least as wide as their short form (28
+   cells at most, section 2); C2 gives the drop order,
    paused form included, and C.6 checks it, the paused form on a test
    fixture. (Revised again at 40 columns, section 15: the status words
    take a short form, and the login, then the state, then the job id
@@ -1212,8 +1222,7 @@ neither, so A2.4 and C.6 check them on fixtures.
 **Judgement.** #73 built the text as it then stood: C2 cut the title
 from its end and kept the status words whole down to about 32 columns.
 So the 40-column lines that do not say whose screen it is follow from
-that text, not from a fault in the build. An earlier render of mine, at other ages, showed job
-detail's state cut to `…` at 60; at 46 s the long form fits beside it.
+that text, not from a fault in the build.
 
 **Now specified** (revised: narrow), for a later build:
 1. The status words have a short form (C2), taken before the host
@@ -1235,8 +1244,9 @@ detail's state cut to `…` at 60; at 46 s the long form fits beside it.
 **Taken and left from rust-ui-dev-01's options.** (a) short status
 words: taken, as a step of each drop order rather than a fixed width of
 about 50 columns, so a short login keeps the long form where it fits,
-and a 25-cell login's agent view shortens it below 77 or 78 columns
-(by the age's width), its job detail already at 80. (b) the job id and state
+and a 25-cell login's agent view shortens it below 75 to 78 columns
+(by the age's width), its job detail at 80 only with a long state and
+age. (b) the job id and state
 before the login: taken, but the login moves to line 2 whole instead of
 being cut, because a cut login names two agents (finding 19). (c) the
 host to line 2: taken for the agent view. The three-line cap on the
