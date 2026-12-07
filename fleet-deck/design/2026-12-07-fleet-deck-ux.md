@@ -718,7 +718,7 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | need | for | today | asked of |
 |---|---|---|---|
 | per-host collapse of the `host` section (one record per host, not per agent) and the slot total from `policies/host-load.json` | A1, B | per agent; slot total not read (`lease.py` :525) | python-dev (Q-P1) |
-| `branch`, `worktree`, `working_copy` in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186) | python-dev (Q-P2), ruling Q-C2 |
+| `branch`, `worktree`, `working_copy`, and `created` (revised: phase 1), in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186); the account keeps `created` (`jobsparts/render.py` :58) | python-dev (Q-P2), ruling Q-C2 |
 | worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | not read | python-dev (Q-P3), ruling Q-C3 |
 | branch ahead / pushed | C2 | not read for a job | python-dev (Q-P3) |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
@@ -795,7 +795,8 @@ whole, with what to do, and no section reads as empty or "none".
   bodies, the line ends `; Enter on an agent says each whole` (on
   Hosts: `each host's block says it whole`). The line wraps whole, as a
   banner does, up to two lines; past that `<sections>` becomes `<k>
-  sections`, so the pointer is never cut. The board never cuts a cause
+  sections`, and if it still does not fit in two (a narrow agent pane)
+  it takes a third. The pointer is never cut. The board never cuts a cause
   that blocks two or more sections into its footer.
 - In the agent view the banners sit under both title lines, so line 1
   stays name, host and status, and line 2 role and project (built in
@@ -806,8 +807,10 @@ whole, with what to do, and no section reads as empty or "none".
     (`op:jobs: fabric-ctl jobs: fabric-ctl: …`), wherever a why is
     drawn. Phase 1 strips them in banners only. It draws the why raw in
     the agent view's in-place `not read:` lines, the board's footer `?`
-    lines, the board's host line, and job detail's stale and open-list
-    lines. Each of these follows this rule.
+    lines, the board's host line, the Hosts block's line, the PRs
+    view's per-agent lines, and job detail's stale and open-list lines.
+    Each of these follows this rule, as does any later place a why is
+    drawn.
   - The deck knows one cause today: a login that is not a host
     operator. For it the deck draws that cause and its remedy, and it
     drops the transport text fabric-ctl adds after it (`no agent would
@@ -821,8 +824,8 @@ whole, with what to do, and no section reads as empty or "none".
     9's list, and not asked yet.
   - Where the deck knows what to do, the remedy follows the cause in
     place, as it does in a banner. Job detail's open-list line for a
-    non-operator login ends with the same `Open the deck as the
-    operator's login.` the banner gives.
+    non-operator login carries, after its cause, the same `Open the
+    deck as the operator's login.` the banner gives (C2's template).
   - The file the refusal names (`runtime/hosts/registry.json`) is
     drawn as the refusal names it.
   - The words are language-culture's to finalise.
@@ -939,8 +942,9 @@ marked `revised: phase 1` above):
    fabric-ctl: … no agent would answer; not sent` with no remedy, the
    banner kept fabric-ctl's `no agent would answer; not sent`, and the
    agent view's in-place lines, the board's footer `?` lines and host
-   line, and job detail's stale line draw the why with its layers. The
-   cause rule (section 10) covers both. It changes the banner text that
+   line, the Hosts block's line, the PRs view's per-agent lines, and
+   job detail's stale line draw the why with its layers. The
+   cause rule (section 10) covers each. It changes the banner text that
    `test_view_render.py` pins whole. When the open list fails for the
    cause the stale line above already gives, it is said once (C2).
 4. Banners had no limit and no order: one banner per cause, in the
