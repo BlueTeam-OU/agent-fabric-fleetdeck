@@ -831,9 +831,8 @@ account tabs as before.
   op. A section empty because its source does not carry it says so
   once, then points back: `not kept: …` for what a closed job's list
   does not keep, `not sent yet: …` for an open job's branch, worktree,
-  creation time and PRs, which the ops do not send yet. The title drops
-  the reading tail, priority and host whole before it cuts the job's
-  name, and keeps the status words whole above about 32 columns. `pr`
+  creation time and PRs, which the ops do not send yet. Its title lines
+  give way as **The agent's title** above says for job detail. `pr`
   reads nothing yet: each section reads `not
   read: no PR detail reader yet`.
 

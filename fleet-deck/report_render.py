@@ -564,7 +564,9 @@ def job_title_lines(login: str, host: str, job_id: str, state: str, priority: st
     where it fits and on a new line where not, then ` · ` and the job's
     title, wrapped whole. A closed-only job has no priority piece: its
     list keeps none, and `?` would read as failed."""
-    login, at = clean(login), f" @ {clean(host)}"
+    # Measured as drawn: a format character counts no cell but is drawn as
+    # one, and would push the age off a line that measured as fitting.
+    login, at, job_id, state = clean(login), f" @ {clean(host)}", clean(job_id), clean(state)
     rest = f"{j}{job_id}{j}{state}"
     prio = f"{j}{priority}" if priority is not None else ""
     droppable = ([f"{login}{at}{rest}"] if prio else []) + [f"{login}{rest}"]

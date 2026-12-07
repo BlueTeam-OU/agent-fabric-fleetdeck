@@ -1109,6 +1109,16 @@ class BannerFit(unittest.TestCase):
         self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in short), 1, short)
         self.assertIn("not read: 1 more cause also blocks", joined(short))
         self.assertTrue(all(vr.cells(r) <= 80 for r in short))
+        # Shorter still, no window holds the banner and the selected row:
+        # it stays under the status line at every selection, and the
+        # footer's `see top` still points at it.
+        many = [a] + [vr.Agent(f"b{i}", "h", "agent", dict(FULL)) for i in range(4)]
+        for selected in range(5):
+            rows = texts(vr.board_lines(many, {}, status(), selected, 80, 7))
+            self.assertEqual(len(rows), 7)
+            self.assertTrue(rows[1].startswith("not read: two down."), (selected, rows))
+            self.assertTrue(any(r.startswith("> ") for r in rows), (selected, rows))
+            self.assertIn("not read (see top)", joined(rows))
 
 
 def with_jobs(*jobs, project="interweave"):
@@ -1141,7 +1151,7 @@ class HostOnTheTitleLine(unittest.TestCase):
         self.assertEqual(where(a), "interweave (jobs not read)")
         a.sections["jobs"] = None
         self.assertEqual(where(a), "interweave (jobs not read yet)", "not read yet is apart from failed")
-        self.assertEqual(vr.where_line(with_jobs(one), 200), "architect-cto · fleetdeck")
+        self.assertEqual(vr.where_piece(*vr.agent_where(with_jobs(one)), 200, " · "), "architect-cto · fleetdeck")
 
     def line2(self, a, width, **kw):
         lines, _ = vr.agent_lines(a, vr.Samples(), status(snapshot=True), 0, width, None, **kw)

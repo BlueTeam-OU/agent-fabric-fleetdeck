@@ -388,6 +388,14 @@ class JobDetail(unittest.TestCase):
             "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 70, True)][0]
         self.assertEqual(ascii_first, "architect-cto-01 | j40 | active | snapshot | oldest value 4 min ago")
 
+    def test_c2_line_one_is_measured_as_drawn(self):
+        # A zero-cell format character in the job id is drawn as one cell;
+        # measured raw, the line would fit and then lose its age to the cut.
+        title = rr.job_title_lines("a", "h", "j4\u200b0", "?", "?", None, status(snapshot=True), 30, " · ")
+        drawn = vr.line_text(vr.fit_line(title[0], 30))
+        self.assertNotIn("…", drawn)
+        self.assertTrue(drawn.endswith("4 min ago"), drawn)
+
     def test_c2_on_a_narrow_pane_the_login_and_the_job_take_lines_whole(self):
         rows = [vr.line_text(line) for line in rr.job_lines(
             "ux-designer-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 20)]

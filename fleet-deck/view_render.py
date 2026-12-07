@@ -1202,6 +1202,12 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
         footer.append([(fit(notice, width), BOLD)])
     footer.append([(fit(BOARD_KEYS, width), DIM)])
     above, inside, _ = placed_banners(causes, width, height, 2 + len(footer), MORE_ON_BOARD)
+    if height is not None and inside and height - 2 - len(footer) <= len(inside):
+        # The board scrolls by its selection, and no window holds both a
+        # banner taller than the body and the selected row: the banner
+        # stays under the status line, where the footer's `see top`
+        # points, and the rows below it get the line that is left.
+        above, inside = inside, []
     top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
     body = inside + [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
     if not agents:
@@ -1592,13 +1598,6 @@ def agent_where(a: Agent) -> tuple[str, str, str]:
     role = clean(str((ok_data(a.sections.get("states")) or {}).get("role") or NONE))
     project, reason = project_and_reason(a)
     return role, clean(str(project)), reason
-
-
-def where_line(a: Agent, width: int, ascii_only: bool = False) -> str:
-    """The where-piece on a line of its own, where it fits one."""
-    role, project, reason = agent_where(a)
-    j = sep(ascii_only)
-    return where_piece(role, project, reason, width, j) or cut_end(f"{role}{j}{project} {reason}".rstrip(), width)
 
 
 def agent_title_lines(a: Agent, st: Status, width: int, ascii_only: bool = False) -> list[Line]:
