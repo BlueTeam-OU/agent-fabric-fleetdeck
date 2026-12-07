@@ -947,7 +947,13 @@ free on every screen.
 The footer keeps the four most used keys and `? keys`. It never takes
 more lines than today's two. On the board phase 1 built it as one line,
 `↑↓ select  Enter agent  n/N needs you  q close  ? keys`, with `s` and
-`v` listed only in `?` (kept; H4 in section 13). When the `?` list is
+`v` listed only in `?` (kept; H4 in section 13). On a pane narrower
+than that line, it stays one line and gives up keys whole from its
+right, `? keys` never: `q close`, then `n/N needs you`, then `Enter
+agent`, then `↑↓ select` (at 20 columns `↑↓ select  ? keys`, 17
+cells); every key stays in the `?` list (revised: #76 review; #76 cuts
+the line from its end, so from 53 columns down `? keys`, the only way
+to the rest, is lost). When the `?` list is
 taller than the pane, its last key line reads `… <n> more keys: the
 pane is too short to list them` (built in phase 1, kept): any key still
 closes it, and a taller pane shows the rest.
@@ -1122,15 +1128,18 @@ whole, with what to do, and no section reads as empty or "none".
   4. the first host line and the `+<n> more hosts` line, to one line
      `<n> hosts, <k> need you: H opens Hosts` (`, <k> need you` left
      out at 0), so a host that needs the person is still counted (A1
-     item 5);
+     item 5); it wraps whole at its spaces where the pane is narrower;
   5. the header;
   6. the title's lines under line 1 (A1), to the needs-you count
      alone, `<k> of <n> need you`;
-  7. the hosts line of step 4.
+  7. the hosts line of step 4. Here A1 item 5's promise yields: no line
+     names a host that needs the person, and the fleet-wide `<k> of
+     <n> need you` still says someone does, with `n`/`N` to reach them.
   What stays to the last is line 1 with the age, the needs-you count,
-  the selected row and the keys line (cut as K cuts it): a pane of four
-  lines draws those four. Below four, the keys line goes, then the
-  needs-you count; `n`/`N` still reach whoever needs the person.
+  the selected row and the keys line in K's narrow form, `? keys`
+  always in it: a pane of four lines draws those four. Below four, the
+  keys line goes, then the needs-you count, then the selected row: a
+  pane of one line is line 1 with the age.
 - With a cause beyond the banners drawn (a third or more, or a second
   on a short pane), one line follows the banners (revised: phase 1):
   `not read: <n> more causes also block <sections>`, or `not read: 1
@@ -1305,7 +1314,7 @@ the last row selected:
   agent says why)`;
 - with no banner drawn, no line past the banners is drawn;
 - line 1 with the whole age, `0 of 32 need you`, the selected row and
-  the keys line are in every frame.
+  a keys line holding `? keys` are in every frame.
 On job detail, a fixture of a job not found, its open list read
 without it and its closed list failed, past three banner lines still
 reads `It blocks closed jobs`, never `It blocks 1 section`.
@@ -1676,7 +1685,7 @@ acceptance text, line for line.
    pointer is never cut (section 10, E.3). The agent view, job
    detail and Hosts keep the banner in their body as section 10 had
    it: they select rows or blocks too, but PgUp scrolls the whole
-   view there, so the top is one key away.
+   view there, so the top is reached without moving the selection.
 2. *Count only where shorter.* Confirmed, with one change: one
    section is always named (section 10). `1 section` is 9 cells, and
    `closed jobs` and `pull requests` are longer, so comparing cells
