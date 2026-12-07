@@ -18,7 +18,7 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
-                         status_line, tokens_total, wrap_cells, cause_of, sep)
+                         status_line, tokens_total, wrap_cells, sep)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -544,12 +544,19 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
     if job is not None:
         top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
         source = closed_rec if closed else jobs_rec
+        # No banner can stand above a found job: its own list was read, so at
+        # most one list failed, and a banner needs two. Each why is said here.
         if stale(source):
-            # The E rule: a cause the banner already says is pointed at.
             why = clean(source.get("why") or "no answer")
-            why = "(see top)" if cause_of(why) in causes else why
             top += [[(part, WARN)] for part in
                     wrap_cells(f"{STALE} stale: the last good value; the fresh read failed: {why}", width, indent="  ")]
+        if closed and failed(jobs_rec):
+            # A reopened job is in the open list only; with that list unread,
+            # "closed" is the closed list's word, not a fact about now.
+            why = clean(jobs_rec.get("why") or "no answer")
+            top += [[(part, WARN)] for part in
+                    wrap_cells(f"{UNREAD} open jobs not read, so a reopened job still shows closed here: {why}",
+                               width, indent="  ")]
 
     def missing() -> list[Line]:
         """Why a section has no value: the list that would hold it."""

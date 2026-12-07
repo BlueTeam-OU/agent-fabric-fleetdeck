@@ -357,6 +357,13 @@ class StaleJob(unittest.TestCase):
         self.assertTrue(any(r.startswith("~ stale") and "hostexec: down" in r for r in rows))
         self.assertFalse(any("stale" in r for r in text(rr.job_lines("a", "h", "j40", JOBS, old, status(), 100))))
 
+    def test_a_closed_job_whose_open_list_failed_says_it_may_have_been_reopened(self):
+        down = {"status": "failed", "why": "op:jobs: timeout"}
+        rows = text(rr.job_lines("a", "h", "j39", down, CLOSED, status(), 100))
+        self.assertTrue(any(r.startswith("… open jobs not read") and "op:jobs: timeout" in r for r in rows))
+        self.assertFalse(any("open jobs not read" in r for r in text(rr.job_lines("a", "h", "j39", JOBS, CLOSED,
+                                                                                   status(), 100))))
+
 
 if __name__ == "__main__":
     unittest.main()
