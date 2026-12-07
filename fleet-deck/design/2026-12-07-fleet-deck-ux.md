@@ -1072,8 +1072,8 @@ whole, with what to do, and no section reads as empty or "none".
       its title holds `@ <host>`, the banner reads `not read: <cause>.
       …` as before. The line past the banners counts causes and names
       none, so it takes no host; a further cause said whole in place
-      follows its screen's rule here. Built to this text, ux-designer-01's board today would draw as
-      its second banner `not read on fabric-h2: Host key verification
+      follows its screen's rule here. Built to this text,
+      ux-designer-01's board today would draw as its second banner `not read on fabric-h2: Host key verification
       failed. It blocks resources and closed jobs.`
     - The board's footer `?` line: `on <host>` after the count (the
       footer point below).
@@ -1135,8 +1135,9 @@ whole, with what to do, and no section reads as empty or "none".
   (section 16). Now:
   - A section's agents whose cause blocks two or more sections (a
     banner's, or one the line past the banners counts) join the `see
-    top` line, so no such cause is cut into the footer; the section's other agents get a line for each other cause.
-    A section can be on both.
+    top` line, so no such cause is cut into the footer; the section's
+    other agents get a line for each other cause. A section can be on
+    both.
   - A section's lines are ordered by how many agents each counts, most
     first, and in the order first met when equal.
   - When every agent a line counts is on one host, the line names it
@@ -1172,10 +1173,11 @@ block's `not read` and `Agents not read` lines) there is no
 `hostexec:`, no `op:` and no source identifier (`closed_jobs`, `proc`);
 a section heading's source (`op:jobs`, `proc-local`) is not a why line
 and stays. Each footer `?` line's count equals the number of agents
-whose own agent view gives that cause; a cause of one host names it
-on the board and on Hosts;
-and at 80 every footer line keeps at least the start of its cause after
-the count.
+whose own agent view gives that cause. A cause of one host names the
+host on the board in its banner or footer line, and on Hosts in its
+banner, or, said under a block's Agents line, by that block's heading
+alone (the line itself carries no host). At 80 every footer line keeps
+at least the start of its cause after the count.
 
 ## 11. Item V: proposed views (options; the owner picks)
 
