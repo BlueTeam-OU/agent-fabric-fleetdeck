@@ -771,24 +771,27 @@ account tabs as before.
   word wider than the pane is broken after its last `/` that fits. On a
   pane too short for two banners and a body of three lines, one is drawn
   and the other counted; too short for one, it is drawn as the body's
-  first lines and scrolls with it. Each section it blocks then reads
-  `not read (see top)`: the board's footer and host lines, and the agent
-  view's sections. The board is the exception: it scrolls by its
-  selection, so it draws a banner only above its header, two where they
-  leave three rows, else one, else none, and with none on screen its
-  footer and host lines read `not read (Enter on an agent says why)`.
-  Those pointers are never cut: the `?` line names its sections, then
-  counts them, then drops them, then wraps; a host line wraps after its
-  host. A short board gives up its `?` lines before its rows or its keys. A
-  banner blocking one section always names it. At most two banners are drawn, the cause blocking most
-  sections first; a third cause or more gets one line, `not read: <n>
-  more causes also block …`, saying where each is said whole (under its
-  first section in the agent view, Enter on an agent from the board, each
-  host's block on Hosts). Wherever a why is drawn, the layer names are
-  stripped the same way; the non-operator cause drops fabric-ctl's
-  transport text and carries its remedy in place. A section whose source
-  failed always has a line under its heading, and working jobs never read
-  `none` when they were not read.
+  first lines and scrolls with it. Each section it blocks then reads `not
+  read (see top)`: the board's footer and host lines, and the agent view's
+  sections. The board is the exception: it scrolls by its selection, so it
+  draws a banner only above its header, two where they leave three rows,
+  else one, else none, and with none on screen its footer and host lines
+  read `not read (Enter on an agent says why)`. Those pointers are never
+  cut: the `?` line names its sections, then counts them, then drops them,
+  then wraps at its spaces, and the `? also not read` line naming what the
+  footer has no room for does the same. A host line keeps its host whole
+  and wraps at its spaces; a board short of room draws all of a host's
+  lines or none. A short board gives up its `?` lines, the pointer last,
+  before its rows or its keys. A banner blocking one section always names
+  it. At most two banners are drawn, the cause blocking most sections
+  first; a third cause or more gets one line, `not read: <n> more causes
+  also block …`, saying where each is said whole (under its first section
+  in the agent view, Enter on an agent from the board, each host's block
+  on Hosts). Wherever a why is drawn, the layer names are stripped the
+  same way; the non-operator cause drops fabric-ctl's transport text and
+  carries its remedy in place. A section whose source failed always has a
+  line under its heading, and working jobs never read `none` when they
+  were not read.
 - **A cause's host.** `hostexec: <program> on <host>[ as <login>]: ` is
   a layer name too: the program and the login go, and the host stays
   part of the cause, so the same words from two hosts are two causes and
@@ -839,14 +842,15 @@ account tabs as before.
   the tail, the priority, the host and the long words, the login moves
   to line 2, then the state, then the job id. The deck never picks one
   of several jobs.
-- **What a cell says.** `…` means not read yet. `?` means its section failed,
-  and the board's footer says why, once per section. A line wider than the
-  pane ends in `…`, in the pane and in a snapshot alike. `-` means there is
-  none. A value ending in `~` is stale: fleet.py's last good value, kept
-  while a fresh read fails inside the section's stale window. The footer
-  (board, compare), the owner's line (PRs) or the section (agent view)
-  says whose, since when and why. The selected row is marked `>`, and every state is a word, never
-  only a colour. `NO_COLOR` turns colour off.
+- **What a cell says.** `…` means not read yet. `?` means its section
+  failed, and the board's footer says why, once per section and cause. A
+  line wider than the pane ends in `…`, in the pane and in a snapshot
+  alike. `-` means there is none. A value ending in `~` is stale:
+  fleet.py's last good value, kept while a fresh read fails inside the
+  section's stale window. The footer (board, compare), the owner's line
+  (PRs) or the section (agent view) says whose, since when and why. The
+  selected row is marked `>`, and every state is a word, never only a
+  colour. `NO_COLOR` turns colour off.
 - **Snapshot: how an agent reads the deck.** An agent never reads the
   owner's pane: it may be paused, it shows only what it scrolled to, and
   what is behind a key needs typing into it. Instead:

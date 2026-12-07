@@ -764,7 +764,8 @@ def host_line(host: str, record: dict | None, see_top=frozenset(), pointer: str 
 def host_lines(host: str, record: dict | None, see_top, pointer: str, width: int) -> list[Line]:
     """The board's host line, its pointer wrapped whole at its spaces where
     the line is wider than the pane: a cut pointer no longer says where
-    the cause is (review ruling R1.3). The host goes first, whole."""
+    the cause is (review ruling R1.3). The host goes first, whole, and a
+    board short of room draws all of a host's lines or none (F8)."""
     line = host_line(host, record, see_top, pointer)
     text = line_text(line)
     if line[0][1] == FAILED and text.endswith(pointer) and cells(text) > width:
@@ -807,7 +808,7 @@ CAUSE_PREFIX = re.compile(r"(?:op:[\w-]+|fabric-ctl(?: [\w-]+)?|" + "|".join(FLE
 # starts `hostexec:` without this shape is not the layer, and stays whole.
 HOSTEXEC_PREFIX = re.compile(r"hostexec: \S+ on ([^\s:]+)(?: as [^\s:]+)?: ")
 SEE_TOP = "not read (see top)"
-# Where a board too short for any banner beside a row says the cause is.
+# Where a board too short for a banner beside three rows says the cause is.
 SEE_AGENT = "not read (Enter on an agent says why)"
 # The one cause the deck knows the remedy of: the views read jobs, host,
 # tokens and usage through a host operator's control plane (README, Who can
@@ -1082,10 +1083,13 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
     (`see_top`: every cause of two sections or more, banner or not) join
     one line pointing at it (`pointer`: where it is said), so no such cause
     is cut into the footer; a section can be on that line and have lines
-    of its own. Each line counts against `limit`, a wrapped pointer's
-    lines each; past it the rest are named, failures and stales apart, a
+    of its own. Each line counts against `limit`, a wrapped line's lines
+    each; past it the rest are named, failures and stales apart, a
     section with a line shown named `<section> (another cause)`, and their
-    whys are in each agent's view."""
+    whys are in each agent's view. The pointer line gives way last, after
+    every line of one cause and the tails; neither it nor a tail is ever
+    cut (tail_lines). A line of one cause may be, marked `…`: the agent
+    view says it whole."""
     fails: list[tuple[tuple[str, ...], list[Line]]] = []
     pointed: list[str] = []
     for name in sections:
@@ -1119,23 +1123,52 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
 
     if sum(len(ls) for _, _, ls in items) <= limit:
         return flat(items)
+    # The pointer line is the last to give way (review F9): it says where
+    # every cause of two sections is said, where a line of one cause says
+    # one. Too tall for the limit, it goes whole, and with it every line,
+    # since none may outlast it.
+    head = items[:1] if pointed else []
+    if head and len(head[0][2]) > limit:
+        return []
+    items = items[len(head):]
+    left = limit - len(flat(head))
     # Keep as many lines whole as leave room for the tails that name the rest.
-    for room in (limit - 1, limit - 2):
-        if room < 0:
-            break
+    for room in range(left, -1, -1):
         shown = whole(room)
         rest = items[len(shown):]
-        tails = []
+        tails: list[Line] = []
         for kind, word in ((FAILED, "? also not read"), (WARN, f"{STALE} also stale")):
             names = list(dict.fromkeys(n for k, ns, _ in rest if k == kind for n in ns))
             if not names:
                 continue
-            seen = {n for k, ns, _ in shown if k == kind for n in ns}
+            seen = {n for k, ns, _ in head + shown if k == kind for n in ns}
             labels = list(dict.fromkeys(words.get(n, n) + (ANOTHER_CAUSE if n in seen else "") for n in names))
-            tails.append([(fit(f"{word}: {', '.join(labels)}" + why_where(names, words), width), kind)])
-        if len(flat(shown)) + len(tails) <= limit:
-            return flat(shown) + tails
-    return flat(whole(max(0, limit)))
+            tails += [[(part, kind)] for part in tail_lines(word, labels, names, width, words)]
+        if len(flat(shown)) + len(tails) <= left:
+            return flat(head) + flat(shown) + tails
+    return flat(head) + flat(whole(max(0, left)))
+
+
+def tail_lines(word: str, labels: list[str], names: list[str], width: int, words=SECTION_WORDS) -> list[str]:
+    """`? also not read: <sections>; why for … in each agent's view
+    (Enter)`, never cut, as a pointer line is not (review F9): what is
+    left of a parenthesis, or of where the whys are, no longer says it.
+    It gives up the names for their count where that is shorter, then
+    the list, then wraps whole at its spaces."""
+    agent = [n for n in names if n in AGENT_SECTIONS]
+    # Shorter forms name no section where the whys are, so a host's, said
+    # in its host line, is told apart from the agents' by those words.
+    where = ("" if not agent else "; why in each agent's view (Enter)" if len(agent) == len(names)
+             else "; why in each agent's view (Enter) and the host line")
+    forms = [f"{word}: {', '.join(labels)}" + why_where(names, words)]
+    count = f"{word}: {len(labels)} sections{where}"
+    if len(labels) > 1 and cells(count) < cells(forms[0]):
+        forms.append(count)
+    forms.append(word + where)
+    for form in forms:
+        if cells(form) <= width:
+            return [form]
+    return wrap_cells(forms[-1], max(1, width))
 
 
 def why_where(names: list[str], words=SECTION_WORDS) -> str:
@@ -1360,13 +1393,29 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     # cause of two sections or more is never cut into a footer line.
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
 
-    def footer_lines(pointer: str, limit: int) -> list[Line]:
-        lines = [line for h, r in sorted(hosts.items()) for line in host_lines(h, r, causes, pointer, width)]
+    def footer_lines(pointer: str, limit: int, room: int | None = None) -> list[Line]:
+        """The footer; with `room`, the host lines and the notice held to
+        that many lines (the pane's last resort, below)."""
+        entries = [host_lines(h, r, causes, pointer, width) for h, r in sorted(hosts.items())]
+        notes = [[(fit(notice, width), BOLD)]] if notice else []
+        if room is not None:
+            # Each host whole or not at all (review F8): a wrapped host
+            # line kept in part is a cut pointer. A shorter form would
+            # drop the pointer, leaving a `not read` that says nowhere
+            # why (R1.2), so a host that does not fit is left out, and a
+            # later, shorter one may still be drawn. The notice gives way
+            # first, as it did before the hosts were kept whole.
+            kept, used = [], 0
+            for entry in entries:
+                if used + len(entry) <= room:
+                    kept.append(entry)
+                    used += len(entry)
+            entries = kept
+            notes = notes[:max(0, room - used)]
+        lines = [line for entry in entries for line in entry]
         lines += failure_lines(agents, BOARD_SECTIONS, width, limit=limit, now=st.now, see_top=causes,
                                pointer=pointer, words=BOARD_WORDS)
-        if notice:
-            lines.append([(fit(notice, width), BOLD)])
-        return lines + [[(fit(BOARD_KEYS, width), DIM)]]
+        return lines + notes + [[(fit(BOARD_KEYS, width), DIM)]]
 
     def body_left(above: list[Line], footer: list[Line]) -> int:
         return BODY_LEAST if height is None else height - 2 - len(above) - len(footer)
@@ -1386,17 +1435,18 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
         if body_left(lines, footer_lines(SEE_TOP, FOOTER_LIMIT)) >= BODY_LEAST:
             above, pointer = lines, SEE_TOP
             break
-    # A short pane gives up the `?` lines, the limit's tail first, before
-    # it gives up a row or the keys (review F3).
+    # A short pane gives up the `?` lines, the pointer line last
+    # (failure_lines), before it gives up a row or the keys (review F3).
     limit = FOOTER_LIMIT
     footer = footer_lines(pointer, limit)
     while limit > 0 and body_left(above, footer) < 1:
         limit -= 1
         footer = footer_lines(pointer, limit)
     if height is not None and body_left(above, footer) < 1:
-        # Host lines past what the pane holds: the keys stay, and one row.
-        over = 1 - body_left(above, footer)
-        footer = footer[:max(0, len(footer) - 1 - over)] + footer[-1:]
+        # Host lines past what the pane holds: the keys stay, and one row;
+        # the hosts and the notice get what is left (footer_lines' room).
+        # With the limit at 0 the footer holds no `?` line.
+        footer = footer_lines(pointer, 0, room=height - 3 - len(above) - 1)
     top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
     body = [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
     if not agents:

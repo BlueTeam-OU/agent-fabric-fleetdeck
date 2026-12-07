@@ -1286,6 +1286,22 @@ class HostCause(unittest.TestCase):
 CUT_POINTER = re.compile(r"\([^)]*…")
 
 
+def footer_entries(rows: list[str], hosts) -> list[str]:
+    """A board's footer above its keys, each `?`, `~` and host line with
+    the lines it wrapped onto joined back to it."""
+    i = next(i for i, r in enumerate(rows) if r.startswith("  agent")) + 1
+    while i < len(rows) - 1 and (rows[i] == "" or rows[i].startswith(("> ", "  "))):
+        i += 1
+    starts = ("? ", "~ ") + tuple(f"{h}: " for h in hosts)
+    entries: list[str] = []
+    for r in rows[i:-1]:
+        if r.startswith(starts) or not entries:
+            entries.append(r)
+        else:
+            entries[-1] += " " + r
+    return entries
+
+
 class ShortBoard(unittest.TestCase):
     """Review rulings on the short board (R1.1-R1.3, F3) and blocked_forms
     (ruling 2), over fixtures at every width and height a pane takes."""
@@ -1335,14 +1351,60 @@ class ShortBoard(unittest.TestCase):
         self.assertEqual(texts(vr.host_lines("develop-qzapp", rec, causes, vr.SEE_TOP, 40)),
                          ["develop-qzapp: memory not read (see top)"])
 
-    def test_the_question_lines_give_way_before_the_keys(self):
+    def single_causes(self):
+        """boards()[1] with one more cause of one section each, so its
+        footer holds more `?` lines than the limit (review F9)."""
         agents, hosts = self.boards()[1]
         agents[2].sections["usage"] = bad("op:usage", "usage down")
         agents[3].sections["tokens"] = bad("op:tokens", "tokens down")
-        tall = texts(vr.board_lines(agents, hosts, status(), 0, 80, 20))
-        short = texts(vr.board_lines(agents, hosts, status(), 0, 80, 8))
-        self.assertGreater(sum(r.startswith("? ") for r in tall), sum(r.startswith("? ") for r in short))
-        self.assertEqual(short[-1], vr.BOARD_KEYS)
+        return agents, hosts
+
+    def test_the_question_lines_give_way_before_the_keys(self):
+        agents, hosts = self.single_causes()
+        hosts_lines = ["g: memory …", "h: memory not read (Enter on an agent says why)"]
+        pointer = "? 7 sections: not read (Enter on an agent says why)"
+        tail = "? also not read: 2 sections; why in each agent's view (Enter)"
+        # The footer below the one row each height leaves: at 9 the limit
+        # holds, at 8 and 7 it steps down, the pointer giving way last.
+        for height, questions in ((9, [pointer, "? usage not read for 1 agent on h: delta down", tail]),
+                                  (8, [pointer, tail]), (7, [pointer]), (6, [])):
+            rows = texts(vr.board_lines(agents, hosts, status(), 0, 80, height))
+            self.assertEqual(rows[3:], hosts_lines + questions + [vr.BOARD_KEYS], height)
+
+    def test_a_tail_is_never_cut(self):
+        labels = ["usage (another cause)", "tokens (another cause)"]
+        names = ["usage", "tokens"]
+        self.assertEqual(vr.tail_lines("? also not read", labels, names, 120),
+                         ["? also not read: usage (another cause), tokens (another cause); "
+                          "why for usage, tokens in each agent's view (Enter)"])
+        self.assertEqual(vr.tail_lines("? also not read", labels, names, 80),
+                         ["? also not read: 2 sections; why in each agent's view (Enter)"])
+        self.assertEqual(vr.tail_lines("? also not read", labels + ["host"], names + ["host"], 80),
+                         ["? also not read: 3 sections; why in each agent's view (Enter) and the host line"])
+        self.assertEqual(vr.tail_lines("? also not read", labels, names, 52),
+                         ["? also not read; why in each agent's view (Enter)"])
+        self.assertEqual(vr.tail_lines("? also not read", labels, names, 30),
+                         ["? also not read; why in each", "agent's view (Enter)"])
+        self.assertEqual(vr.tail_lines("? also not read", ["host"], ["host"], 10), ["? also not", "read"])
+
+    def test_on_a_short_narrow_board_no_footer_entry_is_kept_in_part(self):
+        # Every footer entry, its wrapped lines joined, closes each `(` it
+        # opens; only a line of one cause may end cut (spec 10), and a
+        # host's lines are drawn all or none (review F8, F9).
+        for agents, hosts in (self.boards()[0], self.single_causes()):
+            for width in range(30, 41):
+                for height in range(4, 21):
+                    rows = texts(vr.board_lines(agents, hosts, status(), 0, width, height))
+                    at = (width, height)
+                    self.assertEqual(len(rows), height, at)
+                    self.assertTrue(all(vr.cells(r) <= width for r in rows), at)
+                    self.assertEqual(sum(r.startswith("> ") for r in rows), 1, (at, rows))
+                    self.assertEqual(rows[-1], vr.fit(vr.BOARD_KEYS, width), (at, rows))
+                    for entry in footer_entries(rows, hosts):
+                        if entry.endswith("…") and entry != entry.split(":")[0] + ": memory " + vr.UNREAD:
+                            self.assertRegex(entry, r"^(\? \S.* not read for |~ )", (at, entry))
+                            continue
+                        self.assertEqual(entry.count("("), entry.count(")"), (at, entry))
 
     def test_one_section_is_always_named(self):
         self.assertEqual(vr.blocked_forms(["closed jobs"]), ["closed jobs"])
