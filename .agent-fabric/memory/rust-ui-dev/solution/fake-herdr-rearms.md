@@ -5,8 +5,12 @@ topic: "fake-herdr-rearms"
 description: "fleet-deck FakeHerdr — a pane re-arms \"moveto --wait\" one settle after any run; assert a restore's decision by the runs since, not by counts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

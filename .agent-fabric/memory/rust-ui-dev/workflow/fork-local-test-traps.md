@@ -5,8 +5,12 @@ topic: "fork-local-test-traps"
 description: "Running the FleetDeck fork's tests and PR tools on develop-qzapp — false failures and the renamed-repo 307"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

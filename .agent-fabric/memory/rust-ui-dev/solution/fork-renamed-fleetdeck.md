@@ -5,8 +5,12 @@ topic: "fork-renamed-fleetdeck"
 description: "The herdr fork repository is BlueTeam-OU/agent-fabric-fleetdeck (renamed 2026-10-11); when to switch origin"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

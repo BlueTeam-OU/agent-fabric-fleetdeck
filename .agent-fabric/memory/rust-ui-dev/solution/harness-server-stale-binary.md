@@ -5,8 +5,12 @@ topic: "harness-server-stale-binary"
 description: "A fleetdeck fix that is merged and installed is still missing on the deck: the account's harness server predates it (exe '(deleted)'); check the start time before you write code"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

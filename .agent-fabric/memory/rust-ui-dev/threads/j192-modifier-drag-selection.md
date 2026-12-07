@@ -5,8 +5,12 @@ topic: "j192-modifier-drag-selection"
 description: "j192: a modifier+drag in a mouse-reporting deck pane (e.g. an attached harness) makes a deck selection; where the routing lives and the plan sent"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

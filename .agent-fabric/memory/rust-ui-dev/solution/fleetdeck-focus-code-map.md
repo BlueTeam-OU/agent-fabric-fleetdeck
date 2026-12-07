@@ -5,8 +5,12 @@ topic: "fleetdeck-focus-code-map"
 description: "Where the FleetDeck deck's focus rule lives (panes, focus signals, hang-up, views) and the design j167 chose for focus-only tabs and the per-account harness server"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-17"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

@@ -5,8 +5,12 @@ topic: "fabric-review-next-chain"
 description: "fabric-review next: feed it the previous round's generated request json, not the original yaml, or the round number and range go wrong"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

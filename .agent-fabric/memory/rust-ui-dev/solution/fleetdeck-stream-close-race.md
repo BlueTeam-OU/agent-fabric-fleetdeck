@@ -5,8 +5,12 @@ topic: "fleetdeck-stream-close-race"
 description: "j191 / PR #59: why a fleet-deck stub stream outlived its test; close() vs Popen in a daemon thread; tests sweep processes by STUB_DIR in /proc environ"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

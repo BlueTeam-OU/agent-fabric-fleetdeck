@@ -5,8 +5,12 @@ topic: "review-submitted-at-order"
 description: "fabric-review next refused a re-review range because GitHub returned future submitted_at times for earlier reviews; the workaround is a full review with pr"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

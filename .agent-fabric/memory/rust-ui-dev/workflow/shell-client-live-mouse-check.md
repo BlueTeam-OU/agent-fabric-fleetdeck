@@ -5,8 +5,12 @@ topic: "shell-client-live-mouse-check"
 description: "How to prove a FleetDeck shell-client mouse/selection change through a real client in a pty, and the DISPLAY=:0 trap that writes the operator's clipboard"
 tier: 1
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

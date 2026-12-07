@@ -5,8 +5,12 @@ topic: "ssh-pane-unlinked-fallback"
 description: "Why an ssh harness pane with no ssh_client link still reads RUNNING: the sole-pane fallback (j19, PR #35) and its refusals"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

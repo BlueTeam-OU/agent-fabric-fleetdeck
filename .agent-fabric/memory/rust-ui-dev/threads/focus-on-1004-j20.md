@@ -5,8 +5,12 @@ topic: "focus-on-1004-j20"
 description: "j20 — the server answers a pane's DECSET 1004 with its viewers' real focus; merged as #38; limit accepted; deployed and read back 2026-10-16"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr
@@ -42,9 +46,6 @@ j20 (follow-up to FleetDeck #36, see [[deck-pane-tabs-j18]]), branch develop-qza
 - Tests that make git commits need GIT_CONFIG_GLOBAL=/dev/null (gpg signing), see [[fork-local-test-traps]];
   the cargo bin target is `agent-fabric-fleetdeck` (`cargo test --bins -- <filter>`).
 
-*References: O^[[I, old ^[[I only). DEPLOYED 2026-10-16 (REPLY 01a14641): a-e pass on the
-  operator's deck (617a0951, 120/120 panes kept, ^[[I on set, control ^[[O^[[I, agent pane live without a key).
-- MERGED 2026-10-16: BlueTeam-OU/agent-fabric-fleetdeck#38 at 6b47d9e6 (3 work, 4 fix). Not live until the operator
-  runs fleet-deck/install + handoff (Rust change), see [[deck-delivery-read-back, deck-pane-tabs-j18, fork-local-test-traps*
+*References: deck-delivery-read-back, deck-pane-tabs-j18, fork-local-test-traps*
 
 *Observed 2026-10-16 (rust-ui-dev)*
