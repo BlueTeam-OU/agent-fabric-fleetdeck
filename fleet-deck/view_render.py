@@ -802,7 +802,10 @@ def cause_of(why: str) -> str:
     why = " ".join(str(why).split())
     while (m := CAUSE_PREFIX.match(why)) and why[m.end():]:
         why = why[m.end():]
-    known = NOT_OPERATOR_CAUSE.search(why)
+    # Anchored: only fabric-ctl's tail after the sentence is dropped. A why
+    # that merely mentions the sentence after words of its own is another
+    # cause, and is drawn as sent.
+    known = NOT_OPERATOR_CAUSE.match(why)
     return known.group(0) if known else why
 
 
@@ -1317,7 +1320,10 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
     # The same record as the working list: its why is said there, or at
     # the top, and pointed at here, never left blank (a blank read as none).
     if failed(rec) and not sees_top(rec, see_top):
-        out.append([("  not read (see Working jobs)", FAILED)])
+        # Where its cause is said whole: under Working jobs, unless that
+        # section itself points at the cause's first section (spec 10).
+        where = (places or {}).get(cause_of(rec.get("why") or "no answer"), "Working jobs")
+        out.append([(f"  not read (see {where})", FAILED)])
     elif ok_data(rec) is None:
         out += not_read(rec, width, see_top, places, "Working jobs")
     if delivered:
@@ -1468,16 +1474,6 @@ def project_and_reason(a: Agent) -> tuple[str, str]:
     if not isinstance(project, str) or not project.strip():
         return session, "(job names no project)"
     return project, ""
-
-
-def agent_project(a: Agent) -> str:
-    project, reason = project_and_reason(a)
-    return f"{project} {reason}" if reason else project
-
-
-def agent_where(a: Agent, ascii_only: bool = False) -> str:
-    states = ok_data(a.sections.get("states")) or {}
-    return f"{states.get('role') or NONE}{sep(ascii_only)}{agent_project(a)}"
 
 
 def where_line(a: Agent, width: int, ascii_only: bool = False) -> str:
@@ -1688,8 +1684,30 @@ def agents_parts(group: list[Agent]) -> list[str]:
     return parts
 
 
+def further_lines(group: list[Agent], more, width: int) -> list[Line]:
+    """Each cause past the banners that fails a section of this host's
+    agents, said whole under the Agents line: the line after the banners
+    points here, and the Agents line itself shows only `?` (spec 10). The
+    machine line says the host record's own why, so `host` is not named."""
+    by: dict[str, list[str]] = {}
+    for a in group:
+        for name in HOSTS_SECTIONS:
+            rec = a.sections.get(name)
+            if name != "host" and failed(rec) and (cause := cause_of(rec.get("why") or "no answer")) in more:
+                names = by.setdefault(cause, [])
+                if name not in names:
+                    names.append(name)
+    out: list[Line] = []
+    for cause, names in by.items():
+        # The banner's order: the cause, what it blocks, then what to do.
+        remedy = f" {remedy_of(cause)}" if remedy_of(cause) else ""
+        text = clean(f"Agents not read: {cause.rstrip('.')}. It blocks {and_list(names)}.{remedy}")
+        out += [[(part, FAILED)] for part in wrap_cells(text, width, indent="  ")]
+    return out
+
+
 def host_block(host: str, group: list[Agent], record: dict | None, now: datetime.datetime, width: int,
-               see_top, ascii_only: bool = False) -> list[Line]:
+               see_top, ascii_only: bool = False, more=frozenset()) -> list[Line]:
     dot, rule = ("|", "-") if ascii_only else ("·", "─")
     head = f"{rule * 2} {host} {dot} {len(group)} agent{'' if len(group) == 1 else 's'} "
     if stale(record):
@@ -1697,7 +1715,7 @@ def host_block(host: str, group: list[Agent], record: dict | None, now: datetime
     else:
         head += rule * max(2, width - cells(head))
     out: list[Line] = [[(head, BOLD)]]
-    agents = labelled("Agents", agents_parts(group), width, dot)
+    agents = labelled("Agents", agents_parts(group), width, dot) + further_lines(group, more, width)
     data = ok_data(record)
     machine = (data or {}).get("machine") if isinstance((data or {}).get("machine"), dict) else None
     if not group:
@@ -1732,12 +1750,12 @@ def hosts_lines(agents: list[Agent], order: list[str], hosts: dict[str, dict | N
            *banner_lines(causes, width, MORE_ON_HOSTS)]
     # Only the banners' causes are pointed at: one past them is said whole
     # in each host block it fails, as the line after the banners says.
-    shown, _ = banner_causes(causes)
+    shown, more = banner_causes(causes)
     for i, host in enumerate(names):
         if i:
             out.append([("", NORMAL)])
         out += host_block(host, [a for a in agents if a.host == host], hosts.get(host), st.now, width,
-                          shown, ascii_only)
+                          shown, ascii_only, more)
     return [fit_line(line, width) for line in out]
 
 

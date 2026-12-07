@@ -108,6 +108,12 @@ class Compare(unittest.TestCase):
         self.assertTrue(any("[6 of 7: working jobs]" in r for r in text(narrow)))
         self.assertTrue(all(vr.cells(r) <= 30 for r in text(narrow)))
 
+    def test_a_why_past_three_lines_ends_in_the_cut_mark(self):
+        rows = rr.three_lines("? tokens not read: " + "word " * 60, 30)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[2].endswith("…"), rows)
+        self.assertEqual(rr.three_lines("short", 30), ["short"])
+
 
 PLANS = ok("fabric-plan", "2026-10-09T11:00:00Z", {"login": "user", "plans": [{
     "id": "p3", "title": "Fleet Deck R2", "status": "open", "created_at": "2026-10-09T07:00:00Z", "steps": [

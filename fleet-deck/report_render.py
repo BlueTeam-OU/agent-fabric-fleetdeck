@@ -142,11 +142,20 @@ def compare_lines(agents: list[Agent], metric: int, st: Status, scroll: int, wid
         # The section answered, but without this metric's number: say
         # whose and why, rather than a bare `?`.
         whys.insert(0, f"? {m.title} not in the answer for {len(unknown)} agent(s): {MISSING.get(m.key, 'no value')}")
-    # A why is wrapped, never cut: its point is often at its end.
+    # A why is wrapped, and kept to three lines so the chart keeps the
+    # pane; a longer one ends its third line in the cut mark, never
+    # silently (its remedy is at its end, and the agent view says it whole).
     footer = [[(part, FAILED if why.startswith("?") else WARN)]
-              for why in whys for part in wrap_cells(clean(why), width, indent="  ")[:3]]
+              for why in whys for part in three_lines(clean(why), width)]
     footer += [[(fit(metric_tabs(metric, width), width), DIM)], [(fit(COMPARE_KEYS, width), DIM)]]
     return framed(top, body, footer, scroll, width, height)
+
+
+def three_lines(text: str, width: int) -> list[str]:
+    parts = wrap_cells(text, width, indent="  ")
+    if len(parts) <= 3:
+        return parts
+    return parts[:2] + [fit(parts[2] + " " + " ".join(p.strip() for p in parts[3:]), width)]
 
 
 def metric_tabs(metric: int, width: int) -> str:

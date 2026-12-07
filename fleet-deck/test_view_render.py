@@ -996,6 +996,34 @@ class BannerLimit(unittest.TestCase):
         self.assertEqual(rows.count("Memory, CPU, disk, largest: not read: three down"), 2)
 
 
+    def test_a_further_cause_of_agent_sections_only_is_said_in_its_hosts_block(self):
+        # The third cause fails no host record: the block it is pointed at
+        # says it under Agents (review F1).
+        agents = [vr.Agent("a", "h1", "agent", dict(refused("host", "jobs", why="op:{s}: one down"),
+                                                    **refused("states", "attention", why="op:{s}: three down"),
+                                                    **refused("proc", "tokens", why="op:{s}: two down")))]
+        rows = texts(vr.hosts_lines(agents, ["h1"], {"h1": agents[0].sections["host"]}, status(), 100))
+        text = joined(rows)
+        self.assertIn("each host's block says it whole", text)
+        self.assertEqual(sum("two down" in r for r in rows), 1, rows)
+        self.assertIn("Agents not read: two down. It blocks proc and tokens.", text)
+
+    def test_delivered_points_where_the_cause_is_said_whole(self):
+        # Review F2: a further cause first said under Session; Working jobs
+        # points there, and Delivered points there too, never at a pointer.
+        a = vr.Agent("a", "h", "agent", dict(refused("proc", "prs", "tokens", why="op:{s}: alpha down"),
+                                              **refused("attention", "usage", "closed_jobs", why="op:{s}: beta down"),
+                                              **refused("states", "jobs", why="op:{s}: gamma down")))
+        rows = texts(vr.agent_lines(a, vr.Samples(), status(snapshot=True), 0, 100, None)[0])
+        under = {rows[i]: rows[i + 1] for i in range(len(rows) - 1)}
+        delivered = next(r for r in rows if r.startswith("Delivered jobs"))
+        self.assertEqual(under[delivered], "  not read (see Session)")
+        self.assertFalse(any(r == "  not read (see Working jobs)" for r in rows), rows)
+
+    def test_a_why_that_only_mentions_the_known_cause_is_drawn_as_sent(self):
+        why = "op:jobs: cannot tell whether x is not a host operator in runtime/hosts/registry.json"
+        self.assertEqual(vr.cause_of(why), why[len("op:jobs: "):])
+
 def with_jobs(*jobs, project="interweave"):
     states = dict(STATES, data=dict(STATES["data"], project=project))
     return vr.Agent("a", "develop-qzapp", "agent", {
@@ -1012,18 +1040,21 @@ class HostOnTheTitleLine(unittest.TestCase):
         self.assertNotIn("develop-qzapp", texts(lines)[1])
 
     def test_the_four_project_cases(self):
+        def where(a):
+            project, reason = vr.project_and_reason(a)
+            return f"{project} {reason}" if reason else project
         one = {"id": "j1", "state": "active", "project": "fleetdeck"}
-        self.assertEqual(vr.agent_project(with_jobs(one, {"id": "j2", "state": "queued", "project": "x"})), "fleetdeck")
-        self.assertEqual(vr.agent_project(with_jobs(dict(one, project=None))), "interweave (job names no project)")
-        self.assertEqual(vr.agent_project(with_jobs()), "interweave (no single active job)")
-        self.assertEqual(vr.agent_project(with_jobs(one, dict(one, id="j2", project="other"))),
+        self.assertEqual(where(with_jobs(one, {"id": "j2", "state": "queued", "project": "x"})), "fleetdeck")
+        self.assertEqual(where(with_jobs(dict(one, project=None))), "interweave (job names no project)")
+        self.assertEqual(where(with_jobs()), "interweave (no single active job)")
+        self.assertEqual(where(with_jobs(one, dict(one, id="j2", project="other"))),
                          "interweave (no single active job)")
         a = with_jobs(one)
         a.sections["jobs"] = bad("op:jobs", NOT_OPERATOR)
-        self.assertEqual(vr.agent_project(a), "interweave (jobs not read)")
+        self.assertEqual(where(a), "interweave (jobs not read)")
         a.sections["jobs"] = None
-        self.assertEqual(vr.agent_project(a), "interweave (jobs not read yet)", "not read yet is apart from failed")
-        self.assertEqual(vr.agent_where(with_jobs(one)), "architect-cto · fleetdeck")
+        self.assertEqual(where(a), "interweave (jobs not read yet)", "not read yet is apart from failed")
+        self.assertEqual(vr.where_line(with_jobs(one), 200), "architect-cto · fleetdeck")
 
     def line2(self, a, width, **kw):
         lines, _ = vr.agent_lines(a, vr.Samples(), status(snapshot=True), 0, width, None, **kw)
