@@ -28,6 +28,11 @@ was seen. The narrow title lines in A2 and C2, the status line's rule in
 section 2 and the banner's height in section 10 change. Each change is
 marked `(revised: narrow)` and is for a later build.
 
+Revised a fourth time after #73 merged (71875fb8): section 16 reviews
+it against section 14. The cause rule in section 10, the board's footer
+and the Hosts block's states change, and E.2 and B.6 check them. Each
+change is marked `(revised: #73 review)` and is for a later build.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -415,6 +420,16 @@ Largest  rust-ui-dev-01 cargo 2.1 GB · … (six, by RSS: login, program, RSS)
 - Loading: each line `…`.
 - A host whose host section is read for no agent: its heading, then one
   line `not read: <why>`. When the cause is E's, it reads `not read (see top)`.
+- An agent section the Agents line draws (needs you, RSS, CPU, tokens)
+  that fails for agents of this host with a cause no banner gives: the
+  cause is said once, under the Agents line, in the form #73 gives a
+  cause past the banners: `Agents not read: <cause>. It blocks
+  <sections>.`, with the cause rule's section words (revised: #73
+  review). #73 says only a cause past the banners there, so a cause of
+  one section is said nowhere on Hosts: fabric-h2's block reads `RSS ?
+  · CPU ?` and the screen never says why (section 16). It is the same
+  line whether the cause is past the banners or never was a banner's,
+  and the machine line's `It also blocks` keeps taking a cause it shares.
 - Stale: values keep `~`, and the block's heading ends `~ <age>`.
 - No slot policy for the host: `slots -`.
 - No held slot: no slot lines under CPU.
@@ -436,8 +451,13 @@ with an indent. A disk row keeps mount, free and use %.
 - B.2 A mount at 90 % or more ends `WARN` with `NO_COLOR=1`.
 - B.3 A held CPU slot shows its holder login, as `fabric-lease` lists it.
 - B.4 As a non-operator login, each block shows one `not read` line, not
-  four.
+  four, for the cause the banner gives.
 - B.5 F7-F8 hold.
+- B.6 (revised: #73 review) Where an Agents line value reads `?` for a
+  cause no banner gives, that host's block says the cause once under
+  the Agents line; no `?` on Hosts is left without its why on the
+  screen. Checked on `snapshot hosts` from a login that cannot reach a
+  host (fabric-h2 from develop-qzapp, today).
 
 **Suggestion (not the owner's ask).** Enter on a block could open a board
 filtered to that host. That is a hidden mode on a board already grouped,
@@ -1022,6 +1042,29 @@ whole, with what to do, and no section reads as empty or "none".
     view's per-agent lines, and job detail's stale and open-list lines.
     Each of these follows this rule, as does any later place a why is
     drawn.
+  - `hostexec: <program> on <host>[ as <login>]: ` is a layer name too
+    (revised: #73 review). It says which command carried the refusal,
+    on which host and as which account, and the person can act on none
+    of it. #73 strips only the `op:` and `fabric-ctl` names this rule
+    gave as examples, so the agent view reads `not read: hostexec:
+    fabric-jobs on develop-qzapp as rust-ui-dev-01: sudo: a password is
+    required`, and at 80 columns the board's footer is cut before any
+    cause is left (section 16). The host it names is a fact the person
+    needs, but only where the line does not already give it: the agent
+    view names it on line 1 and a Hosts block in its heading, so there
+    the whole prefix goes; the board's footer keeps it as `on <host>`
+    after the count when every agent the line counts is on that host
+    (the next point).
+  - A section is named, in every why, by the words of the heading the
+    person reads for it, lower case, never by its source's identifier
+    (revised: #73 review). #73 draws `closed_jobs`, `proc`, `states`,
+    `prs_unplaced` and the rest as the fleet module names them. Proposed
+    words: states and presence → `session` (said once when both fail),
+    proc → `resources`, jobs → `jobs`, closed_jobs → `closed jobs`, prs
+    and prs_unplaced → `pull requests` (once), attention, tokens, usage
+    and host as they are. Every other source takes the heading of the
+    screen that draws it; rust-ui-dev-01 lists that mapping in the
+    README. The words are language-culture's to finalise.
   - The deck knows one cause today: a login that is not a host
     operator. For it the deck draws that cause and its remedy, and it
     drops the transport text fabric-ctl adds after it (`no agent would
@@ -1043,6 +1086,16 @@ whole, with what to do, and no section reads as empty or "none".
 - A cause of one section on the board's footer `?` line may be cut at
   narrow width, marked `…`; the agent view says it whole. The board
   adds no footer line for it (K) (revised: phase 1).
+- A footer `?` line counts only the agents whose section failed with
+  the cause it draws (revised: #73 review). A section that fails with
+  two causes gets a line for each, in the order of how many agents each
+  counts, most first; past the footer's limit they are named as the
+  other lines are. #73 draws one line a section with the first agent's
+  why: `? closed_jobs not read for 31 agents: … sudo: a password is
+  required` counts the two fabric-h2 agents, whose own why is `Host key
+  verification failed.` (section 16). When every agent a line counts
+  is on one host, the line names it: `? closed jobs not read for 2
+  agents on fabric-h2: Host key verification failed.`
 - Every affected cell reads `?` as today. The footer's `?` line, and
   every affected section line, reads `not read (see top)`, never the full
   text again.
@@ -1056,6 +1109,16 @@ whole, with what to do, and no section reads as empty or "none".
 Acceptance E.1: `snapshot agent <login>` and `snapshot board --width 80`
 as a non-operator login print the cause whole exactly once, and no
 section heading is followed by a blank line.
+
+Acceptance E.2 (revised: #73 review): as a login for which another
+account's closed jobs or another host's resources fail (any login that
+is not a host operator does, today), `snapshot board` at 200 and 80,
+`snapshot agent` of an agent on that host and of one on another, and
+`snapshot hosts` print no `hostexec:`, no `op:` and no source
+identifier (`closed_jobs`, `proc`); each footer `?` line's count equals
+the number of agents whose own agent view gives that cause; and at 80
+every footer line keeps at least the start of its cause after the
+count.
 
 ## 11. Item V: proposed views (options; the owner picks)
 
@@ -1256,3 +1319,100 @@ banner is kept as the usual height; it no longer cuts the remedy.
 **Not measured.** The deck's real width on the operator's screen (H2,
 still open), so whether a pane ever reaches 20 to 28 columns; and the
 short pane with one or two banners (section 10).
+
+## 16. Review of #73 as merged (section 14 items 1-5)
+
+Reviewed by ux-designer-01 (job j274), 2026-12-07, on master at
+32e79747, which holds #73 as merged (71875fb8; rust-ui-dev-01, REPLY
+01a25258-140a). The judgement is against section 14 as #73 built it;
+the narrow title lines are section 15's, already handed on (REQUEST
+01a25278-a3c4) and not repeated here. Between section 15's renders
+(1037494d) and the merge, two commits changed the causes on Hosts, the
+Delivered pointer, the known cause's match and compare's cut mark, not
+the title lines; the agent view's line 1 at 40 still reads `@ d… ·
+snapshot · oldest value 4 min ago`, as section 15 found.
+
+**How it was seen.** `fleet-deck snapshot` from master, as
+ux-designer-01, which is not a host operator, at about 21:55Z: `board`,
+`hosts` and `prs` at 200 and 80; `agent` of ux-designer-01,
+rust-ui-dev-01 (develop-qzapp) and operator-fabric-h2 (fabric-h2) at
+200 and 80; `job ux-designer-01 j274` (open) and `j273` (closed) at 200
+and 80. The fleet-deck test set (`just fleet-deck-test`'s nine modules)
+ran: 683 tests, OK. A line taken from a test is a reading of the code,
+not of a person's screen, and is labelled so.
+
+**Holds.**
+1. Item 1, at 200 and 80: job detail's title line keeps the status
+   words whole, `ux-designer-01 @ develop-qzapp · j273 · done · snapshot
+   · oldest value 24 s ago`; the agent view's line 1 is whole at 80.
+   (Seen.)
+2. Item 2: the closed job j273 says `not kept: the closed jobs list does
+   not keep it` once, under Source, and `not kept (see Source)` under
+   the five sections after it; `created: not kept (see Source)` beside
+   `updated 21:46Z (1 min ago)`; the title has no `· ?` priority. (Seen.)
+   `not sent yet` and its pointer: test only
+   (`test_report_render.py` :295-297), because this login's open list
+   is refused.
+3. Item 3, for the known cause: every banner (board, agent view, job
+   detail, Hosts) reads the cause, what it blocks and `Open the deck as
+   the operator's login.`, with no fabric-ctl transport text; job
+   detail's open-list line follows C2's failed template, remedy in
+   place. (Seen.)
+4. Item 4, two banners at most, ordered, and the more-causes line:
+   tests only (`test_view_render.py`
+   `test_banners_are_ordered_by_sections_blocked_and_limited_to_two`,
+   `test_the_more_line_counts_the_sections_past_two_lines_and_never_cuts_its_pointer`,
+   `test_a_further_cause_of_agent_sections_only_is_said_in_its_hosts_block`).
+   This login meets one shared cause, so no screen of it drew a second
+   banner.
+5. Item 5: line 2 reads `(jobs not read)` where the jobs op refused, at
+   200 and 80. (Seen.) `(jobs not read yet)`: test only
+   (`test_view_render.py` :1060, :1068).
+
+**Unspecified, now specified** (each marked `revised: #73 review`):
+1. The cause rule named its layers by example (`op:jobs: fabric-ctl
+   jobs: …`), and #73 strips exactly those. A refusal read through
+   another account or host carries a third layer, `hostexec: <program>
+   on <host> as <login>: `, which #73 draws. Seen:
+   - rust-ui-dev-01's agent view, Closed jobs: `not read: hostexec:
+     fabric-jobs on develop-qzapp as rust-ui-dev-01: sudo: a password is
+     required`;
+   - operator-fabric-h2's, Resources: `not read: hostexec: fleet_proc on
+     fabric-h2: Host key verification failed.`;
+   - the board's footer at 80: `? closed_jobs not read for 31 agents:
+     hostexec: fabric-jobs on develop-qzapp as…`, cut before any of the
+     cause is left. The rule (section 10) now names it.
+2. Every why names a section by its source's identifier: `closed_jobs`,
+   `proc`, and in tests `prs_unplaced` and `states`. The person reads
+   `Closed jobs` and `Resources` as the headings. Section 10 now names a
+   section by its heading's words (heuristic: match between the system
+   and the real world; the deck's own headings are the person's terms).
+3. The board's footer gives one line a section, with the first agent's
+   why and every failing agent's count: `? closed_jobs not read for 31
+   agents: … sudo: a password is required` counts the two fabric-h2
+   agents, whose own why is `Host key verification failed.` The line
+   says something false of two agents. Section 10 now gives a line for
+   each section and cause, with its own count, and the host when the
+   count is all on one.
+4. On Hosts, fabric-h2's block reads `Agents   1 idle · 1 none · needs
+   you ? · RSS ? · CPU ? · tok 7d ?`. Needs you and tokens point at the
+   banner, but RSS and CPU fail for `Host key verification failed.`,
+   which no banner gives, and nothing on the screen says it. #73 (its
+   71875fb8) says a cause there only when it is past the banners.
+   Section 4 now says any such cause under the Agents line; B.6 checks
+   it.
+
+**Not judged here.** The Hosts Agents line's `1 none` and the agent
+view's `state none since -` for operator-fabric-h2 read as if nothing
+were known; whether `none` is a state the board's words give is outside
+section 14, and left for the review of B on an operator's screen.
+
+**Still blocked from this login**, as in section 14: every populated
+state (A1, B's host blocks, C2's sections, A1.6), the focus table
+F1-F16 and keys in a pane, contrast and `NO_COLOR` on the operator's
+theme, and the deck's real width (H2).
+
+**Still not asked.** Section 10's question of a cause code or
+person-facing text from the ops, now with two more causes seen in use
+(`sudo: a password is required`, `Host key verification failed.`): for
+fabric-coordinator and python-dev.
