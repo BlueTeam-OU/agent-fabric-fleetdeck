@@ -305,7 +305,7 @@ Each job row gains a DIM second line:
 
 ```
 > j268  active    17:27Z  Owner 2026-12-07: fleet-deck UX plan (host grouping, …
-        branch develop-qzapp/ux-designer-01/for/… · worktree clean · PR fleetdeck#70
+        branch develop-qzapp/ux-designer-01/for/… · worktree clean · PR fleetdeck#<n>
 ```
 
 - Its terms are `branch <name>`, `worktree <clean|dirty N files|missing|?>`
