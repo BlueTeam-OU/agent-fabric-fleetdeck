@@ -9,6 +9,12 @@ Code is cited at fleetdeck `93a1049f` and agent-fabric `222de3dc3`.
 Where the tree has moved since, the tree is right and this text is
 corrected, never the other way round.
 
+Revised after rust-ui-dev-01's plan (REPLY 01a251a4-1b7a, plan
+`fleet-deck/design/2026-12-07-fleet-deck-ux-plan.md` at 6a19d889): its
+R1-R4 are taken into A1, C1, section 6, F13 and K below, because the
+plan showed this text could not be built as written or contradicted
+itself. R5 needed no change here.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -155,9 +161,13 @@ each host's load is visible beside its agents.
 5. The footer: the **pinned host summary**, one line per host:
    `<host> · <K> need you · mem <used>/<total>G · pressure some <x>% full <y>%`.
    It replaces today's host lines (`host_line`) and keeps their content
-   and states. Up to four lines; past four hosts the fourth line reads
-   `+<n> more hosts: H opens Hosts`. Scrolling never hides a host that
-   needs the person.
+   and states. Up to four lines. Hosts that need the person take the
+   lines first, then the rest in the registry's order. Past four hosts
+   the fourth line reads `+<n> more hosts, <k> need you: H opens Hosts`,
+   where `<k>` counts the hidden hosts that need the person (`, <k> need
+   you` is left out at 0). Scrolling never hides a host that needs the
+   person, and neither does the cap: a host that needs the person is on
+   a pinned line or counted in `<k>` (revised: plan R2).
 6. The footer's `?` lines and key line, as today (see K for keys).
 
 **States, per heading term.** Each term is one value with its own mark:
@@ -197,6 +207,9 @@ it) applies to every pinned summary line. That fixes finding 2.
 - A1.4 `NO_COLOR=1`: headings are still told apart by `──`; the selected
   heading carries `>`.
 - A1.5 Interaction (section 7): F1-F6 hold.
+- A1.6 A fixture of six hosts where only the last needs the person: it
+  is on a pinned line; with five needing the person, the overflow line
+  reads `+3 more hosts, 2 need you: H opens Hosts` (three pinned, plan R2).
 
 **Left out.** Folding a host group (hiding its rows). With two hosts it
 saves little and adds a hidden state; it can be proposed when the fleet
@@ -302,7 +315,11 @@ In the agent view's job sections (Working, Delivered, Closed):
 - One job row is selected, marked `>`.
 - ↑/↓ (and k/j) move between job rows, not lines. PgUp/PgDn, Home/End
   still scroll the whole view.
-- The view scrolls to keep the selected row in sight.
+- The view scrolls to keep the selected row in sight when ↑/↓ moves it.
+- After PgUp/PgDn/Home/End has scrolled the selected row out of sight,
+  the next ↓ selects the first job row in sight and the next ↑ the
+  last; the selection never jumps the view back to where it was. With
+  no job row in sight, ↑/↓ scroll one line (revised: plan R3).
 - With no job row (no jobs, or jobs not read), ↑/↓ scroll as today.
 - The footer says `↑↓ job  Enter open`.
 
@@ -500,8 +517,20 @@ How the view hands the job id to the action is rust-ui-dev's
 feasibility question.
 
 **Behaviour a person gets, once ratified.**
-- From job detail, one key (proposed `t`, shown in the footer only when
-  the action exists) opens a **new** pane, a split beside the view.
+- From job detail, `prefix+t` (`ctrl+6 t`), a herdr key binding, opens
+  a **new** pane, a split beside the view. A key pressed inside the view
+  reaches only the view, which may not fire an action (ADR-046 rule 4),
+  so the key is herdr's, not the view's (revised: plan R1). The footer
+  names `prefix+t` only when the operator's configuration binds it.
+- The view hands over the job id, never a path, through a per-pane
+  selection file the action reads (plan section 5). What the person
+  sees of it:
+  - `prefix+t` anywhere but on a job detail gives a herdr notice
+    `open a job first`, and nothing opens.
+  - A person who has stayed on job detail any length of time, or who
+    has just focused a paused job-detail pane, is never refused as
+    stale: the view keeps the hand-over current while it shows the job
+    and renews it on focus.
 - It never types into a running pane, the account tab's shell pane
   included.
 - The pane is the account's own shell (`moveto <account>`, over ssh for
@@ -537,7 +566,7 @@ cannot be checked by snapshot.
 | F10 | agent view | the selected job moves section at a refresh (working → delivered) | the same job id, in its new section | fixture: change the job's state |
 | F11 | agent view | the selected job leaves the lists | the same index, clamped to the last job row | fixture |
 | F12 | job detail → back | Esc | the agent view, the opened job selected (F10/F11 if it moved) | key sequence |
-| F13 | job detail | refresh while open; PAUSED | scroll position and PR selection kept; the status line leads with `PAUSED`, as every view | focus another pane and back |
+| F13 | job detail | refresh while open; PAUSED | scroll position and PR selection kept. In (a) and (b) the status line leads with `PAUSED`, as every view. In (c) a resting pane draws the one line `paused: pane not focused`, as today, and draws the job detail again on focus, depth, scroll and selection kept (revised: plan R4) | focus another pane and back, in each context |
 | F14 | PR detail → back | Esc | the screen it came from, the opened PR row selected (job detail, agent view PRs section, or PRs view) | key sequence from each of the three |
 | F15 | PR detail | the PR merges, closes or disappears while shown | no move; header updates; scroll kept | fixture |
 | F16 | help (K) | any key closes it | the screen and selection as they were | `?` then Esc |
@@ -559,7 +588,7 @@ free on every screen.
 | Enter | board heading / agent row; Hosts block; job row; PR line or row | opens it |
 | Esc, Backspace | every new screen | back one level (C4) |
 | `[` `]` | job detail, PR detail | previous / next section |
-| `t` | job detail | shell in the worktree (D), when the action exists |
+| `prefix+t` | herdr binding, focus on a job detail | shell in the worktree (D), once ratified and bound |
 | `?` | every screen | key help |
 | `o`, `w`, `R` | fleet tab | reserved for V1-V3, if the owner picks them |
 
