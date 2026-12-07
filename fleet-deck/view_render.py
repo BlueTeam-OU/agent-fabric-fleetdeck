@@ -725,12 +725,13 @@ def board_header(cols: list[tuple[Column, int]]) -> Line:
     return [("  " + " ".join(pad(c.title, w, c.right) for c, w in cols), BOLD)]
 
 
-def host_line(host: str, record: dict | None, see_top=frozenset()) -> Line:
+def host_line(host: str, record: dict | None, see_top=frozenset(), pointer: str | None = None) -> Line:
+    pointer = pointer or SEE_TOP
     if record is None:
         return [(f"{host}: memory {UNREAD}", DIM)]
     data = ok_data(record)
     if sees_top(record, see_top):
-        return [(f"{host}: memory {SEE_TOP}", FAILED)]
+        return [(f"{host}: memory {pointer}", FAILED)]
     if data is None:
         return [(f"{host}: memory not read: {said_whole(record.get('why') or 'no answer')}", FAILED)]
     machine = data.get("machine") if isinstance(data.get("machine"), dict) else {}
@@ -785,6 +786,8 @@ FLEET_SECTION_NAMES = ("states", "attention", "presence", "proc", "jobs", "close
                        "usage", "host", "tokens", "plans", "fabric", "accounts", "disk")
 CAUSE_PREFIX = re.compile(r"(?:op:[\w-]+|fabric-ctl(?: [\w-]+)?|" + "|".join(FLEET_SECTION_NAMES) + r"): ")
 SEE_TOP = "not read (see top)"
+# Where a board too short for any banner beside a row says the cause is.
+SEE_AGENT = "not read (Enter on an agent says why)"
 # The one cause the deck knows the remedy of: the views read jobs, host,
 # tokens and usage through a host operator's control plane (README, Who can
 # read what). fabric-ctl ends this refusal with how it travelled (` — no
@@ -907,7 +910,9 @@ def placed_banners(causes: dict[str, list[str]], width: int, height: int | None,
     lines draws one banner and counts the other in the line after it;
     where one still leaves fewer, it is drawn whole as the body's first
     lines and scrolls with it, so nothing is cut and every section can
-    still be reached (spec 10)."""
+    still be reached (spec 10). The board scrolls by its selection and
+    cannot reach a banner in its body, so it draws none there and points
+    its footer at the agent view (board_lines)."""
     if height is None:
         return banner_lines(causes, width, more_where), [], BANNERS_MAX
     for limit in (BANNERS_MAX, 1):
@@ -938,12 +943,12 @@ def sees_top(record: dict | None, see_top) -> bool:
 
 
 def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, limit: int,
-                  now: datetime.datetime | None = None, see_top=frozenset()) -> list[Line]:
+                  now: datetime.datetime | None = None, see_top=frozenset(), pointer: str = SEE_TOP) -> list[Line]:
     """One line per section that reads `?` for some agents, and one per
     section drawn stale (`~`) for some: who, and the first why. A why is
     often the same for all (a source down), so each is said once, not per
     agent. Sections whose why is a cause the banner says (`see_top`) share
-    one line pointing at it. Past `limit`, the rest are named, failures and
+    one line pointing at it (`pointer`: where it is said). Past `limit`, the rest are named, failures and
     stales apart, and their whys are in each agent's view."""
     fails: list[tuple[str, Line]] = []
     pointed: list[str] = []
@@ -957,7 +962,7 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
         who = "all agents" if len(whys) == len(agents) else f"{len(whys)} agent{'s' if len(whys) > 1 else ''}"
         fails.append((name, [(fit(f"? {name} not read for {who}: {said_whole(whys[0])}", width), FAILED)]))
     if pointed:
-        fails.insert(0, (", ".join(pointed), [(fit(f"? {', '.join(pointed)}: {SEE_TOP}", width), FAILED)]))
+        fails.insert(0, (", ".join(pointed), [(fit(f"? {', '.join(pointed)}: {pointer}", width), FAILED)]))
     stales: list[tuple[str, Line]] = []
     for name in sections:
         olds = [a for a in agents if stale(a.sections.get(name))]
@@ -1196,18 +1201,25 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     # Every shared cause, banner or not, is pointed at from the footer: a
     # cause of two sections or more is never cut into a footer line.
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
-    footer = [host_line(h, r, causes) for h, r in sorted(hosts.items())]
-    footer += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes)
-    if notice:
-        footer.append([(fit(notice, width), BOLD)])
-    footer.append([(fit(BOARD_KEYS, width), DIM)])
+
+    def footer_lines(pointer: str) -> list[Line]:
+        lines = [host_line(h, r, causes, pointer) for h, r in sorted(hosts.items())]
+        lines += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes, pointer=pointer)
+        if notice:
+            lines.append([(fit(notice, width), BOLD)])
+        return lines + [[(fit(BOARD_KEYS, width), DIM)]]
+
+    footer = footer_lines(SEE_TOP)
     above, inside, _ = placed_banners(causes, width, height, 2 + len(footer), MORE_ON_BOARD)
     if height is not None and inside and height - 2 - len(footer) <= len(inside):
-        # The board scrolls by its selection, and no window holds both a
-        # banner taller than the body and the selected row: the banner
-        # stays under the status line, where the footer's `see top`
-        # points, and the rows below it get the line that is left.
-        above, inside = inside, []
+        # The board scrolls by its selection, and no window holds both the
+        # selected row and a banner as tall as the body; above the header
+        # it would push the footer and the rows off the pane. So no banner
+        # is drawn, and the footer points where each cause is said whole:
+        # the agent view. Spec 10 asks for the body; the board cannot scroll
+        # to it, so this form is put to ux-designer on PR #76.
+        inside = []
+        footer = footer_lines(SEE_AGENT)
     top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
     body = inside + [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
     if not agents:

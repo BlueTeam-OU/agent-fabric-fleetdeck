@@ -771,7 +771,9 @@ account tabs as before.
   word wider than the pane is broken after its last `/` that fits. On a
   pane too short for two banners and a body of three lines, one is drawn
   and the other counted; too short for one, it is drawn as the body's
-  first lines and scrolls with it. Each section it blocks then reads
+  first lines and scrolls with it. The board scrolls by its selection
+  and cannot reach it there, so a board that short draws no banner and
+  its footer reads `not read (Enter on an agent says why)`. Each section it blocks then reads
   `not read (see top)`: the board's footer and host lines, and the agent
   view's sections. At most two banners are drawn, the cause blocking most
   sections first; a third cause or more gets one line, `not read: <n>

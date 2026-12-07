@@ -1109,17 +1109,20 @@ class BannerFit(unittest.TestCase):
         self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in short), 1, short)
         self.assertIn("not read: 1 more cause also blocks", joined(short))
         self.assertTrue(all(vr.cells(r) <= 80 for r in short))
-        # Shorter still, no window holds the banner and the selected row:
-        # it stays under the status line at every selection, and the
-        # footer's `see top` still points at it.
+        # Shorter still, no window holds the banner and the selected row,
+        # and above the header it would push the rows and the keys off: no
+        # banner is drawn, every row is reachable, the keys stay, and the
+        # footer points at where each cause is said whole.
         many = [a] + [vr.Agent(f"b{i}", "h", "agent", dict(FULL)) for i in range(4)]
-        for selected in range(5):
-            rows = texts(vr.board_lines(many, {}, status(), selected, 80, 7))
-            self.assertEqual(len(rows), 7)
-            self.assertTrue(rows[1].startswith("not read: two down."), (selected, rows))
-            self.assertTrue(any(r.startswith("> ") for r in rows), (selected, rows))
-            self.assertIn("not read (see top)", joined(rows))
-
+        for height in (7, 6, 5):
+            for selected in range(5):
+                rows = texts(vr.board_lines(many, {}, status(), selected, 80, height))
+                self.assertEqual(len(rows), height)
+                self.assertEqual(rows[-1], vr.BOARD_KEYS, (height, selected))
+                self.assertEqual(sum(r.startswith("> ") for r in rows), 1, (height, selected, rows))
+                self.assertNotIn("It blocks", joined(rows))
+                self.assertNotIn(vr.SEE_TOP, joined(rows))
+                self.assertIn(vr.SEE_AGENT, joined(rows))
 
 def with_jobs(*jobs, project="interweave"):
     states = dict(STATES, data=dict(STATES["data"], project=project))
