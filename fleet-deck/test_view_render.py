@@ -1406,6 +1406,19 @@ class ShortBoard(unittest.TestCase):
                             continue
                         self.assertEqual(entry.count("("), entry.count(")"), (at, entry))
 
+    def test_a_notice_takes_only_the_room_the_keys_and_one_row_leave(self):
+        # The notice is held to the last resort's room like the hosts, so
+        # the screen's final cut to its height never takes the keys (F12).
+        notice = "no agent needs you now"
+        for agents, hosts in (self.boards()[0], self.single_causes()):
+            for width in (30, 40, 80):
+                for height in range(4, 13):
+                    rows = texts(vr.board_lines(agents, hosts, status(), 0, width, height, notice=notice))
+                    at = (width, height, rows)
+                    self.assertEqual(len(rows), height, at)
+                    self.assertEqual(sum(r.startswith("> ") for r in rows), 1, at)
+                    self.assertEqual(rows[-1], vr.fit(vr.BOARD_KEYS, width), at)
+
     def test_one_section_is_always_named(self):
         self.assertEqual(vr.blocked_forms(["closed jobs"]), ["closed jobs"])
         for width in (30, 40, 80):
