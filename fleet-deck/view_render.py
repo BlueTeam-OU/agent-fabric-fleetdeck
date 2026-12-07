@@ -777,14 +777,24 @@ def problem(name: str, record: dict | None) -> str | None:
 # ── one cause, said once (spec E) ───────────────────────────────────
 #
 # A refusal reaches a view with a name in front for each layer that passed
-# it on (`op:jobs: fabric-ctl jobs: fabric-ctl: <cause>`), and a derived
-# section adds its input's (`jobs: op:jobs: …`). Stripped of those, the
-# same cause read from many sections is one fact, and is said once, whole,
-# above them; each section then points at it.
+# it on (`op:jobs: fabric-ctl jobs: fabric-ctl: <cause>`, `hostexec:
+# fabric-jobs on <host> as <login>: <cause>`), and a derived section adds
+# its input's (`jobs: op:jobs: …`). Stripped of those, the same cause read
+# from many sections is one fact, and is said once, whole, above them;
+# each section then points at it. The host hostexec names is no layer: a
+# cause read through it is that host's, so the same words from two hosts
+# are two causes (spec 10, revised: #73 review). A cause is therefore
+# keyed by (host, text) everywhere it is counted or matched, and each
+# screen draws the host only where its title lines do not name it.
 
 FLEET_SECTION_NAMES = ("states", "attention", "presence", "proc", "jobs", "closed_jobs", "prs", "prs_unplaced",
                        "usage", "host", "tokens", "plans", "fabric", "accounts", "disk")
 CAUSE_PREFIX = re.compile(r"(?:op:[\w-]+|fabric-ctl(?: [\w-]+)?|" + "|".join(FLEET_SECTION_NAMES) + r"): ")
+# `hostexec: <program> on <host>[ as <login>]: `: the program and the login
+# say how the refusal travelled and as whom, which nobody reading the deck
+# can act on, so they go; the host is kept as part of the cause. A why that
+# starts `hostexec:` without this shape is not the layer, and stays whole.
+HOSTEXEC_PREFIX = re.compile(r"hostexec: \S+ on ([^\s:]+)(?: as [^\s:]+)?: ")
 SEE_TOP = "not read (see top)"
 # Where a board too short for any banner beside a row says the cause is.
 SEE_AGENT = "not read (Enter on an agent says why)"
@@ -798,18 +808,31 @@ SEE_AGENT = "not read (Enter on an agent says why)"
 NOT_OPERATOR_CAUSE = re.compile(r"\S+ is not a host operator in runtime/hosts/registry\.json")
 NOT_OPERATOR_REMEDY = "Open the deck as the operator's login."
 
+# A cause's identity: (the host a hostexec layer named, or None; the text).
+Cause = tuple[str | None, str]
 
-def cause_of(why: str) -> str:
-    """The refusal without the names of the layers that passed it on, and
-    the known cause without fabric-ctl's transport text."""
+
+def cause_key(why) -> Cause:
+    """The cause's identity: the host the first hostexec layer named, and
+    the refusal without the names of the layers that passed it on, the
+    known cause without fabric-ctl's transport text."""
     why = " ".join(str(why).split())
-    while (m := CAUSE_PREFIX.match(why)) and why[m.end():]:
+    host = None
+    while (m := CAUSE_PREFIX.match(why) or HOSTEXEC_PREFIX.match(why)) and why[m.end():]:
+        if m.re is HOSTEXEC_PREFIX and host is None:
+            host = m.group(1)
         why = why[m.end():]
     # Anchored: only fabric-ctl's tail after the sentence is dropped. A why
     # that merely mentions the sentence after words of its own is another
     # cause, and is drawn as sent.
     known = NOT_OPERATOR_CAUSE.match(why)
-    return known.group(0) if known else why
+    return host, known.group(0) if known else why
+
+
+def cause_of(why) -> str:
+    """The cause's text, as every place draws it; its host is drawn, or
+    not, by the screen (on_host)."""
+    return cause_key(why)[1]
 
 
 def remedy_of(cause: str) -> str | None:
@@ -824,17 +847,49 @@ def said_whole(why) -> str:
     return f"{cause.rstrip('.')}. {remedy}" if remedy else cause
 
 
-def shared_causes(pairs, least: int = 2) -> dict[str, list[str]]:
+def on_host(cause: Cause, named=frozenset()) -> str:
+    """` on <host>` for one host's cause, on a screen whose title lines do
+    not name that host (`named`); nothing where they do, or where the
+    cause is no one host's."""
+    host = cause[0]
+    return f" on {host}" if host is not None and host not in named else ""
+
+
+def not_read_why(why, named=frozenset()) -> str:
+    """`not read: <cause>`, or `not read on <host>: <cause>` where the
+    screen's title does not name the cause's host."""
+    return f"not read{on_host(cause_key(why), named)}: {said_whole(why)}"
+
+
+# A section is named in every why by the word its heading gives the person,
+# never by fleet.py's identifier (spec 10, revised: #73 review); a heading
+# that is two for one source is said once. `plans` is the Plans screen's
+# heading; `fabric`, `accounts` and `disk` are drawn by no screen, so they
+# keep their identifier (README, Section words).
+SECTION_WORDS = {"states": "session", "presence": "session", "attention": "attention", "proc": "resources",
+                 "jobs": "jobs", "closed_jobs": "closed jobs", "prs": "pull requests",
+                 "prs_unplaced": "pull requests", "tokens": "tokens", "usage": "usage", "host": "host",
+                 "plans": "plans"}
+# The board and Hosts label attention only as needs you, so it is that there.
+BOARD_WORDS = {**SECTION_WORDS, "attention": NEEDS_YOU}
+
+
+def section_words(names, words=SECTION_WORDS) -> list[str]:
+    return list(dict.fromkeys(words.get(n, n) for n in names))
+
+
+def shared_causes(pairs, least: int = 2) -> dict[Cause, list[str]]:
     """{cause: the sections it failed}, for each cause that failed at least
-    `least` sections, from (section, why) pairs: the most sections first,
-    in the order first met when equal, which is the banners' order."""
-    by: dict[str, list[str]] = {}
+    `least` sections (counted by their words: session's two sources are
+    one), from (section, why) pairs: the most sections first, in the order
+    first met when equal, which is the banners' order."""
+    by: dict[Cause, list[str]] = {}
     for section, why in pairs:
-        names = by.setdefault(cause_of(why), [])
+        names = by.setdefault(cause_key(why), [])
         if section not in names:
             names.append(section)
-    shared = [(c, names) for c, names in by.items() if len(names) >= least]
-    return dict(sorted(shared, key=lambda item: -len(item[1])))
+    shared = [(c, names) for c, names in by.items() if len(section_words(names)) >= least]
+    return dict(sorted(shared, key=lambda item: -len(section_words(item[1]))))
 
 
 def failed_pairs(agents: list[Agent], sections) -> list[tuple[str, str]]:
@@ -855,8 +910,8 @@ MORE_ON_BOARD = "Enter on an agent says each whole"
 MORE_ON_HOSTS = "each host's block says it whole"
 
 
-def banner_causes(causes: dict[str, list[str]], limit: int = BANNERS_MAX
-                  ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+def banner_causes(causes: dict[Cause, list[str]], limit: int = BANNERS_MAX
+                  ) -> tuple[dict[Cause, list[str]], dict[Cause, list[str]]]:
     """(the causes drawn as banners, the rest), in shared_causes' order."""
     items = list(causes.items())
     return dict(items[:limit]), dict(items[limit:])
@@ -877,33 +932,37 @@ def blocked_forms(names: list[str]) -> list[str]:
     return [and_list(names)] + [count] * (cells(count) < cells(and_list(names)))
 
 
-def banner_lines(causes: dict[str, list[str]], width: int, more_where: str = MORE_IN_SECTIONS,
-                 limit: int = BANNERS_MAX) -> list[Line]:
+def banner_lines(causes: dict[Cause, list[str]], width: int, more_where: str = MORE_IN_SECTIONS,
+                 limit: int = BANNERS_MAX, words=SECTION_WORDS, named=frozenset()) -> list[Line]:
     """The first `limit` shared causes, each whole with the sections it
-    blocks and, where the deck knows it, what to do; past the banners, one
-    line for the rest. A banner wraps whole in three lines; past three its
-    sections become their count, and past that it takes the lines it
-    needs: what failed and what to do are never cut (spec 10). Drawn in
-    FAILED, and each starts with `not read:`, so it reads without colour."""
+    blocks (in the screen's `words`) and, where the deck knows it, what to
+    do; past the banners, one line for the rest. A banner wraps whole in
+    three lines; past three its sections become their count, and past that
+    it takes the lines it needs: what failed and what to do are never cut
+    (spec 10). Drawn in FAILED, and each starts with `not read:`, so it
+    reads without colour; `not read on <host>:` for one host's cause the
+    title lines do not name (`named`)."""
     shown, more = banner_causes(causes, limit)
     out: list[Line] = []
     for cause, names in shown.items():
-        remedy = f" {remedy_of(cause)}" if remedy_of(cause) else ""
+        text = cause[1]
+        remedy = f" {remedy_of(text)}" if remedy_of(text) else ""
         parts: list[str] = []
         # No indent: three lines then hold the known cause and its remedy
         # whole at 80 columns, and each cause starts its own `not read:`.
-        for blocked in blocked_forms(names):
-            parts = wrap_cells(clean(f"not read: {cause.rstrip('.')}. It blocks {blocked}.{remedy}"), max(1, width))
+        for blocked in blocked_forms(section_words(names, words)):
+            parts = wrap_cells(clean(f"not read{on_host(cause, named)}: {text.rstrip('.')}. "
+                                     f"It blocks {blocked}.{remedy}"), max(1, width))
             if len(parts) <= BANNER_LINES:
                 break
         out += [[(part, FAILED)] for part in parts]
     if more:
-        out += [[(part, FAILED)] for part in more_line(more, width, more_where)]
+        out += [[(part, FAILED)] for part in more_line(more, width, more_where, words)]
     return out
 
 
-def placed_banners(causes: dict[str, list[str]], width: int, height: int | None, around: int,
-                   more_where: str) -> tuple[list[Line], list[Line], int]:
+def placed_banners(causes: dict[Cause, list[str]], width: int, height: int | None, around: int,
+                   more_where: str, words=SECTION_WORDS, named=frozenset()) -> tuple[list[Line], list[Line], int]:
     """(banner lines under the title, banner lines at the top of the body,
     how many causes are banners). A pane where the title lines, two
     banners and the rest (`around` lines) leave the body fewer than three
@@ -914,20 +973,21 @@ def placed_banners(causes: dict[str, list[str]], width: int, height: int | None,
     one row draws none, since it scrolls by its selection, and points its
     footer at the agent view (board_lines)."""
     if height is None:
-        return banner_lines(causes, width, more_where), [], BANNERS_MAX
+        return banner_lines(causes, width, more_where, words=words, named=named), [], BANNERS_MAX
     for limit in (BANNERS_MAX, 1):
-        lines = banner_lines(causes, width, more_where, limit)
+        lines = banner_lines(causes, width, more_where, limit, words, named)
         if height - around - len(lines) >= BODY_LEAST:
             return lines, [], limit
-    return [], banner_lines(causes, width, more_where, 1), 1
+    return [], banner_lines(causes, width, more_where, 1, words, named), 1
 
 
-def more_line(more: dict[str, list[str]], width: int, where: str) -> list[str]:
+def more_line(more: dict[Cause, list[str]], width: int, where: str, words=SECTION_WORDS) -> list[str]:
     """`not read: <n> more causes also block <sections>; <where>`, wrapped
     whole. Past two lines the sections become a count; where the rest are
     said is the line's point, so it is never cut, and a pane too narrow
-    for two lines gives it the lines it needs."""
-    names = list(dict.fromkeys(n for ns in more.values() for n in ns))
+    for two lines gives it the lines it needs. It counts causes and names
+    none, so it names no host either."""
+    names = section_words((n for ns in more.values() for n in ns), words)
     n = len(more)
     head = f"not read: {n} more cause{'s' if n > 1 else ''} also block{'' if n > 1 else 's'}"
     parts: list[str] = []
@@ -939,35 +999,78 @@ def more_line(more: dict[str, list[str]], width: int, where: str) -> list[str]:
 
 
 def sees_top(record: dict | None, see_top) -> bool:
-    return failed(record) and cause_of(record.get("why") or "no answer") in see_top
+    return failed(record) and cause_key(record.get("why") or "no answer") in see_top
+
+
+def one_host(agents: list[Agent]) -> str:
+    """` on <host>` when every one of `agents` is on one host: a line
+    that counts agents names their host where it is one (spec 10)."""
+    hosts = {a.host for a in agents}
+    return f" on {next(iter(hosts))}" if len(hosts) == 1 else ""
+
+
+def failure_groups(agents: list[Agent], section: str, see_top=frozenset()
+                   ) -> tuple[bool, list[tuple[str, list[Agent]]]]:
+    """(whether some agents' cause is one the top says, one (why, agents)
+    for each other cause of the section's `?`): the most agents first, in
+    the order first met when equal. A line counts only the agents whose
+    section failed with the cause it draws (spec 10, revised: #73 review):
+    one why read as every agent's said something false of the rest."""
+    pointed = False
+    by: dict[Cause, tuple[str, list[Agent]]] = {}
+    for a in agents:
+        why = problem(section, a.sections.get(section))
+        if why is None:
+            continue
+        key = cause_key(why)
+        if key in see_top:
+            pointed = True
+            continue
+        by.setdefault(key, (why, []))[1].append(a)
+    return pointed, sorted(by.values(), key=lambda group: -len(group[1]))
+
+
+def failure_text(word: str, who: list[Agent], agents: list[Agent], why: str) -> str:
+    """`? <section> not read for <n> agents[ on <host>]: <cause>`: the
+    count goes before the cause and the cause starts early, so a narrow
+    line cut at its end keeps the start of the cause."""
+    n = len(who)
+    count_ = "all agents" if n == len(agents) else f"{n} agent{'s' if n > 1 else ''}"
+    return f"? {word} not read for {count_}{one_host(who)}: {said_whole(why)}"
+
+
+ANOTHER_CAUSE = " (another cause)"
 
 
 def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, limit: int,
-                  now: datetime.datetime | None = None, see_top=frozenset(), pointer: str = SEE_TOP) -> list[Line]:
-    """One line per section that reads `?` for some agents, and one per
-    section drawn stale (`~`) for some: who, and the first why. A why is
-    often the same for all (a source down), so each is said once, not per
-    agent. Sections whose why is a cause the banner says (`see_top`) share
-    one line pointing at it (`pointer`: where it is said). Past `limit`, the rest are named, failures and
-    stales apart, and their whys are in each agent's view."""
-    fails: list[tuple[str, Line]] = []
+                  now: datetime.datetime | None = None, see_top=frozenset(), pointer: str = SEE_TOP,
+                  words=SECTION_WORDS) -> list[Line]:
+    """One line per section and cause that reads `?` for some agents, each
+    counting only that cause's agents, and one per section drawn stale
+    (`~`) for some. A why is often the same for all (a source down), so
+    each is said once, not per agent. Agents whose cause the top says
+    (`see_top`: every cause of two sections or more, banner or not) join
+    one line pointing at it (`pointer`: where it is said), so no such cause
+    is cut into the footer; a section can be on that line and have lines
+    of its own. Each line counts against `limit`; past it the rest are
+    named, failures and stales apart, a section with a line shown named
+    `<section> (another cause)`, and their whys are in each agent's view."""
+    fails: list[tuple[tuple[str, ...], Line]] = []
     pointed: list[str] = []
     for name in sections:
-        whys = [w for a in agents if (w := problem(name, a.sections.get(name))) is not None]
-        if not whys:
-            continue
-        if cause_of(whys[0]) in see_top:
+        top, groups = failure_groups(agents, name, see_top)
+        if top:
             pointed.append(name)
-            continue
-        who = "all agents" if len(whys) == len(agents) else f"{len(whys)} agent{'s' if len(whys) > 1 else ''}"
-        fails.append((name, [(fit(f"? {name} not read for {who}: {said_whole(whys[0])}", width), FAILED)]))
+        word = words.get(name, name)
+        fails += [((name,), [(fit(failure_text(word, who, agents, why), width), FAILED)]) for why, who in groups]
     if pointed:
-        fails.insert(0, (", ".join(pointed), [(fit(f"? {', '.join(pointed)}: {pointer}", width), FAILED)]))
-    stales: list[tuple[str, Line]] = []
+        fails.insert(0, (tuple(pointed), [(fit(f"? {', '.join(section_words(pointed, words))}: {pointer}", width),
+                                           FAILED)]))
+    stales: list[tuple[tuple[str, ...], Line]] = []
     for name in sections:
         olds = [a for a in agents if stale(a.sections.get(name))]
         if olds:
-            stales.append((name, [(fit(stale_text(name, olds, agents, now), width), WARN)]))
+            stales.append(((name,), [(fit(stale_text(name, olds, agents, now, words), width), WARN)]))
     items = [(FAILED, n, l) for n, l in fails] + [(WARN, n, l) for n, l in stales]
     if len(items) <= limit:
         return [l for _, _, l in items]
@@ -976,24 +1079,29 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
         rest = items[room:]
         tails = []
         for kind, word in ((FAILED, "? also not read"), (WARN, f"{STALE} also stale")):
-            names = [n for k, n, _ in rest if k == kind]
-            if names:
-                tails.append([(fit(f"{word}: {', '.join(names)}" + why_where(names), width), kind)])
+            names = list(dict.fromkeys(n for k, ns, _ in rest if k == kind for n in ns))
+            if not names:
+                continue
+            seen = {n for k, ns, _ in items[:room] if k == kind for n in ns}
+            labels = list(dict.fromkeys(words.get(n, n) + (ANOTHER_CAUSE if n in seen else "") for n in names))
+            tails.append([(fit(f"{word}: {', '.join(labels)}" + why_where(names, words), width), kind)])
         if room + len(tails) <= limit:
             return [l for _, _, l in items[:room]] + tails
     return [l for _, _, l in items[:max(0, limit)]]
 
 
-def why_where(names: list[str]) -> str:
+def why_where(names: list[str], words=SECTION_WORDS) -> str:
     """Where the whys of the sections a footer could only name are: each
     agent's view shows its own sections; the host's is in the host line."""
-    where = [n for n in names if n in AGENT_SECTIONS]
+    where = section_words([n for n in names if n in AGENT_SECTIONS], words)
     return f"; why for {', '.join(where)} in each agent's view (Enter)" if where else ""
 
 
-def stale_text(name: str, olds: list[Agent], agents: list[Agent], now: datetime.datetime | None) -> str:
-    """`~ proc stale for a, b, read 5 min ago: why`: whose values are the
-    marked ones, by name while that fits a line's worth."""
+def stale_text(name: str, olds: list[Agent], agents: list[Agent], now: datetime.datetime | None,
+               words=SECTION_WORDS) -> str:
+    """`~ resources stale for a, b, read 5 min ago: why`: whose values are
+    the marked ones, by name while that fits a line's worth, and their
+    host where they share one, as a `?` line names it."""
     if len(olds) == len(agents):
         who = "all agents"
     elif len(olds) <= 3:
@@ -1002,7 +1110,8 @@ def stale_text(name: str, olds: list[Agent], agents: list[Agent], now: datetime.
         who = f"{len(olds)} agents"
     rec = olds[0].sections[name]
     when = f", read {age(rec.get('at'), now)}" if now is not None else ""
-    return f"{STALE} {name} stale for {who}{when}: {said_whole(rec.get('why') or 'the last read failed')}"
+    return (f"{STALE} {words.get(name, name)} stale for {who}{one_host(olds)}{when}: "
+            f"{said_whole(rec.get('why') or 'the last read failed')}")
 
 
 @dataclass
@@ -1204,13 +1313,15 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
 
     def footer_lines(pointer: str) -> list[Line]:
         lines = [host_line(h, r, causes, pointer) for h, r in sorted(hosts.items())]
-        lines += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes, pointer=pointer)
+        lines += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes, pointer=pointer,
+                               words=BOARD_WORDS)
         if notice:
             lines.append([(fit(notice, width), BOLD)])
         return lines + [[(fit(BOARD_KEYS, width), DIM)]]
 
     footer = footer_lines(SEE_TOP)
-    above, inside, _ = placed_banners(causes, width, height, 2 + len(footer), MORE_ON_BOARD)
+    # The board's title names no host: a banner of one host's cause names it.
+    above, inside, _ = placed_banners(causes, width, height, 2 + len(footer), MORE_ON_BOARD, BOARD_WORDS)
     if height is not None and inside and height - 2 - len(footer) <= len(inside):
         # The board scrolls by its selection, and no window holds both the
         # selected row and a banner as tall as the body; above the header
@@ -1254,13 +1365,13 @@ AGENT_HEADINGS = (("states", "Session"), ("attention", "Attention"), ("proc", "R
                   ("tokens", "Tokens, 7 days"), ("usage", "Usage windows"))
 
 
-def first_places(a: Agent, causes) -> dict[str, str]:
+def first_places(a: Agent, causes) -> dict[Cause, str]:
     """{cause: the heading it is said whole under}: the first section in
     reading order it fails, for each cause past the banners (spec 10)."""
     places: dict[str, str] = {}
     for name, title in AGENT_HEADINGS:
         rec = a.sections.get(name)
-        if failed(rec) and (cause := cause_of(rec.get("why") or "no answer")) in causes:
+        if failed(rec) and (cause := cause_key(rec.get("why") or "no answer")) in causes:
             places.setdefault(cause, title)
     return places
 
@@ -1341,13 +1452,14 @@ def not_read(record: dict | None, width: int, see_top=frozenset(), places=None, 
     is pointed at, not said again; so is one past the banners, said whole
     only in `places`' section for it (`title` is this one's). Not read yet
     is said under the heading too: a heading followed by nothing reads as
-    a section with nothing."""
+    a section with nothing. The agent view's title names the host, so no
+    why here draws it (spec 10)."""
     if record is None:
         return [[(f"  {UNREAD} not read yet", DIM)]]
     if sees_top(record, see_top):
         return [[(f"  {SEE_TOP}", FAILED)]]
     if failed(record):
-        where = (places or {}).get(cause_of(record.get("why") or "no answer"))
+        where = (places or {}).get(cause_key(record.get("why") or "no answer"))
         if where is not None and where != title:
             return [[(f"  not read (see {where})", FAILED)]]
         text = clean(f"not read: {said_whole(record.get('why') or 'no answer')}")
@@ -1430,7 +1542,7 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
     if failed(rec) and not sees_top(rec, see_top):
         # Where its cause is said whole: under Working jobs, unless that
         # section itself points at the cause's first section (spec 10).
-        where = (places or {}).get(cause_of(rec.get("why") or "no answer"), "Working jobs")
+        where = (places or {}).get(cause_key(rec.get("why") or "no answer"), "Working jobs")
         out.append([(f"  not read (see {where})", FAILED)])
     elif ok_data(rec) is None:
         out += not_read(rec, width, see_top, places, "Working jobs")
@@ -1654,7 +1766,10 @@ def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int,
     # screen and where, and A2 keeps them together.
     title = agent_title_lines(a, st, width, ascii_only)
     footer = [[(fit(keys, width), DIM)]]
-    above, inside, limit = placed_banners(causes, width, height, len(title) + len(footer), MORE_IN_SECTIONS)
+    # The title lines name the agent's host, so a cause of that host is
+    # drawn without it (spec 10).
+    above, inside, limit = placed_banners(causes, width, height, len(title) + len(footer), MORE_IN_SECTIONS,
+                                          named=frozenset({a.host}))
     top = title + above
     shown, more = banner_causes(causes, limit)
     body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more))
@@ -1835,34 +1950,39 @@ def agents_parts(group: list[Agent]) -> list[str]:
     return parts
 
 
-def further_causes(group: list[Agent], more) -> dict[str, list[str]]:
-    """{cause: the agent sections it fails on this host}, for each cause
-    past the banners. `host` is the machine line's, not an agent's."""
-    by: dict[str, list[str]] = {}
+def further_causes(group: list[Agent], banners) -> dict[Cause, list[str]]:
+    """{cause: the agent sections it fails on this host}, for each cause no
+    banner gives: one past the banners, or one that never was a banner's
+    (a cause of one section, or one host's cause of one section here).
+    Either way the Agents line shows only `?` for it, so the block says it
+    (spec 4, B.6). `host` is the machine line's, not an agent's."""
+    by: dict[Cause, list[str]] = {}
     for a in group:
         for name in HOSTS_SECTIONS:
             rec = a.sections.get(name)
-            if name != "host" and failed(rec) and (cause := cause_of(rec.get("why") or "no answer")) in more:
+            if name != "host" and failed(rec) and (cause := cause_key(rec.get("why") or "no answer")) not in banners:
                 names = by.setdefault(cause, [])
                 if name not in names:
                     names.append(name)
     return by
 
 
-def further_lines(by: dict[str, list[str]], width: int) -> list[Line]:
+def further_lines(by: dict[Cause, list[str]], width: int) -> list[Line]:
     """Each further cause said whole under the Agents line: the line after
-    the banners points here, and the Agents line shows only `?` (spec 10)."""
+    the banners points here, and the Agents line shows only `?` (spec 4,
+    10). The block's heading names the host, so the line does not."""
     out: list[Line] = []
-    for cause, names in by.items():
+    for (_, cause), names in by.items():
         # The banner's order: the cause, what it blocks, then what to do.
         remedy = f" {remedy_of(cause)}" if remedy_of(cause) else ""
-        text = clean(f"Agents not read: {cause.rstrip('.')}. It blocks {and_list(names)}.{remedy}")
+        text = clean(f"Agents not read: {cause.rstrip('.')}. "
+                     f"It blocks {and_list(section_words(names, BOARD_WORDS))}.{remedy}")
         out += [[(part, FAILED)] for part in wrap_cells(text, width, indent="  ")]
     return out
 
 
 def host_block(host: str, group: list[Agent], record: dict | None, now: datetime.datetime, width: int,
-               see_top, ascii_only: bool = False, more=frozenset()) -> list[Line]:
+               see_top, ascii_only: bool = False) -> list[Line]:
     dot, rule = ("|", "-") if ascii_only else ("·", "─")
     head = f"{rule * 2} {host} {dot} {len(group)} agent{'' if len(group) == 1 else 's'} "
     if stale(record):
@@ -1870,10 +1990,10 @@ def host_block(host: str, group: list[Agent], record: dict | None, now: datetime
     else:
         head += rule * max(2, width - cells(head))
     out: list[Line] = [[(head, BOLD)]]
-    further = further_causes(group, more)
+    further = further_causes(group, see_top)
     # A further cause the machine line says is said there once, with the
     # agent sections it also blocks, never again under Agents.
-    own = cause_of(record.get("why") or "no answer") if failed(record) and not sees_top(record, see_top) else None
+    own = cause_key(record.get("why") or "no answer") if failed(record) and not sees_top(record, see_top) else None
     also = further.pop(own, None) if own is not None else None
     agents = labelled("Agents", agents_parts(group), width, dot) + further_lines(further, width)
     data = ok_data(record)
@@ -1889,8 +2009,8 @@ def host_block(host: str, group: list[Agent], record: dict | None, now: datetime
         why = said_whole(record.get("why") or "no answer") if failed(record) else "the answer had no machine"
         if also:
             # The banner's order: the cause, what it blocks, then what to do.
-            remedy = remedy_of(own)
-            why = (f"{own.rstrip('.')}. It also blocks {and_list(also)}."
+            remedy = remedy_of(own[1])
+            why = (f"{own[1].rstrip('.')}. It also blocks {and_list(section_words(also, BOARD_WORDS))}."
                    + (f" {remedy}" if remedy else ""))
         text = clean(f"{MACHINE_WORDS}: not read: {why}")
         return out + [[(part, FAILED)] for part in wrap_cells(text, width, indent="  ")] + agents
@@ -1912,15 +2032,15 @@ def hosts_lines(agents: list[Agent], order: list[str], hosts: dict[str, dict | N
     names = list(dict.fromkeys(names))
     causes = shared_causes(failed_pairs(agents, HOSTS_SECTIONS))
     out = [status_line(f"Hosts{sep(ascii_only)}{len(names)} host{'' if len(names) == 1 else 's'}", st, width, ascii_only),
-           *banner_lines(causes, width, MORE_ON_HOSTS)]
-    # Only the banners' causes are pointed at: one past them is said whole
-    # in each host block it fails, as the line after the banners says.
-    shown, more = banner_causes(causes)
+           *banner_lines(causes, width, MORE_ON_HOSTS, words=BOARD_WORDS)]
+    # Only the banners' causes are pointed at: any other is said whole in
+    # each host block it fails, as the line after the banners says.
+    shown, _ = banner_causes(causes)
     for i, host in enumerate(names):
         if i:
             out.append([("", NORMAL)])
         out += host_block(host, [a for a in agents if a.host == host], hosts.get(host), st.now, width,
-                          shown, ascii_only, more)
+                          shown, ascii_only)
     return [fit_line(line, width) for line in out]
 
 

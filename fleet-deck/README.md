@@ -784,6 +784,38 @@ account tabs as before.
   transport text and carries its remedy in place. A section whose source
   failed always has a line under its heading, and working jobs never read
   `none` when they were not read.
+- **A cause's host.** `hostexec: <program> on <host>[ as <login>]: ` is
+  a layer name too: the program and the login go, and the host stays
+  part of the cause, so the same words from two hosts are two causes and
+  one host's cause of two sections is a banner. Where a screen's title
+  lines do not name that host (the board, Hosts, job detail once `@
+  <host>` has left its title) the banner reads `not read on <host>:`;
+  the agent view and a Hosts block's own lines draw no host. The board's
+  footer gives one `?` line a section and cause, counting only that
+  cause's agents, most first, with `on <host>` after the count when they
+  share one (`? closed jobs not read for 29 agents on develop-qzapp: sudo:
+  a password is required`); agents whose cause blocks two sections or
+  more join the `see top` line instead. Past the footer's limit a section
+  with a line shown is named `<section> (another cause)`. Compare's `?`
+  lines count and split the same way. On Hosts, a cause no banner gives
+  that leaves an Agents value at `?` is said under the Agents line:
+  `Agents not read: <cause>. It blocks <sections>.`
+- **Section words.** A why names a section by a word from its heading,
+  never by fleet.py's identifier; a heading source's label (`op:jobs`,
+  `proc-local`) is not a why and keeps it. The words are proposals for
+  language-culture to finalise:
+
+  | source | word |
+  |---|---|
+  | `states`, `presence` | session (said once) |
+  | `attention` | attention; `needs you` on the board and Hosts |
+  | `proc` | resources |
+  | `jobs` | jobs |
+  | `closed_jobs` | closed jobs |
+  | `prs`, `prs_unplaced` | pull requests (said once) |
+  | `tokens`, `usage`, `host` | tokens, usage, host |
+  | `plans` | plans (the Plans screen's heading) |
+  | `fabric`, `accounts`, `disk` | not drawn by any screen, so kept as the identifier (a question for ux-designer) |
 - **The agent's title.** Line 1 is `<login> @ <host>`, then live, paused
   or snapshot and the oldest value's age. Line 2 is the role and the
   project of the agent's one active job; without exactly one, the

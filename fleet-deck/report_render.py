@@ -18,7 +18,8 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
-                         status_line, tokens_total, wrap_cells, sep, said_whole, cause_of, MORE_IN_SECTIONS,
+                         status_line, tokens_total, wrap_cells, sep, said_whole, cause_key, MORE_IN_SECTIONS,
+                         SECTION_WORDS, failure_groups, failure_text, not_read_why, on_host,
                          Step, cut_name, flow, leading_steps, line_cells, ordered_line_one)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
@@ -175,13 +176,11 @@ def metric_list(metric: int) -> str:
 
 def section_problems(agents: list[Agent], section: str, now: datetime.datetime) -> list[str]:
     """Why some bars are missing (`?`) and why some are marked stale (`~`),
-    each said once: both can hold at once, for different agents."""
-    out = []
-    whys = [said_whole(r.get("why") or "no answer") for a in agents
-            if isinstance(r := a.sections.get(section), dict) and ok_data(r) is None]
-    if whys:
-        who = "all agents" if len(whys) == len(agents) else f"{len(whys)} agent(s)"
-        out.append(f"? {section} not read for {who}: {whys[0]}")
+    each said once: both can hold at once, for different agents. The `?`
+    lines are the board footer's, one a cause with its own count (spec 10);
+    compare draws no banner, so every cause has its own line."""
+    _, groups = failure_groups(agents, section)
+    out = [failure_text(SECTION_WORDS.get(section, section), who, agents, why) for why, who in groups]
     olds = [a for a in agents if stale(a.sections.get(section))]
     if olds:
         out.append(stale_text(section, olds, agents, now))
@@ -239,11 +238,12 @@ def plan_lines(record: dict | None, st: Status, scroll: int, width: int, height:
     if record is None:
         body.append([(f"  {UNREAD} not read yet", DIM)])
     elif ok_data(record) is None:
-        why = clean(f"not read: {said_whole(record.get('why') or 'no answer')}")
+        why = clean(not_read_why(record.get("why") or "no answer"))
         body += [[("  " + part, FAILED)] for part in wrap_cells(why, max(10, width - 4), indent="  ")]
     else:
         if stale(record):
-            body.append([(fit(f"  stale: {said_whole(record.get('why') or 'the last read failed')}", width), WARN)])
+            why = record.get("why") or "the last read failed"
+            body.append([(fit(f"  stale{on_host(cause_key(why))}: {said_whole(why)}", width), WARN)])
         plans = [p for p in (ok_data(record).get("plans") or []) if isinstance(p, dict)]
         if not plans:
             # fabric-plan reads the plan files of the login it runs as: on
@@ -453,7 +453,9 @@ def bare_line(bare: list[dict], width: int) -> list[Line]:
 def stale_caveat(rec: dict | None, now: datetime.datetime) -> str:
     if not stale(rec):
         return ""
-    return f"  {STALE} stale, read {age(rec.get('at'), now)}: {said_whole(rec.get('why') or 'the last read failed')}"
+    why = rec.get("why") or "the last read failed"
+    # The view names no host: one host's cause says it, as a `?` line does.
+    return f"  {STALE} stale, read {age(rec.get('at'), now)}{on_host(cause_key(why))}: {said_whole(why)}"
 
 
 def pr_caveat(data: dict) -> str:
@@ -484,7 +486,10 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
             continue
         data = ok_data(rec)
         if data is None:
-            body += why_lines(f"{a.login}: not read: {said_whole(rec.get('why') or 'no answer')}", width)
+            # The view names no host: `on <host>` after the agent, as the
+            # board's footer gives it after the count (spec 10).
+            why = rec.get("why") or "no answer"
+            body += why_lines(f"{a.login}{on_host(cause_key(why))}: not read: {said_whole(why)}", width)
             continue
         prs, bare = split_prs(pr_rows(data))
         if not prs and not bare:
@@ -497,7 +502,7 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
         body += bare_line(bare, width)
     others, others_bare = split_prs(pr_rows(ok_data(unplaced)))
     if failed(unplaced):
-        body += why_lines(f"not a placed agent's: not read: {said_whole(unplaced.get('why') or 'no answer')}", width)
+        body += why_lines(f"not a placed agent's: {not_read_why(unplaced.get('why') or 'no answer')}", width)
     elif others or others_bare:
         shown += len(others)
         mark = stale_caveat(unplaced, st.now) or pr_caveat(ok_data(unplaced) or {})
@@ -554,7 +559,15 @@ def words(value) -> str:
 
 def job_title_lines(login: str, host: str, job_id: str, state: str, priority: str | None, title: str | None,
                     st: Status, width: int, j: str) -> list[Line]:
-    """Spec C2's title lines. Line 1 gives up, whole and in this order:
+    return job_title(login, host, job_id, state, priority, title, st, width, j)[0]
+
+
+def job_title(login: str, host: str, job_id: str, state: str, priority: str | None, title: str | None,
+              st: Status, width: int, j: str) -> tuple[list[Line], bool]:
+    """(the title lines, whether line 1 still holds `@ <host>`): a why on
+    this screen names its host once the title no longer does (spec 10).
+
+    Spec C2's title lines. Line 1 gives up, whole and in this order:
     the paused hint, the reading tail, the priority, the host (the agent
     view names it), the long status words; then the login moves to line
     2, then the state, then the job id. A job id names a job only with
@@ -574,6 +587,8 @@ def job_title_lines(login: str, host: str, job_id: str, state: str, priority: st
              Step(f"{job_id}{j}{state}", (login,)), Step(job_id, (login, state)),
              Step("", (login, job_id, state))]
     line1, step = ordered_line_one(steps, st, width, j)
+    # The host is dropped, never moved below: line 1 names it or nothing does.
+    holds_host = at in step.title
     out: list[Line] = [line1]
     below: list[Line] = []
     style = line1[0][1]
@@ -594,22 +609,24 @@ def job_title_lines(login: str, host: str, job_id: str, state: str, priority: st
             below += [[("  " + part, NORMAL)] for part in wrap_cells(" ".join(words_), max(1, width - 2))]
         elif words_:
             below += [[(part, NORMAL)] for part in wrap_cells(" ".join(words_), width, indent="  ")]
-        return out + below
-    return out + below + [[(part, NORMAL)] for part in wrap_cells(" ".join(words_), width, indent="  ")]
+        return out + below, holds_host
+    return out + below + [[(part, NORMAL)] for part in wrap_cells(" ".join(words_), width, indent="  ")], holds_host
 
 
-def open_list_line(jobs_rec: dict | None, source: dict | None) -> tuple[str, str]:
+def open_list_line(jobs_rec: dict | None, source: dict | None, named=frozenset()) -> tuple[str, str]:
     """(text, style) of the line under a closed-only job's title when the
     open list is not read: a reopened job is in the open list only, so
     "closed" is the closed list's word, not a fact about now. The mark is
     the cell's: `?` failed, `…` not read yet. A cause the stale line above
-    already gives is pointed at, so it is said once."""
+    already gives is pointed at, so it is said once. Its host is said
+    where the title does not name it (`named`)."""
     if not failed(jobs_rec):
         return f"{UNREAD} open jobs not read yet; a reopened job still shows closed here", WARN
     why = jobs_rec.get("why") or "no answer"
-    if stale(source) and cause_of(source.get("why") or "no answer") == cause_of(why):
+    if stale(source) and cause_key(source.get("why") or "no answer") == cause_key(why):
         return f"{NOT_READ} open jobs not read (same cause as above). A reopened job still shows closed here.", FAILED
-    return f"{NOT_READ} open jobs not read: {said_whole(why).rstrip('.')}. A reopened job still shows closed here.", FAILED
+    return (f"{NOT_READ} open jobs {not_read_why(why, named).rstrip('.')}. A reopened job still shows closed here.",
+            FAILED)
 
 
 def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
@@ -625,9 +642,12 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
     j = job or {}
     state = words(j.get("state")) if job else NOT_READ
     priority = None if job and closed else words(j.get("priority")) if job else NOT_READ
-    top = [*job_title_lines(login, host, job_id, state, priority, words(j.get("title")) if job else None,
-                            st, width, j_),
-           *banner_lines(causes, width, MORE_IN_SECTIONS)]
+    title, holds_host = job_title(login, host, job_id, state, priority, words(j.get("title")) if job else None,
+                                  st, width, j_)
+    # A why names its host once C2's drop order has taken `@ <host>` off
+    # line 1, and not while the title still names it (spec 10).
+    named = frozenset({host}) if holds_host else frozenset()
+    top = [*title, *banner_lines(causes, width, MORE_IN_SECTIONS, named=named)]
     if job is not None:
         source = closed_rec if closed else jobs_rec
         # No banner can stand above a found job: its own list was read, so at
@@ -635,12 +655,13 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
         # this job is said here; a failed closed list says nothing about a job
         # the open list holds, so it is not.
         if stale(source):
-            why = said_whole(source.get("why") or "no answer")
+            why = source.get("why") or "no answer"
+            failed_on = f"the fresh read failed{on_host(cause_key(why), named)}"
             top += [[(part, WARN)] for part in
-                    wrap_cells(clean(f"{STALE} stale: the last good value; the fresh read failed: {why}"), width,
+                    wrap_cells(clean(f"{STALE} stale: the last good value; {failed_on}: {said_whole(why)}"), width,
                                indent="  ")]
         if closed and ok_data(jobs_rec) is None:
-            text, style = open_list_line(jobs_rec, source)
+            text, style = open_list_line(jobs_rec, source, named)
             # Wrapped whole, never cut: the remedy is at its end.
             top += [[(part, style)] for part in wrap_cells(clean(text), width, indent="  ")]
 
@@ -665,7 +686,7 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
                 return [[(f"  {SEE_TOP}", FAILED)]]
         rec = jobs_rec if failed(jobs_rec) else closed_rec
         if failed(rec):
-            text = clean(f"not read: {said_whole(rec.get('why') or 'no answer')}")
+            text = clean(not_read_why(rec.get("why") or "no answer", named))
             return [[("  " + part, FAILED)] for part in wrap_cells(text, max(10, width - 4), indent="  ")]
         return [[(f"  {UNREAD} not read yet", DIM)]]
 

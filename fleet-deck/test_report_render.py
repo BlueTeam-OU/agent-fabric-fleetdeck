@@ -65,7 +65,7 @@ class Compare(unittest.TestCase):
         self.assertNotIn(rr.BAR, rows[4])
         self.assertIn(vr.NOT_READ, rows[4])
         self.assertIn(vr.UNREAD, rows[5])
-        self.assertTrue(any("proc not read for 1 agent(s): fleet_proc on h: timeout" in r for r in rows))
+        self.assertTrue(any("resources not read for 1 agent on h: fleet_proc on h: timeout" in r for r in rows), rows)
 
     def test_a_stale_value_is_drawn_marked_and_its_why_said(self):
         agents = [vr.Agent("a", "h", "agent", {"proc": proc(2_000_000, status="stale")})]
@@ -77,9 +77,23 @@ class Compare(unittest.TestCase):
         agents = [vr.Agent("a", "h", "agent", {"proc": bad("proc-local", "down")}),
                   vr.Agent("b", "h", "agent", {"proc": proc(5000, status="stale")})]
         rows = text(rr.compare_lines(agents, 0, status(), 0, 100, 12)[0])
-        self.assertTrue(any(r.startswith("? proc not read for 1 agent(s): down") for r in rows))
-        self.assertTrue(any(r.startswith("~ proc stale for b") for r in rows))
+        self.assertTrue(any(r.startswith("? resources not read for 1 agent on h: down") for r in rows), rows)
+        self.assertTrue(any(r.startswith("~ resources stale for b") for r in rows))
         self.assertTrue(any(r.startswith("b ") and "5M~" in r for r in rows))
+
+    def test_each_cause_has_its_own_line_and_count_as_on_the_board(self):
+        # Spec 10 (revised: #73 review): compare splits and counts as the
+        # board's footer does; the same words from two hosts are two causes.
+        sudo = "closed_jobs: hostexec: fabric-jobs on d as {}: sudo: a password is required"
+        key = "hostexec: fleet_proc on f2: Host key verification failed."
+        agents = [vr.Agent(f"d{i}", "d", "agent", {"proc": bad("hostexec", sudo.format(f"d{i}"))}) for i in range(3)]
+        agents += [vr.Agent(f"f{i}", "f2", "agent", {"proc": bad("hostexec", key)}) for i in range(2)]
+        agents += [vr.Agent("e", "e", "agent", {"proc": bad("hostexec", sudo.replace(" on d ", " on e ").format("e"))})]
+        rows = text(rr.compare_lines(agents, 0, status(), 0, 120, None)[0])
+        whys = [r for r in rows if r.startswith("? ")]
+        self.assertEqual(whys, ["? resources not read for 3 agents on d: sudo: a password is required",
+                                "? resources not read for 2 agents on f2: Host key verification failed.",
+                                "? resources not read for 1 agent on e: sudo: a password is required"])
 
     def test_every_metric_reads_its_section(self):
         recs = {"proc": proc(2048, cpu=12.5, swap=4096), "tokens": TOKENS, "jobs": JOBS,
@@ -486,6 +500,49 @@ class StaleJob(unittest.TestCase):
         rows = text(rr.job_lines("a", "h", "j39", down, other, status(), 200))
         self.assertIn(f"? open jobs not read: {CAUSE}. {REMEDY} A reopened job still shows closed here.", rows,
                       "a different cause is said in full")
+
+
+SUDO = "closed_jobs: hostexec: fabric-jobs on dq as a: sudo: a password is required"
+
+
+class HostOfACause(unittest.TestCase):
+    """Spec 10, revised: #73 review: a cause read through hostexec is its
+    host's; job detail names the host once its title no longer does, and
+    the PRs view, which names no host, after the agent."""
+
+    def test_job_detail_names_the_host_only_once_the_title_has_dropped_it(self):
+        both = bad("hostexec", SUDO)
+        wide = text(rr.job_lines("a", "dq", "j77", both, both, status(), 100))
+        self.assertTrue(wide[0].startswith("a @ dq · "), wide[0])
+        self.assertEqual(wide[1], "not read: sudo: a password is required. It blocks jobs and closed jobs.")
+        narrow = text(rr.job_lines("a", "dq", "j77", both, both, status(), 30))
+        self.assertNotIn("@ dq", narrow[0])
+        self.assertEqual(narrow[1:4], ["not read on dq: sudo: a", "password is required. It",
+                                       "blocks jobs and closed jobs."])
+
+    def test_job_detail_stale_and_open_list_lines_name_the_host_off_the_title(self):
+        old = dict(CLOSED, status="stale", age_s=600, why=SUDO)
+        wide = text(rr.job_lines("a", "dq", "j39", JOBS, old, status(), 100))
+        self.assertIn("~ stale: the last good value; the fresh read failed: sudo: a password is required", wide)
+        narrow = " ".join(" ".join(text(rr.job_lines("a", "dq", "j39", JOBS, old, status(), 30))).split())
+        self.assertIn("~ stale: the last good value; the fresh read failed on dq: sudo: a password is required",
+                      narrow)
+        down = bad("hostexec", SUDO)
+        wide = text(rr.job_lines("a", "dq", "j39", down, CLOSED, status(), 200))
+        self.assertIn("? open jobs not read: sudo: a password is required. A reopened job still shows closed here.",
+                      wide)
+        narrow = " ".join(" ".join(text(rr.job_lines("a", "dq", "j39", down, CLOSED, status(), 40))).split())
+        self.assertIn("? open jobs not read on dq: sudo: a password is required.", narrow)
+
+    def test_the_prs_view_names_the_host_after_the_agent_and_for_the_unplaced_list(self):
+        why = "prs: hostexec: fabric-pr on dq as a: sudo: a password is required"
+        a = vr.Agent("a", "dq", "agent", {"prs": bad("hostexec", why)})
+        rows = text(rr.prs_lines([a], bad("hostexec", why), status(), 0, 120, None)[0])
+        self.assertIn("  a on dq: not read: sudo: a password is required", rows)
+        self.assertIn("  not a placed agent's: not read on dq: sudo: a password is required", rows)
+        plain = text(rr.prs_lines([vr.Agent("a", "dq", "agent", {"prs": bad("pr-gate", "down")})], None, status(),
+                                  0, 120, None)[0])
+        self.assertIn("  a: not read: down", plain, "a cause no hostexec carried names no host")
 
 
 if __name__ == "__main__":

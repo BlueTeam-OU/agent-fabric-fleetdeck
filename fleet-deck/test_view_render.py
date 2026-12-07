@@ -244,7 +244,7 @@ class Stale(unittest.TestCase):
         lines = vr.board_lines([a, vr.Agent("b", "h", "agent", {"proc": PROC})], {"h": None}, status(), 0, 140, 20)
         rows = texts(lines)
         self.assertIn(vr.size_kb(531684) + vr.STALE, next(r for r in rows if r.startswith("> arch")))  # selected
-        self.assertIn("~ proc stale for arch, read 5 min ago: proc-local: timeout", rows)
+        self.assertIn("~ resources stale for arch on h, read 5 min ago: proc-local: timeout", rows)
 
     def test_stale_jobs_mark_the_closed_open_cell(self):
         a = vr.Agent("arch", "h", "agent", {"jobs": self.stale(JOBS), "closed_jobs": CLOSED})
@@ -271,11 +271,11 @@ class Stale(unittest.TestCase):
         foot = vr.failure_lines([a, b], vr.BOARD_SECTIONS, 120, limit=3, now=NOW)
         rows = texts(foot)
         self.assertEqual(len(rows), 3)
-        self.assertTrue(rows[0].startswith("? states not read"))
-        self.assertTrue(rows[1].startswith("? also not read: proc, jobs;"))
-        self.assertTrue(rows[2].startswith("~ also stale: states, usage, tokens;"))
+        self.assertTrue(rows[0].startswith("? session not read"))
+        self.assertTrue(rows[1].startswith("? also not read: resources, jobs;"))
+        self.assertTrue(rows[2].startswith("~ also stale: session, usage, tokens;"))
         # A section is named once per kind: states failed for a and is stale for b.
-        self.assertNotIn("states", rows[1])
+        self.assertNotIn("session", rows[1])
 
     def test_the_agent_view_says_a_sections_value_is_stale_and_why(self):
         a = vr.Agent("arch", "h", "agent", {"prs": self.stale(PRS, why="pr-gate: GitHub did not answer")})
@@ -486,7 +486,8 @@ class WhysOnScreen(unittest.TestCase):
         agents = fleet()
         agents[0].sections["prs"] = ok("pr-gate", PRS["at"], dict(PRS["data"], prs_ok=False))
         lines = texts(vr.board_lines(agents, {}, status(), 0, 140, 20))
-        self.assertTrue(any(t.startswith("? prs not read for 1 agent: pr-gate could not list") for t in lines))
+        self.assertTrue(any(t.startswith("? pull requests not read for 1 agent on develop-qzapp: pr-gate could not list")
+                            for t in lines), lines)
 
     def test_sections_past_the_footer_are_named_with_where_their_why_is(self):
         agents = fleet()
@@ -584,7 +585,8 @@ class Attention(unittest.TestCase):
         for a in agents:
             a.sections["attention"] = bad("derived:states+jobs", "states: the account's session state is not known")
         lines = texts(vr.failure_lines(agents, vr.BOARD_SECTIONS, 200, limit=3))
-        self.assertIn("? attention not read for all agents: the account's session state is not known", lines)
+        self.assertIn("? attention not read for all agents on develop-qzapp: the account's session state is not known",
+                      lines)
 
     def test_the_agent_view_says_unknown_for_every_field_fleet_could_not_tell(self):
         a = vr.Agent("x", "develop-qzapp", "agent", dict(FULL, attention=attention("needs_input")))
@@ -763,8 +765,18 @@ class OneCauseOnce(unittest.TestCase):
     def test_the_prefixes_each_layer_added_are_not_the_cause(self):
         self.assertEqual(vr.cause_of(REFUSED.format(s="jobs")), CAUSE)
         self.assertEqual(vr.cause_of("jobs: " + REFUSED.format(s="jobs")), CAUSE)
-        self.assertEqual(vr.cause_of("hostexec: fleet_proc on h: timeout"), "hostexec: fleet_proc on h: timeout",
-                         "only the names of the layers are stripped, never a part of the cause")
+        # hostexec's program and login are layers (spec 10, revised: #73
+        # review); its host is the cause's, kept in its identity.
+        self.assertEqual(vr.cause_of("hostexec: fleet_proc on h: timeout"), "timeout")
+        self.assertEqual(vr.cause_key("hostexec: fleet_proc on h: timeout"), ("h", "timeout"))
+        self.assertEqual(vr.cause_key("closed_jobs: hostexec: fabric-jobs on develop-qzapp as rust-ui-dev-01: "
+                                      "sudo: a password is required"),
+                         ("develop-qzapp", "sudo: a password is required"))
+        self.assertEqual(vr.cause_key("op:usage: timeout"), (None, "timeout"))
+        self.assertEqual(vr.cause_of("hostexec: down"), "hostexec: down",
+                         "a why without the layer's shape is not the layer: only layer names are stripped")
+        self.assertEqual(vr.cause_of("hostexec: fleet_proc on h: "), "hostexec: fleet_proc on h:",
+                         "a why that is only the layer is kept whole")
         self.assertEqual(vr.cause_of("jobs: "), "jobs:", "a why that is only a prefix is kept whole")
 
     def test_the_known_cause_drops_whatever_transport_text_follows_it(self):
@@ -784,14 +796,14 @@ class OneCauseOnce(unittest.TestCase):
         joined = " ".join(banner)
         self.assertIn(CAUSE, joined, "the cause whole")
         self.assertIn("Open the deck as the operator's login.", joined)
-        for name in ("attention", "jobs", "usage", "host", "tokens"):
+        for name in ("needs you", "jobs", "usage", "host", "tokens"):
             self.assertIn(name, joined)
         self.assertEqual(sum(CAUSE in r for r in rows), 0, "the cause is never repeated on one line either")
         self.assertEqual(joined.count("is not a host operator"), 1)
         self.assertFalse(any(TRANSPORT in r for r in rows), "fabric-ctl's transport text is never drawn")
         self.assertEqual({style for line in lines[1:1 + len(banner)] for _, style in line}, {vr.FAILED})
         self.assertIn("develop-qzapp: memory not read (see top)", rows)
-        self.assertIn("? attention, jobs, usage, host, tokens: not read (see top)", rows)
+        self.assertIn("? needs you, jobs, usage, host, tokens: not read (see top)", rows)
         row = next(r for r in rows if r.startswith("> a"))
         self.assertIn(vr.NOT_READ, row, "cells keep their `?`")
 
@@ -803,10 +815,10 @@ class OneCauseOnce(unittest.TestCase):
         starts = [r for r in rows if r.startswith("not read: ")]
         self.assertEqual(len(starts), 2)
         ssh = next(r for r in starts if "ssh" in r)
-        self.assertIn("ssh: host key verification failed. It blocks proc and prs.", ssh)
+        self.assertIn("ssh: host key verification failed. It blocks resources and pull requests.", ssh)
         self.assertNotIn("operator's login", ssh, "a remedy only where the deck knows it")
         self.assertFalse(any("disk full" in r and r.startswith("not read") for r in rows), "one section: no banner")
-        self.assertTrue(any(r.startswith("? tokens not read for 1 agent: disk full") for r in rows))
+        self.assertTrue(any(r.startswith("? tokens not read for 1 agent on h: disk full") for r in rows))
 
     def test_a_single_section_failure_is_said_in_place_with_no_banner(self):
         a = vr.Agent("a", "h", "agent", dict(FULL, jobs=bad("op:jobs", NOT_OPERATOR)))
@@ -925,12 +937,13 @@ class BannerLimit(unittest.TestCase):
         for width in (80, 200):
             rows = texts(vr.agent_lines(four_causes(), vr.Samples(), status(), 0, width, None)[0])
             banners = [r for r in rows if r.startswith("not read: ")]
-            self.assertTrue(banners[0].startswith("not read: alpha down. It blocks proc, prs and tokens."), banners)
-            self.assertTrue(banners[1].startswith("not read: beta down. It blocks states and attention."), banners)
+            self.assertTrue(banners[0].startswith("not read: alpha down. It blocks resources, pull requests and "
+                                                  "tokens."), banners)
+            self.assertTrue(banners[1].startswith("not read: beta down. It blocks session and attention."), banners)
             self.assertEqual(len(banners), 3, banners)
             more = joined(rows[rows.index(banners[2]):rows.index(banners[2]) + 2])
             # Delta and gamma tie at two sections; delta's presence is met first.
-            self.assertTrue(more.startswith("not read: 2 more causes also block presence, usage, jobs and closed_jobs; "
+            self.assertTrue(more.startswith("not read: 2 more causes also block session, usage, jobs and closed jobs; "
                                             "each is said under its first section"), more)
 
     def test_each_further_cause_is_said_whole_under_its_first_section_and_pointed_at_after(self):
@@ -951,10 +964,11 @@ class BannerLimit(unittest.TestCase):
             self.assertTrue(all(vr.cells(r) <= width for r in rows))
 
     def test_the_more_line_counts_the_sections_past_two_lines_and_never_cuts_its_pointer(self):
-        more = {"a": ["states", "attention"], "b": ["proc", "jobs"], "c": ["closed_jobs", "usage"]}
+        more = {(None, "a"): ["states", "attention"], (None, "b"): ["proc", "jobs"],
+                (None, "c"): ["closed_jobs", "usage"]}
         wide = vr.more_line(more, 200, vr.MORE_ON_BOARD)
-        self.assertEqual(wide, ["not read: 3 more causes also block states, attention, proc, jobs, closed_jobs and "
-                                "usage; Enter on an agent says each whole"])
+        self.assertEqual(wide, ["not read: 3 more causes also block session, attention, resources, jobs, closed jobs "
+                                "and usage; Enter on an agent says each whole"])
         two = vr.more_line(more, 50, vr.MORE_ON_BOARD)
         self.assertEqual(" ".join(two), "not read: 3 more causes also block 6 sections; Enter on an agent says each whole")
         self.assertEqual(len(two), 2)
@@ -962,7 +976,7 @@ class BannerLimit(unittest.TestCase):
         self.assertGreater(len(thin), 2, "a narrow pane gives it the lines it needs")
         self.assertTrue(" ".join(thin).endswith("Enter on an agent says each whole"))
         self.assertTrue(all(vr.cells(t) <= 20 for t in thin))
-        self.assertEqual(vr.more_line({"a": ["x", "y"]}, 200, vr.MORE_ON_HOSTS),
+        self.assertEqual(vr.more_line({(None, "a"): ["x", "y"]}, 200, vr.MORE_ON_HOSTS),
                          ["not read: 1 more cause also blocks x and y; each host's block says it whole"])
 
     def test_the_board_points_every_shared_cause_at_the_top_and_names_the_rest(self):
@@ -971,10 +985,11 @@ class BannerLimit(unittest.TestCase):
                                              **refused("usage", "closed_jobs", why="op:{s}: three down")))
         for width, ascii_only in ((80, False), (200, False), (80, True)):
             rows = texts(vr.board_lines([a], {}, status(), 0, width, 40, ascii_only=ascii_only))
-            self.assertTrue(rows[1].startswith("not read: two down. It blocks jobs, prs and tokens."), rows[1])
+            self.assertTrue(rows[1].startswith("not read: two down. It blocks jobs, pull requests and tokens."),
+                            rows[1])
             text = joined(rows)
             self.assertIn("not read: 1 more cause also blocks", text)
-            self.assertIn("closed_jobs", text)
+            self.assertIn("closed jobs", text)
             self.assertTrue(text.count("Enter on an agent says each whole") == 1)
             self.assertNotIn("three down", text, "the board cuts no cause of two sections into its footer")
             footer = [r for r in rows if r.startswith("? ")]
@@ -1010,7 +1025,7 @@ class BannerLimit(unittest.TestCase):
         text = joined(rows)
         self.assertIn("each host's block says it whole", text)
         self.assertEqual(sum("two down" in r for r in rows), 1, rows)
-        self.assertIn("Agents not read: two down. It blocks proc and tokens.", text)
+        self.assertIn("Agents not read: two down. It blocks resources and tokens.", text)
 
     def test_delivered_points_where_the_cause_is_said_whole(self):
         # Review F2: a further cause first said under Session; Working jobs
@@ -1035,7 +1050,7 @@ class BannerFit(unittest.TestCase):
     cause and the remedy are drawn whole at every width."""
 
     def banner(self, width, names=("attention", "jobs", "tokens", "usage")):
-        return texts(vr.banner_lines({CAUSE: list(names)}, width))
+        return texts(vr.banner_lines({(None, CAUSE): list(names)}, width))
 
     def test_three_lines_then_the_count_then_the_lines_it_needs(self):
         self.assertEqual(len(self.banner(80)), 3)
@@ -1062,7 +1077,8 @@ class BannerFit(unittest.TestCase):
                                                                               "n."])
 
     def test_one_more_cause_reads_singular(self):
-        rows = texts(vr.banner_lines({"a down": ["x", "y", "z"], "b down": ["x", "y"], "c down": ["p", "q"]}, 200))
+        rows = texts(vr.banner_lines({(None, "a down"): ["x", "y", "z"], (None, "b down"): ["x", "y"],
+                                      (None, "c down"): ["p", "q"]}, 200))
         self.assertEqual(rows[-1], "not read: 1 more cause also blocks p and q; each is said under its first section")
 
     def test_the_banners_stay_under_the_last_title_line(self):
@@ -1094,7 +1110,7 @@ class BannerFit(unittest.TestCase):
         # The beta cause is now said under its first section, not in a banner.
         body = joined(texts(vr.agent_lines(four_causes(), vr.Samples(), status(), 0, 80, 8)[0]))
         whole = joined(texts(vr.agent_lines(four_causes(), vr.Samples(), status(), 0, 80, 200)[0]))
-        self.assertIn("It blocks proc, prs and tokens", body)
+        self.assertIn("It blocks resources, pull requests and tokens", body)
         self.assertEqual(whole.count("beta down"), 1)
 
     def test_a_short_board_draws_one_banner_then_scrolls_it_with_the_rows(self):
@@ -1128,6 +1144,140 @@ class BannerFit(unittest.TestCase):
         rows = texts(vr.board_lines(many, host, status(), 0, 80, 8))
         self.assertNotIn("It blocks", joined(rows))
         self.assertIn(f"h: memory {vr.SEE_AGENT}", rows)
+
+SUDO = "closed_jobs: hostexec: fabric-jobs on dq as {}: sudo: a password is required"
+KEY_PROC = "hostexec: fleet_proc on h2: Host key verification failed."
+KEY_CLOSED = "hostexec: fabric-jobs on h2 as {}: Host key verification failed."
+# Words a why line never draws (spec 10, E.2): layer names, source identifiers.
+NOT_IN_A_WHY = ("hostexec", "op:", "closed_jobs", "proc", "states", "prs_unplaced", "fabric-ctl")
+
+
+def e2_fleet():
+    """Acceptance E.2's shape, scaled down: three agents on dq, one of them
+    the deck's own login, which reads its own closed jobs; two on h2,
+    which this login cannot reach. Every op is refused (not an operator)."""
+    out = []
+    for login, host in (("self", "dq"), ("d1", "dq"), ("d2", "dq"), ("f1", "h2"), ("f2", "h2")):
+        secs = dict(FULL, **refused("jobs", "usage", "tokens", "host"))
+        secs["attention"] = bad("derived:states+jobs", "jobs: " + REFUSED.format(s="jobs"))
+        if host == "h2":
+            secs["proc"] = bad("hostexec", KEY_PROC)
+            secs["closed_jobs"] = bad("hostexec", KEY_CLOSED.format(login))
+        elif login != "self":
+            secs["closed_jobs"] = bad("hostexec", SUDO.format(login))
+        out.append(vr.Agent(login, host, "agent", secs))
+    return out
+
+
+def e2_hosts(agents):
+    return {"dq": agents[0].sections["host"], "h2": agents[3].sections["host"]}
+
+
+def why_rows(rows):
+    """The rows that say a why: banners, the more line, `not read` lines,
+    the footer's `?` and `~` lines; never a heading's source label."""
+    return [r for r in rows if "not read" in r or r.startswith(("? ", "~ ")) or r.lstrip().startswith("~ ")]
+
+
+class HostCause(unittest.TestCase):
+    """Spec 10, revised: #73 review: hostexec's program and login are layer
+    names, its host is part of the cause; a section is named by its word;
+    a footer line counts only its own cause's agents."""
+
+    def test_the_same_words_from_two_hosts_are_two_causes(self):
+        pairs = [("proc", KEY_PROC), ("closed_jobs", KEY_CLOSED.format("f1")),
+                 ("proc", KEY_PROC.replace("h2", "h3"))]
+        self.assertEqual(vr.shared_causes(pairs, least=1),
+                         {("h2", "Host key verification failed."): ["proc", "closed_jobs"],
+                          ("h3", "Host key verification failed."): ["proc"]})
+
+    def test_one_hosts_cause_of_two_sections_is_a_banner_naming_the_host_on_the_board(self):
+        agents = e2_fleet()
+        rows = texts(vr.board_lines(agents, e2_hosts(agents), status(snapshot=True), None, 200, None))
+        self.assertEqual(rows[2], "not read on h2: Host key verification failed. It blocks resources and closed jobs.")
+        self.assertTrue(rows[1].startswith("not read: develop-qzapp/ux-designer-01 is not a host operator"),
+                        "a cause no hostexec carried is no one host's")
+        self.assertIn("It blocks needs you, jobs, usage, host and tokens.", rows[1])
+
+    def test_the_agent_view_draws_no_host_its_title_names(self):
+        rows = texts(vr.agent_lines(e2_fleet()[3], vr.Samples(), status(snapshot=True), 0, 80, None)[0])
+        self.assertIn("not read: Host key verification failed. It blocks resources and closed jobs.", rows)
+        self.assertFalse(any("on h2" in r for r in rows), rows)
+        one = vr.Agent("d1", "dq", "agent", dict(FULL, closed_jobs=bad("hostexec", SUDO.format("d1"))))
+        rows = texts(vr.agent_lines(one, vr.Samples(), status(snapshot=True), 0, 80, None)[0])
+        i = next(i for i, r in enumerate(rows) if r.startswith("Closed jobs"))
+        self.assertEqual(rows[i + 1], "  not read: sudo: a password is required")
+
+    def test_a_footer_line_counts_only_its_causes_agents_and_names_their_host(self):
+        agents = e2_fleet()
+        for width in (200, 80):
+            rows = texts(vr.board_lines(agents, e2_hosts(agents), status(snapshot=True), None, width, None))
+            footer = [r for r in rows if r.startswith("? ")]
+            # closed jobs is on the see-top line (h2's banner) and has a line
+            # of its own for dq's cause, which counts dq's two agents only.
+            self.assertIn("closed jobs", footer[0])
+            self.assertEqual(footer[1], "? closed jobs not read for 2 agents on dq: sudo: a password is required")
+            self.assertEqual(len(footer), 2, footer)
+
+    def test_a_sections_lines_are_ordered_by_count_and_cut_past_the_limit_as_another_cause(self):
+        agents = [vr.Agent(f"a{i}", "h", "agent", {"tokens": bad("op:tokens", "one down")}) for i in range(2)]
+        agents += [vr.Agent(f"b{i}", "g", "agent", {"tokens": bad("op:tokens", "two down")}) for i in range(3)]
+        agents += [vr.Agent("c", "k", "agent", {"usage": bad("op:usage", "three down")})]
+        rows = texts(vr.failure_lines(agents, vr.BOARD_SECTIONS, 120, limit=4))
+        self.assertEqual(rows, ["? usage not read for 1 agent on k: three down",
+                                "? tokens not read for 3 agents on g: two down",
+                                "? tokens not read for 2 agents on h: one down"])
+        two = vr.Agent("d", "k", "agent", {"proc": bad("op:proc", "four down")})
+        rows = texts(vr.failure_lines(agents + [two], vr.BOARD_SECTIONS, 120, limit=3))
+        self.assertEqual(rows[:2], ["? resources not read for 1 agent on k: four down",
+                                    "? usage not read for 1 agent on k: three down"])
+        self.assertEqual(rows[2], "? also not read: tokens; why for tokens in each agent's view (Enter)")
+        # One of tokens' three lines shown, the others past the limit.
+        more = agents[:5] + [vr.Agent(f"c{i}", "k", "agent", {"tokens": bad("op:tokens", "three down")})
+                             for i in range(4)]
+        rows = texts(vr.failure_lines(more, vr.BOARD_SECTIONS, 120, limit=2))
+        self.assertEqual(rows, ["? tokens not read for 4 agents on k: three down",
+                                "? also not read: tokens (another cause); why for tokens in each agent's view (Enter)"])
+
+    def test_agents_whose_cause_blocks_two_sections_join_the_see_top_line(self):
+        agents = [vr.Agent("a", "h", "agent", {"proc": bad("op:proc", "x down"), "tokens": bad("op:tokens", "x down")}),
+                  vr.Agent("b", "g", "agent", {"proc": bad("op:proc", "y down")})]
+        causes = vr.shared_causes(vr.failed_pairs(agents, vr.BOARD_SECTIONS))
+        rows = texts(vr.failure_lines(agents, vr.BOARD_SECTIONS, 120, 3, see_top=causes, words=vr.BOARD_WORDS))
+        self.assertEqual(rows, ["? resources, tokens: not read (see top)",
+                                "? resources not read for 1 agent on g: y down"])
+
+    def test_at_80_every_footer_line_keeps_the_start_of_its_cause(self):
+        long_host = "a-rather-long-host-name-25"
+        agents = [vr.Agent(f"a{i}", long_host, "agent", {"prs": bad("op:prs", "pr-gate: GitHub did not answer")})
+                  for i in range(29)] + [vr.Agent("b", "g", "agent", {})]
+        rows = texts(vr.failure_lines(agents, vr.BOARD_SECTIONS, 80, 3))
+        self.assertTrue(rows[0].startswith(f"? pull requests not read for 29 agents on {long_host}: pr-gate"), rows)
+        self.assertLessEqual(vr.cells(rows[0]), 80)
+
+    def test_no_why_line_names_a_layer_or_a_source(self):
+        agents = e2_fleet()
+        screens = []
+        for width in (200, 80):
+            screens.append(texts(vr.board_lines(agents, e2_hosts(agents), status(snapshot=True), None, width, None)))
+            screens.append(texts(vr.hosts_lines(agents, ["dq", "h2"], e2_hosts(agents), status(snapshot=True), width)))
+            for a in (agents[1], agents[3]):
+                screens.append(texts(vr.agent_lines(a, vr.Samples(), status(snapshot=True), 0, width, None)[0]))
+        for rows in screens:
+            for r in why_rows(rows):
+                for word in NOT_IN_A_WHY:
+                    self.assertNotIn(word, r, (word, r))
+
+    def test_hosts_says_a_cause_no_banner_ever_gave_under_the_agents_line(self):
+        agents = e2_fleet()
+        rows = texts(vr.hosts_lines(agents, ["dq", "h2"], e2_hosts(agents), status(snapshot=True), 120))
+        h2 = rows.index(next(r for r in rows if r.startswith("── h2")))
+        self.assertTrue(rows[h2 + 2].startswith("Agents   2 idle"), rows[h2 + 2])
+        self.assertIn("RSS ? · CPU ?", rows[h2 + 2])
+        self.assertEqual(rows[h2 + 3], "Agents not read: Host key verification failed. It blocks resources.")
+        self.assertFalse(any("on h2" in r for r in rows), "the block's heading names the host")
+        self.assertEqual(sum("Host key" in r for r in rows), 1, "said once")
+
 
 def with_jobs(*jobs, project="interweave"):
     states = dict(STATES, data=dict(STATES["data"], project=project))
