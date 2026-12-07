@@ -17,7 +17,7 @@ ADR-046 amendment is ratified, they open a shell in the job's worktree.
 | part | owner | this plan relies on |
 |---|---|---|
 | screens, selection, keys, focus, footer, help, snapshots, Markdown-for-terminal drawing, the shell action's pane | rust-ui-dev (this deck, `fleet-deck/`) | — |
-| per-host record and slot total (Q-P1); branch, worktree and working copy in the jobs op (Q-P2); worktree state (Q-P3); job and PR join (Q-P4); the current job's project (Q-P7) | python-dev, agent-fabric `tools/fabric/fleet.py` and the ops | optional reply fields. The deck draws `-` or `…` until a field arrives, so neither side waits on the other's merge |
+| per-host record and slot total (Q-P1); branch, worktree, working copy and created in the jobs op (Q-P2; created added by spec section 9 after python-dev's answer, not asked yet); worktree state (Q-P3); job and PR join (Q-P4); the current job's project (Q-P7, done: the jobs op sends each job's project and phase 1 reads it) | python-dev, agent-fabric `tools/fabric/fleet.py` and the ops | optional reply fields. The deck draws `-` or `…` until a field arrives, so neither side waits on the other's merge |
 | PR rows across repositories (Q-P5); PR detail reads (Q-P6) | python-dev with devex-tooling | the same |
 | D's permission; worktree reads by the control agent (an ADR-029 row) | fabric-coordinator drafts, the owner ratifies | D is built only after ratification |
 | the wording of every label | language-culture | the spec's labels ship as marked proposals |
@@ -75,8 +75,10 @@ first PR.
 - E: one cause, said once (banner, `not read (see top)`, no blank
   section, Working is never "none" when it was not read).
 - A2: `@ <host>` on the agent view's title line. Line 2's project
-  rule is built now and reads the session's project followed by
-  `(no single active job)` until Q-P7 sends the job's project.
+  rule is built now: the jobs op already sends each job's project
+  (Q-P7, done), so line 2 reads the one active job's project, and
+  otherwise the session's project followed by why it is not the
+  job's (spec A2).
 - The cut rule: a cut line ends in `…`, never mid-word without it
   (finding 2).
 - K: `?` key help (F16). The footer keeps four keys and `? keys`.
