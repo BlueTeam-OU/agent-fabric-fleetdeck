@@ -14,14 +14,21 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from view_render import (BOLD, DIM, FAILED, NONE, NORMAL, NOT_READ, STALE, UNREAD, WARN, Agent, Line, failed,
-                         Status, cells, clean, clip, clock, count, delivered_jobs, fit, ok_data, open_jobs, pad, parse_utc,
-                         working_jobs,
-                         age, pr_number, size_kb, stale, stale_text, status_line, tokens_total, wrap_cells)
+from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QUIT_HELP, REFETCH_HELP, SCROLL_HELP,
+                         SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
+                         clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
+                         sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
+                         status_line, tokens_total, wrap_cells, sep)
 
-PLAN_KEYS = "↑↓ scroll  b board  c compare  P PRs  r refetch  q close"
-PRS_KEYS = "↑↓ scroll  r refetch  q close"
-PRS_IN_TAB_KEYS = "↑↓ scroll  r refetch  Esc back  q close"
+# Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
+PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
+PRS_KEYS = "↑↓ scroll  r refetch  q close  " + HELP_KEY
+PRS_IN_TAB_KEYS = "↑↓ scroll  r refetch  Esc back  q close  " + HELP_KEY
+SCREENS_HELP = {"b": ("b", "the board"), "c": ("c", "compare"), "p": ("p", "plan"), "P": ("P", "pull requests in flight")}
+PLAN_HELP = (*SCROLL_HELP, SCREENS_HELP["b"], SCREENS_HELP["c"], SCREENS_HELP["P"], REFETCH_HELP, QUIT_HELP, SELF_HELP)
+PRS_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc, Backspace", "close the popup"), QUIT_HELP, SELF_HELP)
+PRS_IN_TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc, Backspace", "back to the screen PRs was opened from"),
+                   SCREENS_HELP["b"], SCREENS_HELP["c"], SCREENS_HELP["p"], QUIT_HELP, SELF_HELP)
 
 BAR = "█"
 BAR_ASCII = "#"
@@ -73,7 +80,10 @@ METRICS = (
 )
 
 # The digit keys pick a metric by its place: the hint names as many as there are.
-COMPARE_KEYS = f"←→ metric  1-{len(METRICS)} metric  b board  p plan  P PRs  r refetch  q close"
+COMPARE_KEYS = "←→ metric  ↑↓ scroll  b board  q close  " + HELP_KEY
+COMPARE_HELP = (("← →, h l, Tab", "the previous, the next metric"), (f"1-{len(METRICS)}", "that metric, by its place"),
+                *SCROLL_HELP, SCREENS_HELP["b"], SCREENS_HELP["p"], SCREENS_HELP["P"], REFETCH_HELP, QUIT_HELP,
+                SELF_HELP)
 COMPARE_SECTIONS = ("proc", "tokens", "closed_jobs", "jobs")
 MISSING = {"done": "fleet.py gave no done_total, and the closed list it gave is not the whole of it"}
 
@@ -100,7 +110,7 @@ def compare_lines(agents: list[Agent], metric: int, st: Status, scroll: int, wid
     largest. Operational, not a score: the label says so where the metric
     is named, since a ranked bar reads as one."""
     m = METRICS[metric % len(METRICS)]
-    top = [status_line(f"Compare · {m.title}", st, width),
+    top = [status_line(f"Compare{sep(ascii_only)}{m.title}", st, width, ascii_only),
            [(fit(f"{m.title}: operational, not a score", width), DIM)]]
     rows = [(a, *metric_value(a, m)) for a in agents]
     # Unknown values last, in the board's order; known ones largest first.
@@ -213,7 +223,7 @@ def text_of(value, default: str = NONE) -> str:
 
 def plan_lines(record: dict | None, st: Status, scroll: int, width: int, height: int | None,
                ascii_only: bool = False, keys: str = PLAN_KEYS) -> tuple[list[Line], int]:
-    top = [status_line("Plans", st, width)]
+    top = [status_line("Plans", st, width, ascii_only)]
     footer = [[(fit(keys, width), DIM)]]
     body: list[Line] = []
     if record is None:
@@ -241,23 +251,23 @@ def plan_body(plan: dict, now: datetime.datetime, width: int, ascii_only: bool) 
     done = sum(1 for s in steps if s.get("state") == "done")
     head = f"{text_of(plan.get('id'), '?')}  {text_of(plan.get('title'), '')}"
     out: list[Line] = [[(fit(head, width), BOLD)],
-                       [(fit(f"  {text_of(plan.get('status'))} · {done} of {len(steps)} steps done", width), DIM)]]
-    out += board(steps, width)
+                       [(fit(f"  {text_of(plan.get('status'))}{sep(ascii_only)}{done} of {len(steps)} steps done", width), DIM)]]
+    out += board(steps, width, ascii_only)
     out.append([("", NORMAL)])
     out += gantt(steps, now, width, ascii_only)
     return out
 
 
-def card(step: dict) -> tuple[str, str]:
+def card(step: dict, ascii_only: bool = False) -> tuple[str, str]:
     state = text_of(step.get("state"), "unknown")
     lane = lane_of(state)
     # The lane says most of the state; the card says what the lane does not.
     mark = "" if state in (lane, "planned", "queued", "active", "delivered", "done") else f"{state}: "
     style = WARN if state in ("blocked", "unknown") else DIM if state == "dropped" else NORMAL
-    return f"{text_of(step.get('id'), '?')} {mark}{text_of(step.get('title'), '')} · {text_of(step.get('owner'))}", style
+    return f"{text_of(step.get('id'), '?')} {mark}{text_of(step.get('title'), '')}{sep(ascii_only)}{text_of(step.get('owner'))}", style
 
 
-def board(steps: list[dict], width: int) -> list[Line]:
+def board(steps: list[dict], width: int, ascii_only: bool = False) -> list[Line]:
     """The steps by state: lanes side by side where they fit, one lane per
     line block where they do not. An empty lane is drawn, so the board
     keeps its shape from plan to plan."""
@@ -271,7 +281,7 @@ def board(steps: list[dict], width: int) -> list[Line]:
         for i in range(max(len(ss) for _, ss in lanes)):
             line: Line = [("  ", NORMAL)]
             for j, (_, ss) in enumerate(lanes):
-                text, style = card(ss[i]) if i < len(ss) else ("", NORMAL)
+                text, style = card(ss[i], ascii_only) if i < len(ss) else ("", NORMAL)
                 line.append(((" " if j else "") + pad(text, col, False), style))
             out.append(line)
         return out
@@ -279,7 +289,7 @@ def board(steps: list[dict], width: int) -> list[Line]:
     for name, ss in lanes:
         out.append([(fit(f"  {name} ({len(ss)})", width), BOLD)])
         for s in ss:
-            text, style = card(s)
+            text, style = card(s, ascii_only)
             out.append([(fit(f"    {text}", width), style)])
     return out
 
@@ -341,7 +351,7 @@ def gantt(steps: list[dict], now: datetime.datetime, width: int, ascii_only: boo
     solid, hollow = (BAR_ASCII, HOLLOW_ASCII) if ascii_only else (BAR, HOLLOW)
     now_mark = NOW_MARK_ASCII if ascii_only else NOW_MARK
     now_x = x(now)
-    out: list[Line] = [[(pad("step · owner", label_w, False) + "  ", BOLD),
+    out: list[Line] = [[(pad(f"step{sep(ascii_only)}owner", label_w, False) + "  ", BOLD),
                         (axis_line(lo, hi, now, axis_w, now_x), DIM)]]
     for sid, s in zip(ids, steps):
         span = sp[sid]
@@ -359,7 +369,7 @@ def gantt(steps: list[dict], now: datetime.datetime, width: int, ascii_only: boo
         style = WARN if state in ("blocked", "unknown") else DIM if span.estimated or state == "dropped" else NORMAL
         out.append([(pad(label, label_w, False) + "  ", NORMAL), ("".join(row), style),
                     (" est" if span.estimated else "", DIM)])
-    out.append([(fit(f"  {now_mark} now {clock(now.isoformat(), now)} · solid: from the job's log · "
+    out.append([(fit(f"  {now_mark} now {clock(now.isoformat(), now)}{sep(ascii_only)}solid: from the job's log{sep(ascii_only)}"
                      f"{hollow} est: no time recorded, drawn after what it waits for", width), DIM)])
     return out
 
@@ -385,7 +395,7 @@ def pr_rows(data: dict | None) -> list[dict]:
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
 
 
-def pr_entry(p: dict, width: int) -> list[Line]:
+def pr_entry(p: dict, width: int, ascii_only: bool = False) -> list[Line]:
     num = pr_number(p.get("number", p.get("pr")))
     label = f"#{num}" if num else "no PR"
     repo = text_of(p.get("repo"), "")
@@ -403,7 +413,7 @@ def pr_entry(p: dict, width: int) -> list[Line]:
     if p.get("draft") is True:
         facts.append("draft")
     if facts:
-        out.append([(fit("      " + " · ".join(facts), width), DIM)])
+        out.append([(fit("      " + sep(ascii_only).join(facts), width), DIM)])
     verdict = p.get("verdict")
     if isinstance(verdict, str) and verdict:
         out.append([(fit(f"      {verdict}", width), verdict_style(verdict))])
@@ -445,7 +455,7 @@ def pr_caveat(data: dict) -> str:
 
 
 def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: int, width: int,
-              height: int | None, keys: str = PRS_KEYS) -> tuple[list[Line], int]:
+              height: int | None, keys: str = PRS_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
     """In-flight pull requests by owner, each with the gate's verdict. An
     agent with none is left out; one whose PRs were not read is said."""
     body: list[Line] = []
@@ -464,9 +474,9 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
             continue
         shown += len(prs)
         mark = stale_caveat(rec, st.now) or pr_caveat(data)
-        body.append([(a.login, BOLD), (f" · {pr_count(len(prs))}{mark}", WARN if mark else DIM)])
+        body.append([(a.login, BOLD), (f"{sep(ascii_only)}{pr_count(len(prs))}{mark}", WARN if mark else DIM)])
         for p in prs:
-            body += pr_entry(p, width)
+            body += pr_entry(p, width, ascii_only)
         body += bare_line(bare, width)
     others, others_bare = split_prs(pr_rows(ok_data(unplaced)))
     if failed(unplaced):
@@ -474,9 +484,9 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
     elif others or others_bare:
         shown += len(others)
         mark = stale_caveat(unplaced, st.now) or pr_caveat(ok_data(unplaced) or {})
-        body.append([("not a placed agent's", BOLD), (f" · {pr_count(len(others))}{mark}", WARN if mark else DIM)])
+        body.append([("not a placed agent's", BOLD), (f"{sep(ascii_only)}{pr_count(len(others))}{mark}", WARN if mark else DIM)])
         for p in others:
-            body += [[(fit(f"    {text_of(p.get('owner'), '?')}", width), DIM)]] + pr_entry(p, width)
+            body += [[(fit(f"    {text_of(p.get('owner'), '?')}", width), DIM)]] + pr_entry(p, width, ascii_only)
         body += bare_line(others_bare, width)
     if unread:
         body.append([(fit(f"  {UNREAD} not read yet for {len(unread)} agent(s)", width), DIM)])
@@ -484,6 +494,139 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
         body = [[("  no pull requests in flight", DIM)]]
     # fleet.py reads the gate in agent-fabric's checkout only; each row's
     # repo says so too, but the scope belongs where the count is.
-    top = [status_line(f"Pull requests in flight · {shown}", st, width),
+    top = [status_line(f"Pull requests in flight{sep(ascii_only)}{shown}", st, width, ascii_only),
            [(fit("agent-fabric only: other repositories are not read", width), DIM)]]
     return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
+
+
+# ── job detail (spec C2) ────────────────────────────────────────────
+#
+# The jobs op's record of one job (agent-fabric control/jobs.py: id, state,
+# title, project, topic, priority, source as its kind, blocked_on,
+# artifacts, updated, and blockers/cleared where checkable). What it does
+# not send yet is said so in its section, never drawn as none.
+
+NOT_SENT = "not read: the jobs op does not send it yet"
+CLOSED_ONLY = "not read: the closed jobs list does not send it"
+JOB_FIELDS_CLOSED = ("id", "title", "state", "topic", "project", "updated")
+
+
+def find_job(jobs_rec: dict | None, closed_rec: dict | None, job_id: str) -> tuple[dict | None, bool, bool]:
+    """(the job, whether it came from the closed list, whether its absence
+    is known): only both lists read can say a job is not listed."""
+    for j in open_jobs(ok_data(jobs_rec)):
+        if j.get("id") == job_id:
+            return j, False, False
+    closed = (ok_data(closed_rec) or {}).get("closed")
+    for j in closed if isinstance(closed, list) else []:
+        if isinstance(j, dict) and j.get("id") == job_id:
+            return j, True, False
+    return None, False, ok_data(jobs_rec) is not None and ok_data(closed_rec) is not None
+
+
+def words(value) -> str:
+    return clean(" ".join(value.split())) if isinstance(value, str) and value.strip() else NONE
+
+
+def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
+              width: int, ascii_only: bool = False) -> list[Line]:
+    """One job's nine sections, in the spec's order. A job no list could be
+    read for draws every section as not read, under one banner: the one
+    refusal blocks them all."""
+    dot = sep(ascii_only).strip()
+    job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
+    pairs = [(n, r.get("why") or "no answer") for n, r in (("jobs", jobs_rec), ("closed_jobs", closed_rec)) if failed(r)]
+    causes = shared_causes(pairs, least=1 if job is None else 2)
+    j = job or {}
+    state, priority = words(j.get("state")) if job else NOT_READ, words(j.get("priority")) if job and not closed else NOT_READ
+    top = [status_line(f"{login} @ {host} {dot} {job_id} {dot} {state} {dot} {priority}", st, width, ascii_only),
+           *banner_lines(causes, width)]
+    if job is not None:
+        top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
+        source = closed_rec if closed else jobs_rec
+        # No banner can stand above a found job: its own list was read, so at
+        # most one list failed, and a banner needs two. The why that bears on
+        # this job is said here; a failed closed list says nothing about a job
+        # the open list holds, so it is not.
+        if stale(source):
+            why = clean(source.get("why") or "no answer")
+            top += [[(part, WARN)] for part in
+                    wrap_cells(f"{STALE} stale: the last good value; the fresh read failed: {why}", width, indent="  ")]
+        if closed and ok_data(jobs_rec) is None:
+            # A reopened job is in the open list only; with that list unread,
+            # "closed" is the closed list's word, not a fact about now. The
+            # mark is the cell's: `?` failed with its why, `…` not read yet.
+            said = (f"{NOT_READ} open jobs not read: {clean(jobs_rec.get('why') or 'no answer')}" if failed(jobs_rec)
+                    else f"{UNREAD} open jobs not read yet")
+            top += [[(part, WARN)] for part in
+                    wrap_cells(f"{said}; a reopened job still shows closed here", width, indent="  ")]
+
+    def missing() -> list[Line]:
+        """Why a section has no value: the list that would hold it."""
+        if job is not None:
+            return [[(f"  {CLOSED_ONLY}", DIM)]]
+        for rec in (jobs_rec, closed_rec):
+            if sees_top(rec, causes):
+                return [[(f"  {SEE_TOP}", FAILED)]]
+        rec = jobs_rec if failed(jobs_rec) else closed_rec
+        if failed(rec):
+            text = clean(f"not read: {rec.get('why') or 'no answer'}")
+            return [[("  " + part, FAILED)] for part in wrap_cells(text, max(10, width - 4), indent="  ")]
+        return [[(f"  {UNREAD} not read yet", DIM)]]
+
+    def known(*fields) -> bool:
+        return job is not None and (not closed or all(f in JOB_FIELDS_CLOSED for f in fields))
+
+    body: list[Line] = []
+
+    def section(title: str, lines: list[Line]) -> None:
+        if body:
+            body.append([("", NORMAL)])
+        body.append([(title, BOLD)])
+        body.extend(lines)
+
+    section("Project and topic", [[(f"  project {words(j.get('project'))} {dot} topic {words(j.get('topic'))}", NORMAL)]]
+            if known("project", "topic") else missing())
+    section("Source", [[(f"  {words(j.get('source'))}", NORMAL)]] if known("source") else missing())
+    if known("blocked_on"):
+        waiting = [[(f"  blocked on {words(j.get('blocked_on'))}", WARN)]] if j.get("blocked_on") else \
+            [[("  not blocked", DIM)]]
+        for b in j.get("blockers") or []:
+            if isinstance(b, dict):
+                detail = f" {dot} {words(b.get('detail'))}" if b.get("detail") else ""
+                waiting.append([(f"  {words(b.get('spec'))} {words(b.get('state'))}{detail}", NORMAL)])
+        if j.get("cleared") is True:
+            waiting.append([("  cleared: every checkable blocker passed", NORMAL)])
+        section("Waiting", waiting)
+    else:
+        section("Waiting", missing())
+    if known("artifacts"):
+        arts = j.get("artifacts") if isinstance(j.get("artifacts"), list) else []
+        section("Artifacts", [[(f"  {words(a) if isinstance(a, str) else clean(str(a))}", NORMAL)] for a in arts]
+                or [[("  none", DIM)]])
+    else:
+        section("Artifacts", missing())
+    for title in ("Branch", "Worktree", "PR"):
+        section(title, [[(f"  {NOT_SENT}", DIM)]] if job is not None else missing())
+    if job is not None:
+        updated = j.get("updated")
+        when = f"{clock(updated, st.now)} ({age(updated, st.now)})" if parse_utc(updated) else NONE
+        section("Created and updated", [[(f"  created {NOT_SENT}", DIM)], [(f"  updated {when}", NORMAL)]])
+    else:
+        section("Created and updated", missing())
+    return [fit_line(line, width) for line in top + [[("", NORMAL)]] + body]
+
+
+# ── PR detail (spec C3) ─────────────────────────────────────────────
+
+PR_SECTIONS = ("Title, state and author", "Gate facts", "Description", "Reviews and threads", "Commits and files")
+NO_PR_READER = "not read: no PR detail reader yet"
+
+
+def pr_detail_lines(repo: str, number: int, st: Status, width: int, ascii_only: bool = False) -> list[Line]:
+    """C3's five sections, each said not read: nothing reads a PR's detail
+    yet (spec Q-P6), and saying so is the screen until something does."""
+    out: list[Line] = [status_line(f"{clean(repo)}#{number}", st, width, ascii_only)]
+    for title in PR_SECTIONS:
+        out += [[("", NORMAL)], [(title, BOLD)], [(f"  {NO_PR_READER}", DIM)]]
+    return [fit_line(line, width) for line in out]

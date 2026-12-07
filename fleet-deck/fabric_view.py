@@ -37,6 +37,7 @@ import datetime
 import json
 import os
 import queue
+import re
 import select
 import shutil
 import signal
@@ -447,12 +448,8 @@ class Painter:
         height, width = self.screen.getmaxyx()
         for y, line in enumerate(lines[:height]):
             x = 0
-            for text, style in line:
-                if x >= width:
-                    break
-                # The bottom-right cell cannot be written without scrolling.
-                room = width - x - (1 if y == height - 1 else 0)
-                part = vr.take(vr.clean(text), room)
+            # The bottom-right cell cannot be written without scrolling.
+            for part, style in vr.fit_line(line, width - (1 if y == height - 1 else 0)):
                 try:
                     self.screen.addstr(y, x, part, self.attrs.get(style, 0))
                 except (self.curses.error, UnicodeEncodeError):
@@ -486,6 +483,9 @@ class Nav:
     needs_first: bool = True
     compact: bool = False
     notice: str | None = None
+    # `?`'s list of this screen's keys is shown over the screen, which
+    # keeps its scroll and selection beneath it (F16).
+    help: bool = False
 
     def place(self, rows: list[vr.Agent]) -> None:
         """The board's rows in the order drawn: the selection stays on its
@@ -504,6 +504,14 @@ class Nav:
         self.screen, self.scroll = screen, 0
 
     def key(self, ev: str, rows: int, page: int) -> str | None:
+        # Any key closes the help, and does nothing else: a person pressing
+        # q or Esc to leave it must not leave the screen too.
+        if self.help:
+            self.help = False
+            return None
+        if ev == "?":
+            self.help = True
+            return None
         self.notice = None
         if ev in ("q", "Q"):
             return QUIT
@@ -553,6 +561,48 @@ class Nav:
         return None
 
 
+# The agent view's three contexts (spec C4).
+FROM_BOARD, OVERLAY, IN_TAB = "from-board", "overlay", "in-tab"
+BACK_TO_BOARD = "back-to-board"
+
+
+@dataclass
+class AgentNav:
+    """Where a person is in the agent view, moved by keys. Pure, like Nav:
+    the loop does what `key` returns."""
+    context: str
+    scroll: int = 0
+    help: bool = False
+
+    def key(self, ev: str, page: int) -> str | None:
+        if self.help:
+            # Closing the help is all a key does here: Esc in the account
+            # tab's pane, q on the overlay, are not the screen's.
+            self.help = False
+            return None
+        if ev == "?":
+            self.help = True
+            return None
+        if ev == "r":
+            return REFETCH
+        if self.context == IN_TAB and ev in ("q", "Q", ESCAPE):
+            # Nothing to close: ended, the pane would be a bare shell where
+            # the agent's screen was. The chord leaves it.
+            return None
+        if ev in ("q", "Q") or (ev == ESCAPE and self.context == OVERLAY):
+            return QUIT
+        if ev in (ESCAPE, BACK, "h") and self.context == FROM_BOARD:
+            return BACK_TO_BOARD
+        self.scroll = move(self.scroll, ev, page, 1 << 16)
+        return None
+
+    def keys(self) -> str:
+        return {IN_TAB: vr.TAB_KEYS, OVERLAY: vr.OVERLAY_KEYS}.get(self.context, vr.AGENT_KEYS)
+
+    def help_keys(self) -> tuple:
+        return {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
+
+
 def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = False) -> int:
     curses.curs_set(0)
     curses.raw()
@@ -596,7 +646,7 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
     nav = Nav(PRS if mode == "prs" else BOARD)
     agent_view = View(fleet, vr.AGENT_SECTIONS, login, store, results, lazy=in_tab) if mode == "agent" else None
     samples = vr.Samples()
-    scroll = 0
+    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY)
     # Unknown until herdr reports focus or a key arrives, unless `open`
     # says the pane was opened focused. herdr answers FOCUS_ON with the
     # pane's real focus; an older server reports changes only, and a pane
@@ -636,12 +686,13 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         resting = paused(in_tab, focused, agent_view)
         if resting:
             lines = [[(PAUSED_LINE, vr.DIM)]]
+        elif agent_view is not None and agent_nav.help:
+            lines = vr.help_lines(agent_view.agent, agent_nav.help_keys(), width, height, ascii_only)
         elif agent_view is not None:
             a = agents_of({agent_view.agent: placements[agent_view.agent]}, store, agent_view.sections,
                           agent_view.whys, fleet)[0]
-            keys = vr.TAB_KEYS if in_tab else vr.OVERLAY_KEYS if mode == "agent" else vr.AGENT_KEYS
-            lines, scroll = vr.agent_lines(a, samples, status(agent_view, [a], focused, store), scroll,
-                                           width, height, keys, ascii_only)
+            lines, agent_nav.scroll = vr.agent_lines(a, samples, status(agent_view, [a], focused, store),
+                                                     agent_nav.scroll, width, height, agent_nav.keys(), ascii_only)
         else:
             lines = screen_lines(nav, current, placements, store, focused, width, height, ascii_only)
         painter.paint(lines)
@@ -661,18 +712,13 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
                 continue
             focused = True    # a key reached this pane, so it has focus
             if agent_view is not None:
-                if ev == "r":
+                action = agent_nav.key(ev, page)
+                if action == REFETCH:
                     refetch_asked = agent_view
-                elif in_tab and ev in ("q", "Q", ESCAPE):
-                    # Nothing to close: ended, the pane would be a bare shell
-                    # where the agent's screen was. The chord leaves it.
-                    continue
-                elif ev in ("q", "Q") or (ev == ESCAPE and mode == "agent"):
+                elif action == QUIT:
                     return 0
-                elif ev in (ESCAPE, BACK, "h") and mode != "agent":
-                    agent_view, samples, scroll = None, vr.Samples(), 0
-                else:
-                    scroll = move(scroll, ev, page, 1 << 16)
+                elif action == BACK_TO_BOARD:
+                    agent_view, samples = None, vr.Samples()
                 continue
             action = nav.key(ev, len(placements), page)
             if action == QUIT:
@@ -682,7 +728,7 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
             elif action == OPEN_AGENT:
                 target = nav.login if nav.login in placements else list(placements)[max(0, min(nav.selected, len(placements) - 1))]
                 agent_view = View(fleet, vr.AGENT_SECTIONS, target, store, results)
-                samples, scroll = vr.Samples(), 0
+                samples, agent_nav = vr.Samples(), AgentNav(FROM_BOARD)
                 samples.add(store.get("proc", target))
         # Fetches are decided after the input is read, never before: a focus
         # report queued while the view started (a second press moving the
@@ -717,12 +763,14 @@ def screen_lines(nav: Nav, view: View, placements, store: Store, focused: bool |
     """The fleet pane's current screen. Each screen reads its own view's
     sections, so its status line says how old what it shows is. A height
     of None draws the whole screen, unscrolled: a snapshot."""
+    if nav.help:
+        return vr.help_lines(SCREEN_TITLES[nav.screen], screen_help(nav), width, height, ascii_only)
     agents = agents_of(placements, store, view.sections, view.whys, view.fleet)
     if nav.screen == BOARD:
         nav.place(vr.board_order(agents, nav.needs_first, datetime.datetime.now(datetime.timezone.utc)))
         return vr.board_lines(nav.rows, host_records(agents), status(view, agents, focused, store),
                               None if view.snapshot else nav.selected, width, height, nav.needs_first,
-                              nav.compact, nav.notice)
+                              nav.compact, nav.notice, ascii_only)
     if nav.screen == COMPARE:
         lines, nav.scroll = rr.compare_lines(agents, nav.metric, status(view, agents, focused, store),
                                              nav.scroll, width, height, ascii_only)
@@ -735,8 +783,22 @@ def screen_lines(nav: Nav, view: View, placements, store: Store, focused: bool |
     keys = rr.PRS_KEYS if nav.back is None else rr.PRS_IN_TAB_KEYS
     unplaced = store.get(UNPLACED, FLEET)
     lines, nav.scroll = rr.prs_lines(agents, unplaced, status(view, agents, focused, store),
-                                     nav.scroll, width, height, keys)
+                                     nav.scroll, width, height, keys, ascii_only)
     return lines
+
+
+SCREEN_TITLES = {BOARD: "board", COMPARE: "compare", PLAN: "plan", PRS: "pull requests"}
+
+
+def screen_help(nav: Nav) -> tuple:
+    """Every key the fleet pane's current screen takes, for `?`."""
+    if nav.screen == BOARD:
+        return vr.board_help(nav.needs_first, nav.compact)
+    if nav.screen == COMPARE:
+        return rr.COMPARE_HELP
+    if nav.screen == PLAN:
+        return rr.PLAN_HELP
+    return rr.PRS_HELP if nav.back is None else rr.PRS_IN_TAB_HELP
 
 
 def fleet_record(store: Store, section: str, whys: dict[str, str]) -> dict | None:
@@ -803,8 +865,11 @@ SNAPSHOT_WAIT_S = 120.0
 # The width when stdout is no terminal (an agent's shell): every column the
 # board has, so nothing is cut that the owner's wide pane would show.
 SNAPSHOT_WIDTH = 200
-SNAPSHOT_USAGE = (f"usage: snapshot board | agent LOGIN | compare [--metric 1-{len(rr.METRICS)}] | plan | prs  "
-                  "[--width N]")
+SNAPSHOT_USAGE = (f"usage: snapshot board | agent LOGIN | compare [--metric 1-{len(rr.METRICS)}] | plan | prs | hosts "
+                  "| job LOGIN jN | pr REPO#N  [--width N]")
+JOB_SECTIONS = ("jobs", "closed_jobs")
+JOB_ID = re.compile(r"j[0-9]+")
+PR_REF = re.compile(r"([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)#([1-9][0-9]*)")
 
 
 class SnapshotError(Exception):
@@ -838,20 +903,45 @@ def collect(view: View, store: Store, results: "queue.Queue[Result]", wait_s: fl
 
 
 def snapshot_lines(fleet, screen: str, login: str | None, width: int, metric: int = 0,
-                   ascii_only: bool = False, wait_s: float = SNAPSHOT_WAIT_S) -> list[vr.Line]:
-    """One screen as the pane draws it, read afresh, every row shown.
-    SnapshotError when the registry cannot be read, or every section it
-    fetched failed: there is nothing of the fleet to print."""
+                   ascii_only: bool = False, wait_s: float = SNAPSHOT_WAIT_S, job: str | None = None,
+                   pr: tuple[str, int] | None = None) -> list[vr.Line]:
+    """One screen as the pane draws it, read afresh, every row shown, each
+    line cut as the painter cuts it. SnapshotError when the registry cannot
+    be read, or every section it fetched failed: there is nothing of the
+    fleet to print. LookupError for a login no agent is, or a job its lists
+    do not hold."""
+    return [vr.fit_line(line, width) for line in
+            _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job, pr)]
+
+
+def host_order(fleet) -> list[str]:
+    """The registry's hosts, in its order: the order every host view keeps.
+    Empty where it cannot be told; the views then follow the placement."""
+    try:
+        hosts = fleet.load_registry(fleet.roots.engine_root()).get("hosts")
+    except Exception:  # noqa: BLE001 — the placement was read; only the order is lost
+        return []
+    return [h for h in hosts if isinstance(h, str)] if isinstance(hosts, (dict, list)) else []
+
+
+def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job, pr) -> list[vr.Line]:
+    if screen == "pr":
+        # No reader of a PR's detail exists yet: nothing is fetched, and
+        # the screen says so in each section.
+        st = vr.Status(focused=None, fetching=(), now=datetime.datetime.now(datetime.timezone.utc), oldest=None,
+                       from_cache=False, snapshot=True)
+        return rr.pr_detail_lines(pr[0], pr[1], st, width, ascii_only)
     try:
         placements = fleet.load_placements(fleet.roots.engine_root())
     except Exception as e:  # noqa: BLE001 — said in one line, never a traceback
         raise SnapshotError(f"the hosts registry could not be read: {e}") from e
-    if screen == "agent" and login not in placements:
+    if screen in ("agent", "job") and login not in placements:
         raise LookupError(f"{login} is not a placed agent (runtime/hosts/registry.json)")
     store = Store()
     results: "queue.Queue[Result]" = queue.Queue()
-    sections = vr.AGENT_SECTIONS if screen == "agent" else SCREEN_SECTIONS[screen]
-    view = View(fleet, sections, login if screen == "agent" else None, store, results)
+    sections = {"agent": vr.AGENT_SECTIONS, "job": JOB_SECTIONS, "hosts": vr.HOSTS_SECTIONS}.get(screen) \
+        or SCREEN_SECTIONS[screen]
+    view = View(fleet, sections, login if screen in ("agent", "job") else None, store, results)
     view.snapshot = True
     asked = set(view.refresher.ttl)
     failures = collect(view, store, results, wait_s)
@@ -868,6 +958,18 @@ def snapshot_lines(fleet, screen: str, login: str | None, width: int, metric: in
         # The Enter view, as it opens over the board: its keys are the board's.
         return vr.agent_lines(a, samples, status(view, [a], None, store), 0, width, None,
                               vr.AGENT_KEYS, ascii_only)[0]
+    if screen == "job":
+        a = agents_of({login: placements[login]}, store, view.sections, view.whys, fleet)[0]
+        jobs_rec, closed_rec = a.sections.get("jobs"), a.sections.get("closed_jobs")
+        found, _, absent = rr.find_job(jobs_rec, closed_rec, job)
+        if found is None and absent:
+            shown = len((vr.ok_data(closed_rec) or {}).get("closed") or [])
+            raise LookupError(f"{login} lists no job {job}: not among its open jobs nor its {shown} newest closed ones")
+        return rr.job_lines(login, a.host, job, jobs_rec, closed_rec, status(view, [a], None, store), width, ascii_only)
+    if screen == "hosts":
+        agents = agents_of(placements, store, view.sections, view.whys, fleet)
+        return vr.hosts_lines(agents, host_order(fleet), host_records(agents), status(view, agents, None, store),
+                              width, ascii_only)
     return screen_lines(Nav(screen, metric=metric), view, placements, store, None, width, None, ascii_only)
 
 
@@ -888,18 +990,37 @@ def snapshot_main(args: list[str], env: dict[str, str] | None = None) -> int:
         prog="snapshot", usage=SNAPSHOT_USAGE.removeprefix("usage: "),
         description="Print one Fleet Deck view as text, read afresh, every row shown. "
         "Exit 0 with the view, 1 when the fleet's data cannot be read, 2 on usage.")
-    parser.add_argument("view", choices=["board", "agent", "compare", "plan", "prs"])
-    parser.add_argument("login", nargs="?", help="agent only: the agent's login")
+    parser.add_argument("view", choices=["board", "agent", "compare", "plan", "prs", "hosts", "job", "pr"])
+    parser.add_argument("args", nargs="*", metavar="ARG",
+                        help="agent: the agent's login; job: the login and the job id (jN); pr: REPO#N")
     parser.add_argument("--metric", type=int, choices=range(1, len(rr.METRICS) + 1), default=1,
                         metavar=f"1-{len(rr.METRICS)}", help="compare only: " + rr.metric_list(-1).strip())
     parser.add_argument("--width", type=int, help=f"columns (default: the terminal's, else {SNAPSHOT_WIDTH})")
     a = parser.parse_args(args)
-    if (a.view == "agent") != (a.login is not None):
+    login, job, pr = None, None, None
+    if a.view == "agent":
+        if len(a.args) != 1:
+            parser.error("a login goes with agent, and only with it")
+        login = a.args[0]
+    elif a.view == "job":
+        if len(a.args) != 2 or not JOB_ID.fullmatch(a.args[1]):
+            parser.error("job takes a login and a job id, as: job rust-ui-dev-01 j369")
+        login, job = a.args
+    elif a.view == "pr":
+        m = PR_REF.fullmatch(a.args[0]) if len(a.args) == 1 else None
+        if m is None:
+            parser.error("pr takes one REPO#N, as: pr agent-fabric-fleetdeck#70")
+        pr = (m.group(1), int(m.group(2)))
+    elif a.args:
         parser.error("a login goes with agent, and only with it")
     if a.width is not None and a.width < 20:
         parser.error("--width is at least 20")
     width = a.width or (os.get_terminal_size(sys.stdout.fileno()).columns
                         if sys.stdout.isatty() else SNAPSHOT_WIDTH)
+    if a.view == "pr":
+        # Reads nothing yet, so it needs no fleet.py either.
+        sys.stdout.write(snapshot_text(snapshot_lines(None, "pr", None, width, pr=pr)))
+        return 0
     root = fabric_root(env)
     if root is None:
         print("snapshot: agent-fabric not found: set AGENT_FABRIC_ROOT, or put fabric-ctl on PATH", file=sys.stderr)
@@ -911,8 +1032,8 @@ def snapshot_main(args: list[str], env: dict[str, str] | None = None) -> int:
               file=sys.stderr)
         return 1
     try:
-        lines = snapshot_lines(fleet, a.view, a.login, width, a.metric - 1,
-                               ascii_only="utf" not in (sys.stdout.encoding or "").lower())
+        lines = snapshot_lines(fleet, a.view, login, width, a.metric - 1,
+                               ascii_only="utf" not in (sys.stdout.encoding or "").lower(), job=job, pr=pr)
     except LookupError as e:
         print(f"snapshot: {e}", file=sys.stderr)
         return 2

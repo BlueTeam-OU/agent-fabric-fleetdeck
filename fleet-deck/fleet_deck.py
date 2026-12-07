@@ -912,7 +912,7 @@ def main(argv: list[str] | None = None) -> int:
         "start: the same without attaching; stop|restart: the controller; "
         "status: what runs (exit 0 when both run, 3 otherwise); "
         "hold-agent: started by start itself; "
-        "snapshot board|agent LOGIN|compare|plan|prs: print that view as text "
+        "snapshot board|agent LOGIN|compare|plan|prs|hosts|job LOGIN jN|pr REPO#N: print that view as text "
         "(snapshot -h; it comes first, before any option)",
     )
     parser.add_argument("--socket", help=argparse.SUPPRESS)
