@@ -910,9 +910,9 @@ def placed_banners(causes: dict[str, list[str]], width: int, height: int | None,
     lines draws one banner and counts the other in the line after it;
     where one still leaves fewer, it is drawn whole as the body's first
     lines and scrolls with it, so nothing is cut and every section can
-    still be reached (spec 10). The board scrolls by its selection and
-    cannot reach a banner in its body, so it draws none there and points
-    its footer at the agent view (board_lines)."""
+    still be reached (spec 10). A board too short to show a banner beside
+    one row draws none, since it scrolls by its selection, and points its
+    footer at the agent view (board_lines)."""
     if height is None:
         return banner_lines(causes, width, more_where), [], BANNERS_MAX
     for limit in (BANNERS_MAX, 1):

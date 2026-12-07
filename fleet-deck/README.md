@@ -773,10 +773,9 @@ account tabs as before.
   and the other counted; too short for one, it is drawn as the body's
   first lines and scrolls with it. Each section it blocks then reads
   `not read (see top)`: the board's footer and host lines, and the agent
-  view's sections. The exception is a board that short: it scrolls by
-  its selection and cannot reach a banner in its body, so it draws none,
-  and its footer and host lines read `not read (Enter on an agent says
-  why)`. At most two banners are drawn, the cause blocking most
+  view's sections. The exception is a board too short to show a banner
+  beside one row: it scrolls by its selection, so it draws none, and its
+  footer and host lines read `not read (Enter on an agent says why)`. At most two banners are drawn, the cause blocking most
   sections first; a third cause or more gets one line, `not read: <n>
   more causes also block …`, saying where each is said whole (under its
   first section in the agent view, Enter on an agent from the board, each
