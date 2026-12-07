@@ -3,7 +3,7 @@
 Interaction specification. Author: ux-designer-01 (job j268), 2026-12-07.
 For: rust-ui-dev-01, who plans and builds it (language and plugin form
 are theirs); python-dev, for the data (section 9); fabric-coordinator, for
-the rulings marked **waits on a ruling**.
+the rulings (section 9, answered in REPLY 01a25199-637e).
 
 Code is cited at fleetdeck `93a1049f` and agent-fabric `222de3dc3`.
 Where the tree has moved since, the tree is right and this text is
@@ -207,6 +207,11 @@ has more hosts.
 `ux-designer-01 @ develop-qzapp · live · oldest value 3 s ago`. The host
 moves from line 2 to line 1; line 2 keeps role and project.
 
+Line 2's project is the current job's: the project of the one active job
+(finding 14, Q-P7). When there is no active job, or more than one, it
+reads the session's project followed by `(no single active job)`. The
+deck never picks one.
+
 Acceptance A2.1: `snapshot agent <login>` shows `@ <host>` on its first line.
 
 ### A3. Tabs and workspaces (option only, not built)
@@ -310,7 +315,12 @@ Each job row gains a DIM second line:
 
 - Its terms are `branch <name>`, `worktree <clean|dirty N files|missing|?>`
   and `PR <repo>#<n>` (or `PRs <n>`, when several).
-- An unknown term reads `-`, and an unread one `…`.
+- An unknown term reads `-`, and an unread one `…`. A job with no
+  recorded branch or worktree reads `branch -` and `worktree -`: unknown,
+  never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
+- A branch that matches no PR reads `no PR`: a value, not a failure. An
+  artifact's bare `#N` whose repository cannot be told reads
+  `PR #N (repository not known)`: never a guess (Q-P4).
 - Its terms drop on a narrow screen in the order PR, worktree, branch,
   and the line ends `…` where cut.
 - Closed jobs get no second line (history, and 200+ rows). They are
@@ -329,11 +339,18 @@ order:
    with its state (`pr:BlueTeam-OU/interweave#859 merged`,
    `job:rust-ui-dev-02/j238 waiting`), cleared ones marked `cleared`.
 5. Artifacts, one per line, as written.
-6. Branch: name, commits ahead of the default branch, pushed or not
-   (`pushed`, `not pushed`, `local ahead 2`).
+6. Branch: name, commits ahead of the default branch, and whether it is
+   pushed, always with the time it was known: `pushed as of 17:20Z`,
+   `not pushed as of …`, `local ahead 2 as of …`. The time is the
+   account's last fetch: the deck never fetches (ADR-046 rules 3-4), so
+   "pushed" without its time would claim more than is known.
 7. Worktree: the path on its own line, with nothing else on it, so it can
    be selected and copied whole; then its state (`clean`,
-   `dirty: 3 files`, `missing`).
+   `dirty: 3 files`, `missing`, which means the path does not exist).
+   The state is read by the account's own control agent as its own
+   login, only while a screen that shows it is open (fabric-coordinator
+   ruling Q-C3, REPLY 01a25199-637e). The deck never reads another
+   account's checkout itself.
 8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
    Enter opens C3.
 9. Created and updated, as times.
@@ -347,9 +364,9 @@ a refresh, the screen keeps its last values in DIM under a line
 `<job id> is no longer listed by <login>'s jobs (as of <time>)`. Esc
 still goes back.
 
-**Suggestion, not required:** the job's state log (each transition with
-its time). `control/jobs.py` :178 keeps the log on the account on
-purpose. Whether it may leave is the jobs op owner's decision; asked as Q-P2.
+**Left out:** the job's state log. `control/jobs.py` :178 keeps it on
+the account on purpose. fabric-coordinator calls that the one
+deliberate omission, and python-dev-01 advises against sending it (Q-P2).
 
 ### C3. PR detail, imported and shown as formatted text
 
@@ -388,6 +405,10 @@ Content, in order (the owner chose all four groups):
 
 `[`/`]` jump between these five sections, because a PR can be long.
 Scrolling is PgUp/PgDn and ↑/↓ by line. There is no selection.
+
+Every list (reviews, threads, commits, files) is read up to a cap.
+A list that was cut ends with a line `showing <n> of <m>: the rest was
+not read`, so a cut list never reads as the whole (Q-P6).
 
 **States.**
 - Loading: the header from the PR row the person came from, drawn at
@@ -430,8 +451,17 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 > (finding 8: InterWeave's PRs never show)
 
 - Reads the PRs of every registered project's repository, not only
-  agent-fabric's (**waits on a ruling**, Q-C4). Until then, the line
+  agent-fabric's (allowed: fabric-coordinator ruling Q-C4, REPLY
+  01a25199-637e). The repositories come from `projects/registry.json`
+  (16 projects on 2026-12-07). At that count the read is costly
+  (python-dev-01: C3 past about ten), so it is read only while the PRs
+  view is open. One repository that fails never hides the rest: its
+  line reads `<repo>: not read: <why>`. Until it is built, the line
   `agent-fabric only: other repositories are not read` stays.
+- The board's PR column keeps its source today. While that source is
+  agent-fabric's alone, the column's title reads `PR af`, and the
+  footer's key line says what `af` means once. A `-` there must not
+  read as "no PR anywhere".
 - Grouped by owner, as now. Each PR row names its repository first
   (`interweave#859`) and its job id where joined (`j250`).
 - A pushed branch without a PR is listed by name in DIM under its owner
@@ -451,23 +481,29 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 - C.5 `snapshot prs` as `user` lists an InterWeave PR once Q-C4 allows,
   and a pushed branch without a PR by name.
 
-## 6. Item D: a shell in the worktree (required; **waits on a ruling**)
+## 6. Item D: a shell in the worktree (required; **waits on the owner ratifying an ADR-046 amendment**)
 
 > Owner: "a shell in the worktree".
 
 **Why it waits.** A view only reads (agent-fabric ADR-046 section 5 rule
 4): it calls no herdr socket and takes no action. Opening a shell is an
-action. A herdr `[[actions]]` entry runs outside panes and may open a
-pane, but it cannot see the view's selection unless the view hands it
-over somewhere. Both the ruling (Q-C1) and the hand-over (rust-ui-dev's
-feasibility) are open.
+action. fabric-coordinator ruled (REPLY 01a25199-637e) that it is not
+allowed under ADR-046 as written. An amendment is to be drafted, and
+the owner must ratify it. The amendment's conditions are:
+- a person's key fires the action, never the view;
+- it is a herdr `[[actions]]` entry that opens a NEW pane running moveto;
+- the action takes the job id from the view, never a path, and looks up
+  the worktree path again from the jobs data;
+- no signed action, and nothing is sent to an agent's session.
 
-**Behaviour a person gets, whatever the mechanism.**
+How the view hands the job id to the action is rust-ui-dev's
+feasibility question.
+
+**Behaviour a person gets, once ratified.**
 - From job detail, one key (proposed `t`, shown in the footer only when
-  the action exists) opens a **new** pane: a split beside the view, or
-  the account tab's shell pane when that tab is the one in sight
-  (rust-ui-dev's choice).
-- It never types into a running pane.
+  the action exists) opens a **new** pane, a split beside the view.
+- It never types into a running pane, the account tab's shell pane
+  included.
 - The pane is the account's own shell (`moveto <account>`, over ssh for
   another host's account), started in the job's worktree.
 - A missing worktree: nothing opens, and the footer says
@@ -574,8 +610,24 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 - Q-C5: should this text have a ux-designer remit in agent-fabric-fleetdeck?
   There is none today; this work rests on the owner's request in session.
 
+**Answers so far.** From fabric-coordinator (operator-fabric-h2), REPLY
+01a25199-637e:
+- Q-C1: not allowed as ADR-046 stands. An amendment is to be drafted,
+  and it waits on the owner's ratification (section 6).
+- Q-C2: no amendment needed. The fields are optional reply fields,
+  python-dev's change.
+- Q-C3: allowed only as a read by the account's own control agent, as
+  its own login, with a new row in ADR-029. Never through sudo,
+  hostexec or /proc from the deck.
+- Q-C4: allowed. The repositories come from the registry. Detail is
+  read only when a PR is opened. PR text is shown as data.
+- Q-C5: recommended, limited to `fleet-deck/design/`; asked of the owner.
+
 **Questions for python-dev** (feasibility and cost class per item; no
-build yet): Q-P1 to Q-P7 above.
+build yet): Q-P1 to Q-P7 above. All seven are feasible (python-dev-01,
+REPLY 01a25198-4728). Their proposed order is Q-P7, Q-P1, Q-P2, Q-P4,
+Q-P3, then Q-P5 and Q-P6 with devex-tooling. The costs of Q-P3 and Q-P5
+are to be timed on the fleet before a build.
 
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
