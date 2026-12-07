@@ -186,18 +186,22 @@ focused pane id.**
 
 1. While job detail is shown, the view keeps a file with
    `{"login", "job", "written_at"}`, mode 0600, under the operator's
-   runtime directory (`$XDG_RUNTIME_DIR/fleetdeck/selection/<HERDR_PANE_ID>.json`).
-   The view removes the file when it leaves job detail and when it
-   exits. A view pane started by the deck with `pane run` has no plugin
-   environment, which is why the runtime directory is used and not
-   `HERDR_PLUGIN_STATE_DIR`.
+   runtime directory, in ADR-046 rule 2's existing cache directory
+   (`$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`), so
+   everything a view writes keeps one directory and one 0600 rule
+   (fabric-coordinator, REPLY 01a251bd-bc7d). The view removes the file
+   when it leaves job detail and when it exits. A view pane started by
+   the deck with `pane run` has no plugin environment, which is why the
+   runtime directory is used and not `HERDR_PLUGIN_STATE_DIR`.
 2. The person presses `prefix+t`. herdr runs `fabric.fleet.shell` with
    `focused_pane_id` in `HERDR_PLUGIN_CONTEXT_JSON`
    (`src/api/schema/plugins.rs` :395).
 3. The action reads that pane's file. It refuses, with a herdr
    notice, when the file is absent ("open a job first"), when it is
    older than the view's refresh bound, or when its login is not a
-   placed agent's.
+   placed agent's. It also ignores a file whose login or job the jobs
+   data does not list right now, and a file not owned by the operator
+   or not mode 0600: a stale or foreign file opens nothing.
 4. The action looks the worktree path up again from the jobs data, by
    job id and never from the file. A missing path gives
    `no worktree at <path>: not opened`.
