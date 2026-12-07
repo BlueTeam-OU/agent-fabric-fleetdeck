@@ -763,9 +763,15 @@ account tabs as before.
 - **One cause, said once.** When the same refusal fails two or more
   sections (the same cause once the names of the layers that passed it on,
   such as `op:jobs: fabric-ctl jobs: fabric-ctl: `, are stripped), a
-  banner of at most three lines under the status line says it whole,
-  starting `not read:`, with the sections it blocks and, for a login that
-  is not a host operator, what to do. Each section it blocks then reads
+  banner under the title lines says it whole, starting `not read:`, with
+  the sections it blocks and, for a login that is not a host operator,
+  what to do. A banner wraps in three lines; past three, its sections
+  become their count (`It blocks 4 sections`), and on a narrower pane it
+  takes the lines it needs: the cause and the remedy are never cut, and a
+  word wider than the pane is broken after its last `/` that fits. On a
+  pane too short for two banners and a body of three lines, one is drawn
+  and the other counted; too short for one, it is drawn as the body's
+  first lines and scrolls with it. Each section it blocks then reads
   `not read (see top)`: the board's footer and host lines, and the agent
   view's sections. At most two banners are drawn, the cause blocking most
   sections first; a third cause or more gets one line, `not read: <n>
@@ -780,10 +786,20 @@ account tabs as before.
   or snapshot and the oldest value's age. Line 2 is the role and the
   project of the agent's one active job; without exactly one, the
   session's project with why: `(no single active job)`, `(job names no
-  project)`, `(jobs not read yet)` or `(jobs not read)`. A narrow pane
-  cuts the project name, then the role, and keeps the reason whole; line
-  1 drops the reading tail first, then cuts the login before the host,
-  and cuts the status words last. The deck never picks one of several.
+  project)`, `(jobs not read yet)` or `(jobs not read)`. On a narrow
+  pane line 1 gives up, whole and in order, the paused hint, the reading
+  tail and the long status words (`snapshot · 3 min ago`, `live · cached
+  3 min ago`); then `@ <host>` moves below it, then the login, and line 1
+  is the status words alone, cut only on a pane narrower than they are.
+  What moved down, then the role and project, each go on the line before
+  where they fit and on a new line where not; the project is cut first,
+  then the role, never below two cells and `…`, and the reason is never
+  cut. A login or host is cut only on a pane narrower than it alone, in
+  its middle, keeping its last three cells (`accountant-ee-bl…-ou`). Job
+  detail keeps the job id and state on line 1 longest: after the hint,
+  the tail, the priority, the host and the long words, the login moves
+  to line 2, then the state, then the job id. The deck never picks one
+  of several jobs.
 - **What a cell says.** `…` means not read yet. `?` means its section failed,
   and the board's footer says why, once per section. A line wider than the
   pane ends in `…`, in the pane and in a snapshot alike. `-` means there is

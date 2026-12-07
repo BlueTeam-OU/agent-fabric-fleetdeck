@@ -1028,6 +1028,89 @@ class BannerLimit(unittest.TestCase):
         why = "op:jobs: cannot tell whether x is not a host operator in runtime/hosts/registry.json"
         self.assertEqual(vr.cause_of(why), why[len("op:jobs: "):])
 
+class BannerFit(unittest.TestCase):
+    """Spec 10 (revised: narrow): a banner wraps whole in three lines;
+    past three its sections become their count, then it takes the lines
+    it needs. A word wider than the pane is broken, never cut, and the
+    cause and the remedy are drawn whole at every width."""
+
+    def banner(self, width, names=("attention", "jobs", "tokens", "usage")):
+        return texts(vr.banner_lines({CAUSE: list(names)}, width))
+
+    def test_three_lines_then_the_count_then_the_lines_it_needs(self):
+        self.assertEqual(len(self.banner(80)), 3)
+        self.assertIn("It blocks attention, jobs, tokens and usage.", joined(self.banner(80)))
+        for width in (60, 40, 32, 20):
+            rows = self.banner(width)
+            text = joined(rows)
+            self.assertIn("It blocks 4 sections.", text, width)
+            self.assertTrue(text.endswith(REMEDY), (width, rows))
+            self.assertIn(CAUSE, text.replace("/ ", "/"), width)
+            self.assertNotIn("…", text, width)
+            self.assertTrue(all(vr.cells(r) <= width for r in rows), width)
+        self.assertEqual(len(self.banner(60)), 3, "the count keeps it in three lines at 60")
+        self.assertGreater(len(self.banner(40)), 3, "at 40 it takes the lines it needs")
+        one = joined(self.banner(40, names=("jobs",)))
+        self.assertIn("It blocks jobs.", one, "a count no shorter than the name is not taken")
+        self.assertEqual(vr.blocked_forms(["a", "b", "c", "d", "e"]), ["a, b, c, d and e", "5 sections"])
+
+    def test_a_word_wider_than_the_pane_breaks_after_its_last_slash(self):
+        rows = self.banner(20)
+        self.assertIn("develop-qzapp/", rows)
+        self.assertIn("runtime/hosts/", rows)
+        self.assertEqual(vr.wrap_cells("runtime/hosts/registry.json.", 12), ["runtime/", "hosts/", "registry.jso",
+                                                                              "n."])
+
+    def test_one_more_cause_reads_singular(self):
+        rows = texts(vr.banner_lines({"a down": ["x", "y", "z"], "b down": ["x", "y"], "c down": ["p", "q"]}, 200))
+        self.assertEqual(rows[-1], "not read: 1 more cause also blocks p and q; each is said under its first section")
+
+    def test_the_banners_stay_under_the_last_title_line(self):
+        rows = texts(vr.agent_lines(non_operator(), vr.Samples(), status(snapshot=True), 0, 32, None)[0])
+        first = next(i for i, r in enumerate(rows) if r.startswith("not read:"))
+        self.assertTrue(rows[first - 1].endswith("(jobs not read)"), rows[:first + 1])
+
+    def test_a_short_pane_draws_one_banner_then_moves_it_into_the_body(self):
+        def tops(height):
+            rows = texts(vr.agent_lines(four_causes(), vr.Samples(), status(), 0, 80, height)[0])
+            return rows, [r for r in rows if r.startswith("not read: ") and "It blocks" in r]
+        rows, banners = tops(None)
+        self.assertEqual(len(banners), 2)
+        # Title 2 lines and footer 1; two banners and the more line (two
+        # lines at 80) leave a body of three at 10, one banner and the
+        # more line at 9.
+        rows, banners = tops(10)
+        self.assertEqual(len(banners), 2, rows)
+        rows, banners = tops(9)
+        self.assertEqual(len(banners), 1, rows)
+        self.assertIn("not read: 3 more causes also block", joined(rows))
+        self.assertTrue(rows[2].startswith("not read: alpha down"), "under the title lines")
+        scrolled, _ = vr.agent_lines(four_causes(), vr.Samples(), status(), 3, 80, 9)
+        self.assertIn("It blocks", joined(texts(scrolled)), "above the body, it does not scroll")
+        rows, banners = tops(8)
+        self.assertEqual(len(banners), 1, "drawn whole, as the body's first lines")
+        scrolled, _ = vr.agent_lines(four_causes(), vr.Samples(), status(), 3, 80, 8)
+        self.assertNotIn("It blocks", joined(texts(scrolled)), "it scrolls with the body")
+        # The beta cause is now said under its first section, not in a banner.
+        body = joined(texts(vr.agent_lines(four_causes(), vr.Samples(), status(), 0, 80, 8)[0]))
+        whole = joined(texts(vr.agent_lines(four_causes(), vr.Samples(), status(), 0, 80, 200)[0]))
+        self.assertIn("It blocks proc, prs and tokens", body)
+        self.assertEqual(whole.count("beta down"), 1)
+
+    def test_a_short_board_draws_one_banner_then_scrolls_it_with_the_rows(self):
+        a = vr.Agent("a", "h", "agent", dict(FULL, **refused("states", "proc", why="op:{s}: one down"),
+                                             **refused("jobs", "prs", "tokens", why="op:{s}: two down")))
+        rows = texts(vr.board_lines([a], {}, status(), 0, 80, 40))
+        self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in rows), 2)
+        # Status, header and a two-line footer: two banners leave three rows at 9.
+        self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r
+                             for r in texts(vr.board_lines([a], {}, status(), 0, 80, 9))), 2)
+        short = texts(vr.board_lines([a], {}, status(), 0, 80, 8))
+        self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in short), 1, short)
+        self.assertIn("not read: 1 more cause also blocks", joined(short))
+        self.assertTrue(all(vr.cells(r) <= 80 for r in short))
+
+
 def with_jobs(*jobs, project="interweave"):
     states = dict(STATES, data=dict(STATES["data"], project=project))
     return vr.Agent("a", "develop-qzapp", "agent", {
@@ -1064,7 +1147,7 @@ class HostOnTheTitleLine(unittest.TestCase):
         lines, _ = vr.agent_lines(a, vr.Samples(), status(snapshot=True), 0, width, None, **kw)
         return texts(lines)[1]
 
-    def test_a2_2_line_2_keeps_the_reason_whole_and_cuts_the_project_first(self):
+    def test_a2_2_the_where_piece_keeps_the_reason_whole_and_cuts_the_project_first(self):
         for rec, reason in ((bad("op:jobs", NOT_OPERATOR), "(jobs not read)"), (None, "(jobs not read yet)")):
             a = with_jobs(project="a-long-session-project-name")
             a.sections["jobs"] = rec
@@ -1075,34 +1158,103 @@ class HostOnTheTitleLine(unittest.TestCase):
             self.assertTrue(narrow.startswith("architect-cto · a-long-"), "the project is cut, not the role")
             self.assertIn("…", narrow)
             self.assertLessEqual(vr.cells(narrow), len(whole) - 10)
-            # Narrower than role and reason: the role goes next, the reason stays.
-            tight = self.line2(a, 26)
-            self.assertTrue(tight.endswith(reason), tight)
-            self.assertLessEqual(vr.cells(tight), 26)
-            for width in (40, 80, 200):
-                self.assertTrue(self.line2(a, width).endswith(reason), width)
+            # Narrower: the role is cut once the project is at its floor,
+            # and below that the reason takes a line of its own. It is
+            # never cut, and a role or project is never dropped whole.
+            for width in range(20, 201):
+                rows = vr.agent_lines(a, vr.Samples(), status(snapshot=True), 0, width, None)[0]
+                where = [vr.line_text(r) for r in rows[1:] if r and r[-1][1] == vr.DIM][:3]
+                self.assertTrue(any(w.endswith(reason) for w in where), (width, where))
+                self.assertTrue(all(vr.cells(w) <= width for w in where), width)
+                project = next(w for w in where if "·" in w).split(" · ")[-1].split(" (")[0]
+                self.assertGreaterEqual(vr.cells(project), 3, (width, project))
             self.assertTrue(self.line2(a, 40, ascii_only=True).startswith("architect-cto | "))
 
-    def test_line_1_keeps_the_host_and_the_status_words_and_cuts_the_login(self):
+    def ux(self, login="ux-designer-01", jobs=None):
+        a = non_operator(login)
+        a.sections["states"] = dict(STATES, data=dict(STATES["data"], project="interweave", role="ux-designer"))
+        if jobs is not None:
+            a.sections["jobs"] = jobs
+        return a
+
+    def title(self, a, st, width):
+        """The title lines: everything above the first banner line."""
+        rows = texts(vr.agent_lines(a, vr.Samples(), st, 0, width, None)[0])
+        return rows[:next(i for i, r in enumerate(rows) if r.startswith("not read:"))]
+
+    def test_a2_3_the_login_stays_whole_on_line_one_while_it_can(self):
+        snap = status(snapshot=True, oldest="2026-10-09T11:02:00Z")
+        age = "3 min ago"
+        self.assertEqual(self.title(self.ux(), snap, 80),
+                         [f"ux-designer-01 @ develop-qzapp · snapshot · oldest value {age}",
+                          "ux-designer · interweave (jobs not read)"], "the long form, whole")
+        self.assertEqual(self.title(self.ux(), snap, 60)[0], f"ux-designer-01 @ develop-qzapp · snapshot · {age}")
+        self.assertEqual(self.title(self.ux(), snap, 40),
+                         [f"ux-designer-01 · snapshot · {age}", "@ develop-qzapp",
+                          "ux-designer · interweave (jobs not read)"])
+        self.assertEqual(self.title(self.ux(), snap, 32),
+                         [f"snapshot · {age}", "ux-designer-01 @ develop-qzapp", "ux-design… · in… (jobs not read)"])
+        long_age = status(snapshot=True, oldest="2026-10-09T10:55:00Z")
+        for width in range(20, 201):
+            rows = self.title(self.ux(), long_age, width)
+            drawn = "\n".join(rows)
+            self.assertIn("ux-designer-01", drawn, width)
+            self.assertIn("@ develop-qzapp", drawn, width)
+            self.assertIn("(jobs not read)", drawn, width)
+            self.assertNotIn("ux-designer-01…", drawn, width)
+            if width >= 21:
+                self.assertIn("10 min ago", rows[0], width)
+            self.assertTrue(all(vr.cells(r) <= width for r in rows), width)
+
+    def test_a2_4_live_paused_and_a_long_login_on_fixtures(self):
+        long = "accountant-ee-blueteam-ou"
+        three = "2026-10-09T11:02:00Z"
+        rows = self.title(self.ux(long), status(snapshot=True, oldest=three), 40)
+        self.assertEqual(rows[:2], ["snapshot · 3 min ago", long])
+        self.assertTrue(rows[2].startswith("@ develop-qzapp"), rows)
+        rows = self.title(self.ux(long), status(focused=False, oldest=three), 40)
+        self.assertEqual(rows[:2], ["PAUSED · 3 min ago", long])
+        rows = self.title(self.ux(), status(from_cache=True, oldest=three), 40)
+        self.assertEqual(rows[0], "ux-designer-01 · live · cached 3 min ago")
+        self.assertEqual(vr.cells(rows[0]), 40)
+        rows = self.title(self.ux(long), status(snapshot=True, oldest=three), 20)
+        self.assertEqual(rows[:2], ["snapshot · 3 min ago", "accountant-ee-bl…-ou"], "cut in its middle")
+        self.assertIn("(jobs not read)", rows, "the reason whole, on a line of its own")
+
+    def test_the_short_form_of_the_status_words(self):
+        three = "2026-10-09T11:02:00Z"
+        for kw, long, short in ((dict(), "live · oldest value 3 min ago", "live · 3 min ago"),
+                                (dict(snapshot=True), "snapshot · oldest value 3 min ago", "snapshot · 3 min ago"),
+                                (dict(focused=False), "PAUSED · oldest value 3 min ago", "PAUSED · 3 min ago"),
+                                (dict(from_cache=True), "live · from cache, 3 min ago", "live · cached 3 min ago"),
+                                (dict(snapshot=True, from_cache=True), "snapshot · from cache, 3 min ago",
+                                 "snapshot · cached 3 min ago"),
+                                (dict(focused=False, from_cache=True), "PAUSED · from cache, 3 min ago",
+                                 "PAUSED · cached 3 min ago"),
+                                (dict(oldest=None), "live · nothing read yet", "live · nothing read yet")):
+            st = status(**{"oldest": three, **kw})
+            self.assertEqual(vr.status_words(st, " · ", False), long)
+            self.assertEqual(vr.status_words(st, " · ", True), short)
+
+    def test_a_login_is_cut_only_in_its_middle_keeping_its_end(self):
+        self.assertEqual(vr.cut_name("accountant-ee-blueteam-ou", 20), "accountant-ee-bl…-ou")
+        self.assertEqual(vr.cut_name("rust-ui-dev-01", 9), "rust-…-01")
+        self.assertEqual(vr.cut_name("rust-ui-dev-01", 14), "rust-ui-dev-01")
+
+    def test_line_1_gives_up_the_hint_the_tail_the_long_words_then_the_host(self):
         a = vr.Agent("a-very-long-login-name-01", "develop-qzapp", "agent", dict(FULL))
-        for st, words in ((status(snapshot=True), "snapshot · oldest value 4 min ago"),
-                          (status(), "live · oldest value 4 min ago")):
-            whole = texts(vr.agent_lines(a, vr.Samples(), st, 0, 200, None)[0])[0]
-            self.assertEqual(whole, f"a-very-long-login-name-01 @ develop-qzapp · {words}")
-            row = texts(vr.agent_lines(a, vr.Samples(), st, 0, 60, None)[0])[0]
-            self.assertTrue(row.endswith(f" @ develop-qzapp · {words}"), row)
-            self.assertTrue(row.startswith("a-very-") and row.index("…") < row.index(" @ "), row)
-            self.assertLessEqual(vr.cells(row), 60)
         paused = status(focused=False, fetching=("jobs",))
-        row = texts(vr.agent_lines(a, vr.Samples(), paused, 0, 95, None)[0])[0]
-        self.assertEqual(row, "PAUSED · oldest value 4 min ago · a-very-long-login-name-01 @ develop-qzapp"
-                              " · reading jobs", "the hint goes first, before the reading tail")
-        row = texts(vr.agent_lines(a, vr.Samples(), paused, 0, 80, None)[0])[0]
-        self.assertEqual(row, "PAUSED · oldest value 4 min ago · a-very-long-login-name-01 @ develop-qzapp",
-                         "then the reading tail, before the title is cut")
-        row = texts(vr.agent_lines(a, vr.Samples(), paused, 0, 40, None)[0])[0]
-        self.assertTrue(row.startswith("PAUSED · oldest value 4 min ago"), row)
-        self.assertLessEqual(vr.cells(row), 40)
+        row = lambda st, w: texts(vr.agent_lines(a, vr.Samples(), st, 0, w, None)[0])[0]
+        self.assertEqual(row(paused, 95), "PAUSED · oldest value 4 min ago · a-very-long-login-name-01 @ develop-qzapp"
+                                          " · reading jobs", "the hint goes first, before the reading tail")
+        self.assertEqual(row(paused, 80), "PAUSED · oldest value 4 min ago · a-very-long-login-name-01 @ develop-qzapp",
+                         "then the reading tail")
+        self.assertEqual(row(paused, 70), "PAUSED · 4 min ago · a-very-long-login-name-01 @ develop-qzapp",
+                         "then the long status words")
+        self.assertEqual(row(paused, 50), "PAUSED · 4 min ago · a-very-long-login-name-01", "then the host")
+        self.assertEqual(row(paused, 40), "PAUSED · 4 min ago", "then the login")
+        self.assertEqual(row(status(snapshot=True), 60), "a-very-long-login-name-01 · snapshot · 4 min ago")
+        self.assertEqual(row(status(snapshot=True), 15), "snapshot · 4 m…", "narrower than the words: cut last")
 
 
 class LineFit(unittest.TestCase):

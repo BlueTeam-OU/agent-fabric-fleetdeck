@@ -18,7 +18,8 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
-                         status_line, tokens_total, wrap_cells, sep, said_whole, cause_of, Title, MORE_IN_SECTIONS)
+                         status_line, tokens_total, wrap_cells, sep, said_whole, cause_of, MORE_IN_SECTIONS,
+                         Step, cut_name, flow, leading_steps, line_cells, ordered_line_one)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -551,15 +552,48 @@ def words(value) -> str:
     return clean(" ".join(value.split())) if isinstance(value, str) and value.strip() else NONE
 
 
-def job_title(login: str, host: str, job_id: str, state: str, priority: str | None, j: str) -> Title:
-    """Spec C2's title, in the pieces a narrow pane gives up: the priority
-    first, then the host (the agent view names it); login, job id and
-    state are what is cut from the end after that. A closed-only job has
-    no priority piece: its list keeps none, and `?` would read as failed."""
-    pieces = [(login, 0), (f" @ {host}", 2), (f"{j}{job_id}", 0), (f"{j}{state}", 0)]
-    if priority is not None:
-        pieces.append((f"{j}{priority}", 1))
-    return Title(tuple(pieces))
+def job_title_lines(login: str, host: str, job_id: str, state: str, priority: str | None, title: str | None,
+                    st: Status, width: int, j: str) -> list[Line]:
+    """Spec C2's title lines. Line 1 gives up, whole and in this order:
+    the paused hint, the reading tail, the priority, the host (the agent
+    view names it), the long status words; then the login moves to line
+    2, then the state, then the job id. A job id names a job only with
+    its login, so the login moves down whole rather than being cut, and
+    the job id and state stay on line 1 longest: they tell this screen
+    from the next. Line 2 is what moved, each part on the line before it
+    where it fits and on a new line where not, then ` · ` and the job's
+    title, wrapped whole. A closed-only job has no priority piece: its
+    list keeps none, and `?` would read as failed."""
+    login, at = clean(login), f" @ {clean(host)}"
+    rest = f"{j}{job_id}{j}{state}"
+    prio = f"{j}{priority}" if priority is not None else ""
+    droppable = ([f"{login}{at}{rest}"] if prio else []) + [f"{login}{rest}"]
+    steps = [*leading_steps(f"{login}{at}{rest}{prio}", droppable, len(droppable)),
+             Step(f"{job_id}{j}{state}", (login,)), Step(job_id, (login, state)),
+             Step("", (login, job_id, state))]
+    line1, step = ordered_line_one(steps, st, width, j)
+    out: list[Line] = [line1]
+    below: list[Line] = []
+    style = line1[0][1]
+    for piece in step.moved:
+        flow(below, [(cut_name(piece, width) if piece == login else piece, style)], j, width)
+    words_ = title.split() if title else []
+    if below and words_:
+        # The title goes on after what moved down, as many words as fit
+        # there, and wraps whole under it.
+        room = width - line_cells(below[-1]) - cells(j)
+        taken: list[str] = []
+        while words_ and cells(" ".join(taken + words_[:1])) <= room:
+            taken.append(words_.pop(0))
+        if taken:
+            below[-1] = below[-1] + [(j, style), (" ".join(taken), NORMAL)]
+        if words_ and taken:
+            # Every line after the title's first is indented, as when nothing moved.
+            below += [[("  " + part, NORMAL)] for part in wrap_cells(" ".join(words_), max(1, width - 2))]
+        elif words_:
+            below += [[(part, NORMAL)] for part in wrap_cells(" ".join(words_), width, indent="  ")]
+        return out + below
+    return out + below + [[(part, NORMAL)] for part in wrap_cells(" ".join(words_), width, indent="  ")]
 
 
 def open_list_line(jobs_rec: dict | None, source: dict | None) -> tuple[str, str]:
@@ -589,10 +623,10 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
     j = job or {}
     state = words(j.get("state")) if job else NOT_READ
     priority = None if job and closed else words(j.get("priority")) if job else NOT_READ
-    top = [status_line(job_title(login, host, job_id, state, priority, j_), st, width, ascii_only),
+    top = [*job_title_lines(login, host, job_id, state, priority, words(j.get("title")) if job else None,
+                            st, width, j_),
            *banner_lines(causes, width, MORE_IN_SECTIONS)]
     if job is not None:
-        top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
         source = closed_rec if closed else jobs_rec
         # No banner can stand above a found job: its own list was read, so at
         # most one list failed, and a banner needs two. The why that bears on

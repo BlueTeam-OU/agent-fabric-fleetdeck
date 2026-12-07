@@ -852,33 +852,69 @@ MORE_ON_BOARD = "Enter on an agent says each whole"
 MORE_ON_HOSTS = "each host's block says it whole"
 
 
-def banner_causes(causes: dict[str, list[str]]) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+def banner_causes(causes: dict[str, list[str]], limit: int = BANNERS_MAX
+                  ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """(the causes drawn as banners, the rest), in shared_causes' order."""
     items = list(causes.items())
-    return dict(items[:BANNERS_MAX]), dict(items[BANNERS_MAX:])
+    return dict(items[:limit]), dict(items[limit:])
 
 
-def banner_lines(causes: dict[str, list[str]], width: int, more_where: str = MORE_IN_SECTIONS) -> list[Line]:
-    """The first two shared causes, each whole with the sections it blocks
-    and, where the deck knows it, what to do: at most three lines a cause,
-    the third cut with `…` past that. Past two, one line for the rest.
-    Drawn in FAILED, and each starts with `not read:`, so it reads
-    without colour."""
-    shown, more = banner_causes(causes)
+# A banner's usual height. Past it the sections become their count; the
+# cause and the remedy are never cut, so a narrow pane takes more lines.
+BANNER_LINES = 3
+# A body shorter than this under the banners is a pane the banners fill.
+BODY_LEAST = 3
+
+
+def blocked_forms(names: list[str]) -> list[str]:
+    """The sections a cause blocks, named, then counted where the count is
+    shorter: `It blocks 1 section` is longer than `It blocks jobs` and
+    says less."""
+    count = f"{len(names)} section{'' if len(names) == 1 else 's'}"
+    return [and_list(names)] + [count] * (cells(count) < cells(and_list(names)))
+
+
+def banner_lines(causes: dict[str, list[str]], width: int, more_where: str = MORE_IN_SECTIONS,
+                 limit: int = BANNERS_MAX) -> list[Line]:
+    """The first `limit` shared causes, each whole with the sections it
+    blocks and, where the deck knows it, what to do; past the banners, one
+    line for the rest. A banner wraps whole in three lines; past three its
+    sections become their count, and past that it takes the lines it
+    needs: what failed and what to do are never cut (spec 10). Drawn in
+    FAILED, and each starts with `not read:`, so it reads without colour."""
+    shown, more = banner_causes(causes, limit)
     out: list[Line] = []
     for cause, names in shown.items():
-        text = f"not read: {cause.rstrip('.')}. It blocks {and_list(names)}."
-        if remedy_of(cause):
-            text += f" {remedy_of(cause)}"
+        remedy = f" {remedy_of(cause)}" if remedy_of(cause) else ""
+        parts: list[str] = []
         # No indent: three lines then hold the known cause and its remedy
         # whole at 80 columns, and each cause starts its own `not read:`.
-        parts = wrap_cells(clean(text), max(1, width))
-        if len(parts) > 3:
-            parts = parts[:2] + [fit(" ".join([parts[2]] + [p.strip() for p in parts[3:]]), width)]
+        for blocked in blocked_forms(names):
+            parts = wrap_cells(clean(f"not read: {cause.rstrip('.')}. It blocks {blocked}.{remedy}"), max(1, width))
+            if len(parts) <= BANNER_LINES:
+                break
         out += [[(part, FAILED)] for part in parts]
     if more:
         out += [[(part, FAILED)] for part in more_line(more, width, more_where)]
     return out
+
+
+def placed_banners(causes: dict[str, list[str]], width: int, height: int | None, around: int,
+                   more_where: str) -> tuple[list[Line], list[Line], int]:
+    """(banner lines under the title, banner lines at the top of the body,
+    how many causes are banners). A pane where the title lines, two
+    banners and the rest (`around` lines) leave the body fewer than three
+    lines draws one banner and counts the other in the line after it;
+    where one still leaves fewer, it is drawn whole as the body's first
+    lines and scrolls with it, so nothing is cut and every section can
+    still be reached (spec 10)."""
+    if height is None:
+        return banner_lines(causes, width, more_where), [], BANNERS_MAX
+    for limit in (BANNERS_MAX, 1):
+        lines = banner_lines(causes, width, more_where, limit)
+        if height - around - len(lines) >= BODY_LEAST:
+            return lines, [], limit
+    return [], banner_lines(causes, width, more_where, 1), 1
 
 
 def more_line(more: dict[str, list[str]], width: int, where: str) -> list[str]:
@@ -890,7 +926,7 @@ def more_line(more: dict[str, list[str]], width: int, where: str) -> list[str]:
     n = len(more)
     head = f"not read: {n} more cause{'s' if n > 1 else ''} also block{'' if n > 1 else 's'}"
     parts: list[str] = []
-    for blocked in (and_list(names), f"{len(names)} sections"):
+    for blocked in blocked_forms(names):
         parts = wrap_cells(clean(f"{head} {blocked}; {where}"), max(1, width))
         if len(parts) <= 2:
             break
@@ -983,18 +1019,6 @@ def sep(ascii_only: bool) -> str:
     return " | " if ascii_only else " · "
 
 
-@dataclass(frozen=True)
-class Title:
-    """A status line's title in pieces, for a screen that gives them up in
-    an order rather than cutting its line's end (spec C2's title line, A2).
-    `pieces` are (text, drop): a drop of 0 is kept, and the others go
-    whole, 1 first. Then the piece at `squeeze`, if any, is cut from its
-    end before the rest of the title is (the agent view's login before
-    its host), and last the title from its end."""
-    pieces: tuple[tuple[str, int], ...]
-    squeeze: int | None = None
-
-
 def cut_end(text: str, width: int) -> str:
     """`fit` that can leave only the mark: a piece cut to one cell still
     says it was there, where fit's first character would read as whole."""
@@ -1005,76 +1029,132 @@ def cut_end(text: str, width: int) -> str:
     return "" if width <= 0 else "…" if width == 1 else take(text, width - 1).rstrip() + "…"
 
 
-def title_text(t: Title, room: int) -> str:
-    pieces = [(clean(text), drop) for text, drop in t.pieces]
-    for rank in sorted({d for _, d in pieces if d}):
-        if cells("".join(p for p, _ in pieces)) <= room:
+def tail_cells(text: str, n: int) -> str:
+    """The shortest suffix of `text` holding `n` cells or more."""
+    out, used = "", 0
+    for c in reversed(text):
+        if used >= n:
             break
-        pieces = [(p, d) if d != rank else ("", d) for p, d in pieces]
-    texts = [p for p, _ in pieces]
-    if cells("".join(texts)) > room and t.squeeze is not None:
-        rest = cells("".join(texts)) - cells(texts[t.squeeze])
-        if room - rest >= 2:
-            texts[t.squeeze] = cut_end(texts[t.squeeze], room - rest)
-        else:
-            # No room for a character of it: it goes whole, and the rest
-            # keeps its own word (`@ develop-qzapp`, still read as a host),
-            # where `… @ dev…` would spend two cells on a mark for nobody.
-            texts[t.squeeze] = ""
-            texts[t.squeeze + 1:] = ["".join(texts[t.squeeze + 1:]).lstrip()]
-    return cut_end("".join(texts), room)
+        out, used = c + out, used + char_cells(c)
+    return out
 
 
-def status_line(title: str | Title, st: Status, width: int, ascii_only: bool = False) -> Line:
-    j = sep(ascii_only)
+# Logins differ from their siblings at their end (spec finding 19:
+# `language-culture-en`, `-ge`; `rust-ui-dev-01`, `-02`), so a cut keeps it.
+NAME_KEEPS = 3
+
+
+def cut_name(text: str, width: int) -> str:
+    """A login or a host fitted to `width`: whole while it fits, otherwise
+    cut in its middle, marked `…`, keeping its last three cells
+    (`accountant-ee-bl…-ou`). A login cut from its end can name two
+    agents (spec A2)."""
+    if cells(text) <= width:
+        return text
+    end = tail_cells(text, NAME_KEEPS)
+    room = width - 1 - cells(end)
+    return take(text, room) + "…" + end if room >= 1 else cut_end(text, width)
+
+
+def status_words(st: "Status", j: str, short: bool) -> str:
+    """The mode and how old what is shown is. The short form drops the
+    words around the age and keeps what tells the six states apart (spec
+    C2's table): `snapshot · 3 min ago`, `live · cached 3 min ago`."""
+    paused = not st.snapshot and st.focused is not True
+    mode = "PAUSED" if paused else "snapshot" if st.snapshot else "live"
+    if not st.oldest:
+        return f"{mode}{j}nothing read yet"
+    when = age(st.oldest, st.now)
     if st.from_cache:
-        when = f"from cache, {age(st.oldest, st.now)}" if st.oldest else "nothing read yet"
-    else:
-        when = f"oldest value {age(st.oldest, st.now)}" if st.oldest else "nothing read yet"
+        return f"{mode}{j}{'cached ' if short else 'from cache, '}{when}"
+    return f"{mode}{j}{when}" if short else f"{mode}{j}oldest value {when}"
+
+
+@dataclass(frozen=True)
+class Step:
+    """One step of a title line's order (spec A2, C2): the title left on
+    line 1 ("" for the status words alone), what has moved below it in
+    its order there, and whether the paused hint, the reading tail and
+    the long status words are still drawn. A screen lists its steps; the
+    first whose line 1 fits is drawn, so each width has one result."""
+    title: str
+    moved: tuple[str, ...] = ()
+    hint: bool = False
+    tail: bool = False
+    short: bool = True
+
+
+def ordered_line_one(steps: list[Step], st: "Status", width: int, j: str) -> tuple[Line, Step]:
+    """Line 1 of an ordered title, and the step it was drawn at. A paused
+    view leads with PAUSED and the age, then the title, then the hint
+    (F13); otherwise the title, then the status words. The age never
+    leaves the line: the status words are cut from their end only on a
+    pane narrower than they are, at the last step, where nothing else is
+    left on it (spec section 2)."""
+    paused = not st.snapshot and st.focused is not True
+    style = WARN if paused else BOLD
+    hint = f"{j}{'not focused' if st.focused is False else 'press a key to go live'}" if paused else ""
     tail = f"{j}reading {', '.join(st.fetching)}" if st.fetching else ""
-    if isinstance(title, Title):
-        return ordered_status_line(title, st, width, j, when, tail)
-    if st.snapshot:
-        return [(fit(f"{title}{j}snapshot{j}{when}{tail}", width), BOLD)]
-    if st.focused is True:
-        return [(fit(f"{title}{j}live{j}{when}{tail}", width), BOLD)]
+
+    def text(s: Step) -> str:
+        words = status_words(st, j, s.short)
+        h, t = hint if s.hint else "", tail if s.tail else ""
+        if not s.title:
+            return f"{words}{h}{t}"
+        return f"{words}{j}{s.title}{h}{t}" if paused else f"{s.title}{j}{words}{t}"
+
+    for s in steps:
+        if cells(text(s)) <= width:
+            return [(text(s), style)], s
+    last = steps[-1]
+    return [(cut_end(text(last), width), style)], last
+
+
+def leading_steps(title: str, droppable: list[str], short_at: int) -> list[Step]:
+    """The steps every ordered title starts with: the paused hint, the
+    reading tail, then each of `droppable` (the title with one more piece
+    left out, in the order they go), and the status words' short form
+    taken once `short_at` of those are gone and kept at every later step
+    (spec C2: `once a line takes the short form, the later steps keep
+    it`)."""
+    steps = [Step(title, hint=True, tail=True, short=False), Step(title, tail=True, short=False),
+             Step(title, short=False)]
+    for i, t in enumerate([title, *droppable]):
+        if i:
+            steps.append(Step(t, short=i > short_at))
+        if i == short_at:
+            steps.append(Step(t))
+    return steps
+
+
+def flow(lines: list[Line], piece: Line, joint: str, width: int) -> None:
+    """`piece` after the last of `lines`, joined by `joint`, where it fits
+    there; otherwise it starts a new line, whole (spec A2, below line 1)."""
+    if lines and line_cells(lines[-1]) + cells(joint) + line_cells(piece) <= width:
+        lines[-1] = lines[-1] + [(joint, lines[-1][-1][1])] + piece
+    else:
+        lines.append(list(piece))
+
+
+def line_cells(line: Line) -> int:
+    return sum(cells(t) for t, _ in line)
+
+
+def status_line(title: str, st: Status, width: int, ascii_only: bool = False) -> Line:
+    """A screen's status line with its title cut from its end. The agent
+    view and job detail give up parts in an order instead
+    (ordered_line_one)."""
+    j = sep(ascii_only)
+    words = status_words(st, j, short=False)
+    tail = f"{j}reading {', '.join(st.fetching)}" if st.fetching else ""
+    if st.snapshot or st.focused is True:
+        return [(fit(f"{title}{j}{words}{tail}", width), BOLD)]
     # A paused view leads with it, and with how old what it shows is: after
     # the title, a 13-hour-old board read as the fleet now (2026-10-14). The
     # title comes next and the hint last, so a narrow pane cuts the hint,
     # never whose view this is.
     how = "not focused" if st.focused is False else "press a key to go live"
-    return [(fit(f"PAUSED{j}{when}{j}{title}{j}{how}{tail}", width), WARN)]
-
-
-def ordered_status_line(title: Title, st: Status, width: int, j: str, when: str, tail: str) -> Line:
-    """A status line that gives up its parts whole, in spec C2's order:
-    the paused hint, the reading tail, the title's droppable pieces, then
-    the title cut from its end. The status words (live or snapshot, or
-    PAUSED, and the age) are what a person judges every number by, so
-    they are cut only on a pane narrower than they are alone: the title
-    is gone by then, so the line left is they, cut from its end."""
-    paused = not st.snapshot and st.focused is not True
-    words = f"PAUSED{j}{when}" if paused else f"{'snapshot' if st.snapshot else 'live'}{j}{when}"
-    hint = f"{j}{'not focused' if st.focused is False else 'press a key to go live'}" if paused else ""
-
-    def line(name: str, hint: str, tail: str) -> str:
-        if not name:
-            return f"{words}{hint}{tail}"
-        return f"{words}{j}{name}{hint}{tail}" if paused else f"{name}{j}{words}{tail}"
-
-    style = WARN if paused else BOLD
-    whole = title_text(title, 10 ** 6)
-    for shown in (line(whole, hint, tail), line(whole, "", tail)):
-        if cells(shown) <= width:
-            return [(shown, style)]
-    room = width - cells(line("", "", "")) - cells(j)
-    # Two cells: a character and the mark. A title cut to the mark alone
-    # says nothing of whose screen this is, and takes the joint's room.
-    if room >= 2:
-        return [(line(title_text(title, room), "", ""), style)]
-    # By now the title is cut to nothing, so the line is the status words,
-    # cut from their end only on a pane narrower than they are.
-    return [(cut_end(words, width), style)]
+    return [(fit(f"{words}{j}{title}{j}{how}{tail}", width), WARN)]
 
 
 def oldest_at(records) -> str | None:
@@ -1116,21 +1196,27 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     # Every shared cause, banner or not, is pointed at from the footer: a
     # cause of two sections or more is never cut into a footer line.
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
-    top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only),
-           *banner_lines(causes, width, MORE_ON_BOARD), board_header(cols)]
     footer = [host_line(h, r, causes) for h, r in sorted(hosts.items())]
     footer += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes)
     if notice:
         footer.append([(fit(notice, width), BOLD)])
     footer.append([(fit(BOARD_KEYS, width), DIM)])
-    room = max(1, len(agents) if height is None else height - len(top) - len(footer))
+    above, inside, _ = placed_banners(causes, width, height, 2 + len(footer), MORE_ON_BOARD)
+    top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
+    body = inside + [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
+    if not agents:
+        body = inside + [[("  no placed agents in the hosts registry", DIM)]]
+    room = max(1, len(body) if height is None else height - len(top) - len(footer))
     first = 0
     if agents and selected is not None:
+        # Banners in the body scroll with the rows: the selection is kept in
+        # view, the banners shown above it while they fit with it, and the
+        # window never starts inside a banner, whose tail alone reads as
+        # a cause of its own.
         selected = max(0, min(selected, len(agents) - 1))
-        first = min(max(0, selected - room + 1), max(0, len(agents) - room))
-    rows = [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)][first: first + room]
-    if not agents:
-        rows = [[("  no placed agents in the hosts registry", DIM)]]
+        at = len(inside) + selected
+        first = 0 if at + 1 <= room else max(len(inside), min(at - room + 1, len(body) - room))
+    rows = body[first: first + room]
     rows += [[("", NORMAL)]] * (room - len(rows))
     return [clip(line, width) for line in (top + rows + footer)][:height]
 
@@ -1216,8 +1302,12 @@ def wrap_cells(text: str, width: int, indent: str = "") -> list[str]:
                 # It fits the width but not beside the indent: this line
                 # goes without the indent rather than over the width.
                 lead, room = "", width
-            # At least one character, so the word always shrinks.
+            # At least one character, so the word always shrinks. A path is
+            # broken after its last `/` that fits, where it has one, so each
+            # line holds whole path parts (spec 10: broken, never cut).
             head = take(word, room) or word[0]
+            if head != word and "/" in head:
+                head = head[:head.rindex("/") + 1]
             lines.append(lead + head)
             word = word[len(head):]
             if not word:
@@ -1476,37 +1566,87 @@ def project_and_reason(a: Agent) -> tuple[str, str]:
     return project, ""
 
 
-def where_line(a: Agent, width: int, ascii_only: bool = False) -> str:
-    """The agent view's line 2 at `width`: the reason in parentheses says
-    whether the project is the job's at all, so it is kept whole; the
-    project name is cut first, then the role (spec A2)."""
+def where_piece(role: str, project: str, reason: str, room: int, j: str) -> str | None:
+    """`<role> · <project> (<reason>)` in `room` cells, or None: the
+    project is cut from its end first, only as far as needed and never
+    below two cells and `…` (`ag…`), then the role the same way. The
+    reason says whether the project is the job's at all, so it is never
+    cut, and a role or project is never dropped whole (spec A2)."""
+    reason = f" {reason}" if reason else ""
+
+    def text() -> str:
+        return role + j + project + reason
+
+    for name in ("project", "role"):
+        over = cells(text()) - room
+        if over <= 0:
+            break
+        value = project if name == "project" else role
+        cut = cut_end(value, max(cells(value) - over, 3))
+        project, role = (cut, role) if name == "project" else (project, cut)
+    return text() if cells(text()) <= room else None
+
+
+def agent_where(a: Agent) -> tuple[str, str, str]:
+    """(role, project, reason) of line 2: the reason only where there is one."""
     role = clean(str((ok_data(a.sections.get("states")) or {}).get("role") or NONE))
     project, reason = project_and_reason(a)
-    project, reason, j = clean(str(project)), f" {reason}" if reason else "", sep(ascii_only)
-    if cells(role + j + project + reason) <= width:
-        return role + j + project + reason
-    project = cut_end(project, max(1, width - cells(role + j + reason)))
-    role = cut_end(role, max(1, width - cells(j + project + reason)))
-    return cut_end(role + j + project + reason, width)
+    return role, clean(str(project)), reason
+
+
+def where_line(a: Agent, width: int, ascii_only: bool = False) -> str:
+    """The where-piece on a line of its own, where it fits one."""
+    role, project, reason = agent_where(a)
+    j = sep(ascii_only)
+    return where_piece(role, project, reason, width, j) or cut_end(f"{role}{j}{project} {reason}".rstrip(), width)
+
+
+def agent_title_lines(a: Agent, st: Status, width: int, ascii_only: bool = False) -> list[Line]:
+    """The agent view's title lines (spec A2). Line 1 names whose screen
+    it is, so the login is never cut while the line can give up anything
+    else: the hint, the reading tail, the long status words, then the
+    host moves below it, then the login. Below line 1 the login, `@
+    <host>` and the where-piece follow in that order, each on the line
+    before it where it fits there and on a new line where not."""
+    j = sep(ascii_only)
+    login, host = clean(a.login), f"@ {clean(a.host)}"
+    steps = [*leading_steps(f"{login} {host}", [], 0), Step(login, (host,)), Step("", (login, host))]
+    line1, step = ordered_line_one(steps, st, width, j)
+    out: list[Line] = [line1]
+    below: list[Line] = []
+    style = line1[0][1]
+    for piece in step.moved:
+        # A login is cut only on a pane narrower than it alone, in its middle.
+        flow(below, [(cut_name(piece, width), style)], " ", width)
+    role, project, reason = agent_where(a)
+    room = width - line_cells(below[-1]) - cells(j) if below else -1
+    after = where_piece(role, project, reason, room, j) if room > 0 else None
+    if after is not None:
+        below[-1] = below[-1] + [(j, DIM), (after, DIM)]
+        return out + below
+    alone = where_piece(role, project, reason, width, j)
+    if alone is not None:
+        return out + below + [[(alone, DIM)]]
+    # A line too narrow for the floor with its reason: the reason goes to
+    # the next line, wrapped whole at its spaces, never cut.
+    head = where_piece(role, project, "", width, j) or cut_end(role + j + project, width)
+    return out + below + [[(head, DIM)]] + [[(part, DIM)] for part in wrap_cells(reason, width)]
 
 
 def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int, height: int | None,
                 keys: str = AGENT_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
     """The agent view and the scroll it was drawn at, clamped to the body.
     A height of None is as tall as the body."""
-    # The login and whether this is live come first (paused: PAUSED, the
-    # age, then the login). On a narrow overlay the login is cut before
-    # the host (A2: the host at first sight), and the status words last.
     causes = shared_causes((name, rec.get("why") or "no answer") for name in AGENT_SECTIONS
                            if failed(rec := a.sections.get(name)))
-    shown, more = banner_causes(causes)
-    # The banner goes under both title lines: line 2 is the title's, who
-    # and where, and A2 keeps it there.
-    title = Title(((a.login, 0), (f" @ {a.host}", 0)), squeeze=0)
-    top = [status_line(title, st, width, ascii_only), [(where_line(a, width, ascii_only), DIM)],
-           *banner_lines(causes, width, MORE_IN_SECTIONS)]
+    # The banners go under the last title line: the title lines say whose
+    # screen and where, and A2 keeps them together.
+    title = agent_title_lines(a, st, width, ascii_only)
     footer = [[(fit(keys, width), DIM)]]
-    body = agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more))
+    above, inside, limit = placed_banners(causes, width, height, len(title) + len(footer), MORE_IN_SECTIONS)
+    top = title + above
+    shown, more = banner_causes(causes, limit)
+    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more))
     room = max(1, len(body) if height is None else height - len(top) - len(footer))
     scroll = max(0, min(scroll, len(body) - room))
     shown = body[scroll: scroll + room]

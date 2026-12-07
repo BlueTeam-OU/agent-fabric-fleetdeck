@@ -352,36 +352,56 @@ class JobDetail(unittest.TestCase):
         self.assertEqual(ascii_rows[0], "a @ h | j39 | done | snapshot | oldest value 4 min ago")
         self.assertFalse(any(set(r) & set("·─") for r in ascii_rows))
 
-    def test_c6_the_status_words_are_whole_on_line_one_down_to_their_own_width(self):
+    def test_c6_line_one_gives_up_parts_whole_and_the_login_moves_down(self):
         words = "snapshot · oldest value 4 min ago"
         reading = status(snapshot=True, fetching=("jobs",))
-        for st in (status(snapshot=True), reading):
-            for width in (40, 80, 200):
-                first = [vr.line_text(line) for line in rr.job_lines(
-                    "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, st, width)][0]
-                self.assertIn(words, first, width)
-                self.assertLessEqual(vr.cells(first), width)
-                if "reading" in first:
-                    self.assertGreater(first.index("reading"), first.index(words), "the tail comes after them")
-        rows = lambda width, st=status(snapshot=True): [vr.line_text(line) for line in rr.job_lines(
-            "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, st, width)][0]
-        self.assertEqual(rows(200, reading), f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}"
-                                             " · reading jobs")
-        self.assertEqual(rows(100, reading), f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}",
+        rows = lambda width, st=status(snapshot=True), login="architect-cto-01": [vr.line_text(line) for line in rr.job_lines(
+            login, "develop-qzapp", "j40", JOBS, CLOSED, st, width)]
+        self.assertEqual(rows(200, reading)[0], f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}"
+                                                " · reading jobs")
+        self.assertEqual(rows(100, reading)[0], f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}",
                          "the reading tail goes before the title gives anything up")
-        self.assertEqual(rows(83), f"architect-cto-01 @ develop-qzapp · j40 · active · {words}", "the priority first")
-        self.assertEqual(rows(70), f"architect-cto-01 · j40 · active · {words}", "then the host")
-        self.assertEqual(rows(60), f"architect-cto-01 · j40… · {words}", "then the title from its end")
-        self.assertEqual(rows(40), f"arc… · {words}")
-        self.assertEqual(rows(34), words, "no room for a title: the status words alone")
-        self.assertEqual(rows(20), "snapshot · oldest v…", "narrower than the words: they are cut last")
-        paused = status(focused=False, fetching=("jobs",))
-        self.assertEqual(rows(110, paused), "PAUSED · oldest value 4 min ago · architect-cto-01 @ develop-qzapp · j40 · "
-                                            "active · normal · reading jobs", "the paused hint goes first")
-        self.assertTrue(rows(40, paused).startswith("PAUSED · oldest value 4 min ago · "))
+        self.assertEqual(rows(83)[0], f"architect-cto-01 @ develop-qzapp · j40 · active · {words}", "the priority first")
+        self.assertEqual(rows(70)[0], f"architect-cto-01 · j40 · active · {words}", "then the host")
+        self.assertEqual(rows(60)[0], "architect-cto-01 · j40 · active · snapshot · 4 min ago", "then the long words")
+        self.assertEqual(rows(40)[:2], ["j40 · active · snapshot · 4 min ago",
+                                        "architect-cto-01 · Fleet Deck R1:"], "then the login moves down")
+        self.assertEqual(rows(32)[:2], ["j40 · snapshot · 4 min ago", "architect-cto-01 · active"],
+                         "then the state")
+        self.assertEqual(rows(24)[:3], ["snapshot · 4 min ago", "architect-cto-01 · j40", "active · Fleet Deck R1:"],
+                         "then the job id: line 1 is the status words alone")
+        self.assertEqual(rows(15)[0], "snapshot · 4 m…", "narrower than the words: they are cut last")
+        for width in range(20, 201):
+            drawn = rows(width)
+            top = "\n".join(drawn[:4])
+            for whole in ("architect-cto-01", "j40", "active"):
+                self.assertIn(whole, top, width)
+            self.assertNotIn("…", top, width)
+            self.assertTrue(all(vr.cells(r) <= width for r in drawn), width)
+        paused = status(focused=False, oldest="2026-10-09T11:02:00Z")
+        self.assertEqual(rows(40, paused, "ux-designer-01")[:2],
+                         ["PAUSED · 3 min ago · j40 · active", "ux-designer-01 · Fleet Deck R1:"])
+        self.assertEqual(rows(28, paused, "ux-designer-01")[:2],
+                         ["PAUSED · 3 min ago · j40", "ux-designer-01 · active"])
+        self.assertTrue(rows(40, paused)[0].startswith("PAUSED · 3 min ago"))
         ascii_first = [vr.line_text(line) for line in rr.job_lines(
             "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 70, True)][0]
         self.assertEqual(ascii_first, "architect-cto-01 | j40 | active | snapshot | oldest value 4 min ago")
+
+    def test_c2_on_a_narrow_pane_the_login_and_the_job_take_lines_whole(self):
+        rows = [vr.line_text(line) for line in rr.job_lines(
+            "ux-designer-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 20)]
+        # `ux-designer-01 · j40` is 20 cells and fits; a longer id starts its own line.
+        self.assertEqual(rows[:3], ["snapshot · 4 min ago", "ux-designer-01 · j40", "active · Fleet Deck"])
+        jobs = {**JOBS, "data": {**JOBS["data"], "jobs": {**JOBS["data"]["jobs"], "jobs": [
+            dict(j, id="j273") if j["id"] == "j40" else j for j in JOBS["data"]["jobs"]["jobs"]]}}}
+        rows = [vr.line_text(line) for line in rr.job_lines(
+            "ux-designer-01", "develop-qzapp", "j273", jobs, CLOSED, status(snapshot=True), 20)]
+        self.assertEqual(rows[:3], ["snapshot · 4 min ago", "ux-designer-01", "j273 · active"])
+        rows = [vr.line_text(line) for line in rr.job_lines(
+            "ux-designer-01", "develop-qzapp", "j40", bad("op:jobs", REFUSED), bad("op:closed", REFUSED),
+            status(snapshot=True), 40)]
+        self.assertEqual(rows[1], "ux-designer-01", "with no title read, line 2 is what moved, alone")
 
     def test_jobs_not_read_is_one_banner_and_every_section_points_at_it(self):
         refused = bad("op:jobs", "op:jobs: fabric-ctl jobs: fabric-ctl: x/y is not a host operator in "
