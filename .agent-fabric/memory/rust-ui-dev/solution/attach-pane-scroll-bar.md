@@ -5,8 +5,12 @@ topic: "attach-pane-scroll-bar"
 description: "Why a deck pane running `terminal attach` (moveto --attach) had no scroll bar, how j189 / PR #57 restores it, and how to check it live"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

@@ -5,8 +5,12 @@ topic: "deck-no-typing-into-sessions"
 description: "Why the Fleet Deck flags an agent with no inbox watch on the board instead of typing a re-arm prompt into its session"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

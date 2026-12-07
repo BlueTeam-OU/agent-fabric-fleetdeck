@@ -5,8 +5,12 @@ topic: "deck-blocked-alert-j23"
 description: Why a deck tab stays red after a permission prompt is answered, and where the blocked alert is (not) suppressed
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

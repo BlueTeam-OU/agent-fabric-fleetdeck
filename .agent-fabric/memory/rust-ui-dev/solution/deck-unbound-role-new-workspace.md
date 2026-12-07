@@ -5,8 +5,12 @@ topic: "deck-unbound-role-new-workspace"
 description: "Why FleetDeck put a new account's tab in workspace New, and why herdr cannot move it afterwards"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"
     project: herdr

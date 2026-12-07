@@ -5,8 +5,12 @@ topic: "fleetdeck-deck-cost-numbers"
 description: "What the FleetDeck deck cost before and after j167's focus-only panes, and how to measure it on this host (what auto mode refuses)"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

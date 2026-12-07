@@ -5,8 +5,12 @@ topic: "j188-deck-tabs-setting"
 description: "j188 / FleetDeck PR #56: [fleet_deck] tabs = focus|all; state of review, arming and the live read-back"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

@@ -5,8 +5,12 @@ topic: "j180-account-list-cadence"
 description: "j180 FleetDeck: moveto --list read every 60 s (ACCOUNT_LIST_REFRESH_S), map stays 10 s; PR #52; unbound-account retries had kept the list at 10 s"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

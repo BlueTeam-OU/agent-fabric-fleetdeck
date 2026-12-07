@@ -5,11 +5,15 @@ topic: "threads-carried-2026-10-12"
 description: "FleetDeck attention s2 (needs-you views) — ownership split, the view rules agreed, and where the contract lives"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr
+    working_copy: herdr
+  - agent: "rust-ui-dev-02"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
     working_copy: herdr
   - agent: "rust-ui-dev-02"
     host: "develop-qzapp"

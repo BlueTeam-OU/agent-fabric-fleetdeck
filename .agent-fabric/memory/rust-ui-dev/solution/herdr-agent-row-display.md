@@ -5,8 +5,12 @@ topic: "herdr-agent-row-display"
 description: "what a person actually reads in herdr's agent sidebar for a reported pane, and the report-metadata rules that bite"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

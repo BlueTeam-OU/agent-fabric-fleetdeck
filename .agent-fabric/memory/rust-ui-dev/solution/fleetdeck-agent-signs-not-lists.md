@@ -5,8 +5,12 @@ topic: "fleetdeck-agent-signs-not-lists"
 description: "How FleetDeck decides an ssh-agent holds the deck key (signature, not listing), and why the desktop keyring proxy never counts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-11-08"
+distilled_at: "2026-12-07"
 origin:
+  - agent: "rust-ui-dev-01"
+    host: "develop-qzapp"
+    project: "agent-fabric-fleetdeck"
+    working_copy: herdr
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
     project: herdr

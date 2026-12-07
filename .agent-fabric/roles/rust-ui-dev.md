@@ -18,7 +18,11 @@ account entered with `moveto`, and this role holds the fork beside
 InterWeave.
 
 **Yours here.** The whole fork but `.agent-fabric/`: the code, its
-tests, its CI, its packaging. Three pieces of work are the reason the
+tests, its CI, its packaging. The one exception is
+`fleet-deck/design/`, which holds ux-designer's specifications of the
+deck (its remit here). You build what those
+specs say. When a spec cannot be built as written, it goes back to
+ux-designer; it is never quietly changed. Three pieces of work are the reason the
 fork exists, in this order:
 1. **A switch for the socket API**: a config setting that turns herdr's
    socket API off, or limits it to the attached client, refusing a
