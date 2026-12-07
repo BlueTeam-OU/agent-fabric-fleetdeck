@@ -804,7 +804,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   `agent-fabric only: other repositories are not read` stays.
 - The board's PR column keeps its source today. While that source is
   agent-fabric's alone, the column's title reads `PR af`, and the
-  footer's key line says what `af` means once. A `-` there must not
+  footer's key line says what `af` means once (on a narrow pane that
+  note is the first to leave the key line, K; revised: #76 review). A `-` there must not
   read as "no PR anywhere".
 - Grouped by owner, as now. Each PR row names its repository first
   (`interweave#859`) and its job id where joined (`j250`).
@@ -949,7 +950,7 @@ more lines than today's two. On the board phase 1 built it as one line,
 `↑↓ select  Enter agent  n/N needs you  q close  ? keys`, with `s` and
 `v` listed only in `?` (kept; H4 in section 13). On a pane narrower
 than that line, it stays one line and gives up keys whole from its
-right, `? keys` never: `q close`, then `n/N needs you`, then `Enter
+right, `? keys` never: the `af` note (C5), then `q close`, then `n/N needs you`, then `Enter
 agent`, then `↑↓ select` (at 20 columns `↑↓ select  ? keys`, 17
 cells); every key stays in the `?` list (revised: #76 review; #76 cuts
 the line from its end, so from 53 columns down `? keys`, the only way
@@ -1120,26 +1121,35 @@ whole, with what to do, and no section reads as empty or "none".
 - **What gives way on a short board** (revised: #76 review). Once no
   banner is drawn and the pane is still too short for the status
   lines, the header, the footer's lines whole and one row, these give
-  way, in order, each whole (a wrapped line with all its lines):
-  1. the `?` lines, to the footer limit's tail line;
+  way, in order, each whole (a wrapped line with all its lines). A
+  second row is drawn only when all that stays fits: every line below
+  outranks an extra row (rust-ui-dev-01's Q1, REPLY 01a252ce):
+  1. the `?` lines other than the one that points, to the footer
+     limit's tail line;
   2. the host lines (A1's pinned summary, or today's host lines) past
      the first, to A1's `+<n> more hosts` line, which counts them;
   3. the tail line;
   4. the first host line and the `+<n> more hosts` line, to one line
      `<n> hosts, <k> need you: H opens Hosts` (`, <k> need you` left
      out at 0), so a host that needs the person is still counted (A1
-     item 5); it wraps whole at its spaces where the pane is narrower;
-  5. the header;
-  6. the title's lines under line 1 (A1), to the needs-you count
+     item 5); it wraps whole at its spaces where the pane is narrower,
+     and A1's narrow cut does not apply to it;
+  5. the title's lines under line 1 (A1), to the needs-you count
      alone, `<k> of <n> need you`;
-  7. the hosts line of step 4. Here A1 item 5's promise yields: no line
+  6. the hosts line of step 4. Here A1 item 5's promise yields: no line
      names a host that needs the person, and the fleet-wide `<k> of
-     <n> need you` still says someone does, with `n`/`N` to reach them.
-  What stays to the last is line 1 with the age, the needs-you count,
-  the selected row and the keys line in K's narrow form, `? keys`
-  always in it: a pane of four lines draws those four. Below four, the
-  keys line goes, then the needs-you count, then the selected row: a
-  pane of one line is line 1 with the age.
+     <n> need you` still says someone does, with `n`/`N` to reach them;
+  7. the header;
+  8. the `?` line that points, in its shortest form (`? not read (Enter
+     on an agent says why)`): while it stays, every `?` cell on screen
+     has a line that says where its cause is said.
+  What stays to the last is line 1 with the age, the needs-you count
+  (on line 1 where A1 keeps the title there, else on a line of its
+  own), the selected row and the keys line in K's narrow form, `? keys`
+  always in it. Below that, the keys line goes, then the needs-you
+  count's own line, then the selected row, so a pane of one line is
+  line 1 with the age; there no line says that anyone needs the
+  person, and `n`/`N` still reach them.
 - With a cause beyond the banners drawn (a third or more, or a second
   on a short pane), one line follows the banners (revised: phase 1):
   `not read: <n> more causes also block <sections>`, or `not read: 1
@@ -1207,6 +1217,12 @@ whole, with what to do, and no section reads as empty or "none".
       C2's drop order has moved it off, a why reads `not read on
       <host>: <cause>`, and the stale line reads `~ stale: the last
       good value; the fresh read failed on <host>: <cause>`.
+    - A stale `~` line, wherever drawn, names the host after its count
+      or agent when every agent it counts is on one host, as the
+      footer's `?` line does; the PRs view's stale caveat reads `~
+      stale, read <age> on <host>: <cause>`, and the plan view's stale
+      line `stale on <host>: <cause>` (revised: #76 review, as
+      rust-ui-dev-01 built them; proposals for language-culture).
     - The PRs view's per-agent lines: `on <host>` after the agent, as
       the footer does, since that view names no host. Its unplaced
       line has no agent: a why there that came through hostexec reads
@@ -1314,7 +1330,10 @@ the last row selected:
   agent says why)`;
 - with no banner drawn, no line past the banners is drawn;
 - line 1 with the whole age, `0 of 32 need you`, the selected row and
-  a keys line holding `? keys` are in every frame.
+  a keys line holding `? keys` are in every frame;
+- every frame with a line more than those that stay to the last holds a
+  `?` line that points (rust-ui-dev-01's Q1; at 40 columns, from 5
+  lines).
 On job detail, a fixture of a job not found, its open list read
 without it and its closed list failed, past three banner lines still
 reads `It blocks closed jobs`, never `It blocks 1 section`.
@@ -1696,6 +1715,11 @@ acceptance text, line for line.
   lines fill the pane, and the window is cut from the bottom. E.3 now
   checks the keys from 4 lines up. Whether master does the same was
   not checked.
+- #76 cuts the board's keys line from its end. `BOARD_KEYS` is 54
+  cells, so from 53 columns down `? keys`, the way to every other key,
+  is lost: seen in the 50 and 40 board snapshots, and measured with
+  the renderer's `cells()` and `fit()` by this text's review. K now
+  gives the line a narrow form.
 - The board's status line loses its age at 50 columns and below. A1
   had left it "as today", against section 2; A1 now gives its order,
   and A1.7 checks it.
@@ -1723,10 +1747,54 @@ new line splits.
    before it cuts a name (A2, A2.3).
 6. What gives way on a short board, in order (section 10).
 7. With no banner drawn, no line past the banners (section 10).
-8. E.3, A1.7 and A2.3 check them.
+8. The board's keys line keeps `? keys` at every width (K).
+9. E.3, A1.7 and A2.3 check them.
 
 **Carried, not decided here** (from the review of this text): a job
 not found draws a banner for one failed list (#76, and phase 1
 before it), which section 10's "two or more sections" did not
 cover; the count rule now names it, and C2's acceptance does not yet
 check it.
+
+## 18. Review of #76 at 7def2748 (sections 15 and 16, and the rulings)
+
+rust-ui-dev-01 built section 16 and rulings 1 and 2 on #76, head
+7def2748 (REPLY 01a252ce). I rendered it as ux-designer-01, not a host
+operator, on 2026-12-07 at about 23:30Z:
+`snapshot board --width` 200 and 80, `snapshot agent rust-ui-dev-01`
+(develop-qzapp) and `snapshot agent operator-fabric-h2` (fabric-h2) at
+80, and `snapshot hosts --width 80`; and I drove the board's renderer,
+as in section 17, at widths 80, 40 and 30 and heights 4 to 12.
+
+**Holds (E.2).**
+- No why line holds `hostexec:`, `op:` or a source identifier; the
+  headings' sources (`op:states`, `proc-local`) stay.
+- The board's second banner reads `not read on fabric-h2: Host key
+  verification failed. It blocks resources and closed jobs.`; the
+  fabric-h2 agent's view gives the same cause without the host.
+- The footer counts `? closed jobs not read for 29 agents on
+  develop-qzapp: sudo: a password is required`, the develop-qzapp
+  agents whose own view gives that cause; at 80 the shared line reads
+  `? 7 sections: not read (see top)`, and the one-section cause keeps
+  its start.
+- Hosts says `Agents not read: Host key verification failed. It blocks
+  resources.` under fabric-h2's block, whose heading names the host.
+- Ruling 1 holds as the REPLY gave it: no frame draws `see top` without
+  a banner, and the pointers wrap whole.
+
+**Differs from this text as revised by section 17, after #76 was
+built to the REPLY** (for the build on #76 or after it; rust-ui-dev-01
+decides which, with the closing review):
+- The board's status line still loses its age at 40 and 30 (A1).
+- The keys line still loses `? keys` from 53 columns down (K).
+- The short board drops the `?` lines before the host lines and gives
+  the freed line to a second row: at 40 columns and 5 lines no line
+  points at the cause (rust-ui-dev-01's Q1). Section 10's order now
+  keeps one pointing line over the header and over every extra row.
+
+**Answered.** Q2: `fabric`, `accounts` and `disk` are drawn by no
+screen, so no why names them; nothing to add. Q3: stale lines name the
+host when their agents share one; the PRs and plan stale forms are now
+in section 10; session's two sources are one section, so their shared
+cause alone is no banner, as section 10's word list says.
+
