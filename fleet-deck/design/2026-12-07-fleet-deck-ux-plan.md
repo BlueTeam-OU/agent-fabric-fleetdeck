@@ -29,6 +29,9 @@ plugin `fabric.fleet` (`herdr-plugin.toml`).** There is no rewrite and
 no new plugin. Two entries are added: a `[[panes]]` entry `hosts`, and,
 once D is ratified, an `[[actions]]` entry `shell`.
 
+**The owner ruled on 2026-12-07, in rust-ui-dev-01's session: "Python
+in place".** The reasons below are kept as the record of why.
+
 The owner asked for "the implementation in rust (they could use plugin
 or/create new rust plugin/projects)". The code conflicts with that, for
 these reasons:
