@@ -772,8 +772,9 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   active · `.
   The check is written for this login and job id; another login, state
   or id moves the steps by C2's arithmetic (a 25-cell login's line 1
-  takes the short form at 80 only with a long state and age: `j1351 ·
-  delivered` and an age of 9 cells or more).
+  takes the short form at 80 only when its job id, state and age
+  together reach 23 cells or more: `j1351 · delivered` with an age of
+  9 cells or more, `j273 · delivered` with 10).
 
 ## 6. Item D: a shell in the worktree (required; **waits on the owner ratifying an ADR-046 amendment**)
 
