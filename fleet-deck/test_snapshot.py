@@ -175,6 +175,38 @@ class NewViews(unittest.TestCase):
         self.assertIn("Created and updated", lines)
         self.assertEqual({(s, a) for s, a, *_ in fleet.asked}, {("jobs", "rust-ui-dev-02"), ("closed_jobs", "rust-ui-dev-02")})
 
+    def test_c6_job_line_one_keeps_the_status_words_whole_at_80_and_40(self):
+        words = "snapshot · oldest value 59 d ago"
+        for width in (200, 80, 40):
+            first = snap(FakeFleet(), "job", "rust-ui-dev-02", width=width, job="j40")[0]
+            self.assertIn(words, first, width)
+            self.assertLessEqual(vr.cells(first), width)
+        gate = threading.Event()
+        try:
+            held = snap(FakeFleet(hold={"closed_jobs": gate}), "job", "rust-ui-dev-02", width=200, job="j40",
+                        wait_s=0.3)[0]
+        finally:
+            gate.set()
+        self.assertTrue(held.endswith(f"{words} · reading closed_jobs"), held)
+
+    def test_a_closed_job_reads_not_kept_once_and_no_priority(self):
+        for width in (200, 80, 40):
+            lines = snap(FakeFleet(), "job", "rust-ui-dev-02", width=width, job="j39")
+            self.assertTrue(lines[0].startswith("rust-ui-dev-02") or width == 40, lines[0])
+            self.assertNotIn(" · ?", lines[0])
+            text = " ".join(" ".join(lines).split())
+            self.assertEqual(text.count("the closed jobs list does not keep it"), 1, width)
+            self.assertEqual(text.count("not kept (see Source)"), 6, width)
+
+    def test_a2_2_line_two_ends_with_the_whole_reason_ten_columns_narrower(self):
+        whole = snap(FakeFleet(fail={"jobs"}), "agent", "rust-ui-dev-02", width=200)[1]
+        self.assertTrue(whole.endswith("(jobs not read)"), whole)
+        narrow = snap(FakeFleet(fail={"jobs"}), "agent", "rust-ui-dev-02", width=len(whole) - 10)[1]
+        self.assertTrue(narrow.endswith(" (jobs not read)"), narrow)
+        self.assertLessEqual(vr.cells(narrow), len(whole) - 10)
+        self.assertTrue(snap(FakeFleet(), "agent", "rust-ui-dev-02", width=200)[1].endswith("herdr"),
+                        "one active job: its project, no reason")
+
     def test_a_job_not_listed_or_a_login_not_placed_is_refused(self):
         with self.assertRaises(LookupError) as e:
             fv.snapshot_lines(FakeFleet(), "job", "rust-ui-dev-02", 100, job="j999")

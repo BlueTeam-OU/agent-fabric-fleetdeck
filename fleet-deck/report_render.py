@@ -18,7 +18,7 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
-                         status_line, tokens_total, wrap_cells, sep)
+                         status_line, tokens_total, wrap_cells, sep, said_whole, cause_of, Title, MORE_IN_SECTIONS)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -167,7 +167,7 @@ def section_problems(agents: list[Agent], section: str, now: datetime.datetime) 
     """Why some bars are missing (`?`) and why some are marked stale (`~`),
     each said once: both can hold at once, for different agents."""
     out = []
-    whys = [r.get("why") or "no answer" for a in agents
+    whys = [said_whole(r.get("why") or "no answer") for a in agents
             if isinstance(r := a.sections.get(section), dict) and ok_data(r) is None]
     if whys:
         who = "all agents" if len(whys) == len(agents) else f"{len(whys)} agent(s)"
@@ -229,11 +229,11 @@ def plan_lines(record: dict | None, st: Status, scroll: int, width: int, height:
     if record is None:
         body.append([(f"  {UNREAD} not read yet", DIM)])
     elif ok_data(record) is None:
-        why = clean(f"not read: {record.get('why') or 'no answer'}")
+        why = clean(f"not read: {said_whole(record.get('why') or 'no answer')}")
         body += [[("  " + part, FAILED)] for part in wrap_cells(why, max(10, width - 4), indent="  ")]
     else:
         if stale(record):
-            body.append([(fit(f"  stale: {record.get('why') or 'the last read failed'}", width), WARN)])
+            body.append([(fit(f"  stale: {said_whole(record.get('why') or 'the last read failed')}", width), WARN)])
         plans = [p for p in (ok_data(record).get("plans") or []) if isinstance(p, dict)]
         if not plans:
             # fabric-plan reads the plan files of the login it runs as: on
@@ -443,7 +443,7 @@ def bare_line(bare: list[dict], width: int) -> list[Line]:
 def stale_caveat(rec: dict | None, now: datetime.datetime) -> str:
     if not stale(rec):
         return ""
-    return f"  {STALE} stale, read {age(rec.get('at'), now)}: {rec.get('why') or 'the last read failed'}"
+    return f"  {STALE} stale, read {age(rec.get('at'), now)}: {said_whole(rec.get('why') or 'the last read failed')}"
 
 
 def pr_caveat(data: dict) -> str:
@@ -452,6 +452,13 @@ def pr_caveat(data: dict) -> str:
     if data.get("gate_ok") is False:
         return f"  (gate not read: {text_of(data.get('gate_why'), 'no answer')})"
     return ""
+
+
+def why_lines(text: str, width: int) -> list[Line]:
+    """A failed list's line, wrapped whole under its owner's indent: the
+    cause rule puts the remedy after the cause, so a cut would lose the
+    one part a person can act on."""
+    return [[("  " + part, FAILED)] for part in wrap_cells(clean(text), max(10, width - 2), indent="  ")]
 
 
 def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: int, width: int,
@@ -467,7 +474,7 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
             continue
         data = ok_data(rec)
         if data is None:
-            body.append([(fit(f"  {a.login}: not read: {rec.get('why') or 'no answer'}", width), FAILED)])
+            body += why_lines(f"{a.login}: not read: {said_whole(rec.get('why') or 'no answer')}", width)
             continue
         prs, bare = split_prs(pr_rows(data))
         if not prs and not bare:
@@ -480,7 +487,7 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
         body += bare_line(bare, width)
     others, others_bare = split_prs(pr_rows(ok_data(unplaced)))
     if failed(unplaced):
-        body.append([(fit(f"  not a placed agent's: not read: {unplaced.get('why') or 'no answer'}", width), FAILED)])
+        body += why_lines(f"not a placed agent's: not read: {said_whole(unplaced.get('why') or 'no answer')}", width)
     elif others or others_bare:
         shown += len(others)
         mark = stale_caveat(unplaced, st.now) or pr_caveat(ok_data(unplaced) or {})
@@ -506,8 +513,15 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
 # artifacts, updated, and blockers/cleared where checkable). What it does
 # not send yet is said so in its section, never drawn as none.
 
-NOT_SENT = "not read: the jobs op does not send it yet"
-CLOSED_ONLY = "not read: the closed jobs list does not send it"
+# A section empty because its source does not carry the value is neither
+# `…` nor a failure (spec C2): `not kept` where the source holds no such
+# value, `not sent yet` where the account has it and the ops do not send
+# it. Each reason is said whole once, and pointed at after that.
+NOT_KEPT = "not kept"
+NOT_SENT = "not sent yet"
+CLOSED_KEEPS_NONE = "the closed jobs list does not keep it"
+OP_SENDS_NONE = "the jobs op does not send it"
+NOT_JOINED = "jobs and PRs are not joined yet"
 JOB_FIELDS_CLOSED = ("id", "title", "state", "topic", "project", "updated")
 
 
@@ -528,19 +542,46 @@ def words(value) -> str:
     return clean(" ".join(value.split())) if isinstance(value, str) and value.strip() else NONE
 
 
+def job_title(login: str, host: str, job_id: str, state: str, priority: str | None, j: str) -> Title:
+    """Spec C2's title, in the pieces a narrow pane gives up: the priority
+    first, then the host (the agent view names it); login, job id and
+    state are what is cut from the end after that. A closed-only job has
+    no priority piece: its list keeps none, and `?` would read as failed."""
+    pieces = [(login, 0), (f" @ {host}", 2), (f"{j}{job_id}", 0), (f"{j}{state}", 0)]
+    if priority is not None:
+        pieces.append((f"{j}{priority}", 1))
+    return Title(tuple(pieces))
+
+
+def open_list_line(jobs_rec: dict | None, source: dict | None) -> tuple[str, str]:
+    """(text, style) of the line under a closed-only job's title when the
+    open list is not read: a reopened job is in the open list only, so
+    "closed" is the closed list's word, not a fact about now. The mark is
+    the cell's: `?` failed, `…` not read yet. A cause the stale line above
+    already gives is pointed at, so it is said once."""
+    if not failed(jobs_rec):
+        return f"{UNREAD} open jobs not read yet; a reopened job still shows closed here", WARN
+    why = jobs_rec.get("why") or "no answer"
+    if stale(source) and cause_of(source.get("why") or "no answer") == cause_of(why):
+        return f"{NOT_READ} open jobs not read (same cause as above). A reopened job still shows closed here.", FAILED
+    return f"{NOT_READ} open jobs not read: {said_whole(why).rstrip('.')}. A reopened job still shows closed here.", FAILED
+
+
 def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
               width: int, ascii_only: bool = False) -> list[Line]:
     """One job's nine sections, in the spec's order. A job no list could be
     read for draws every section as not read, under one banner: the one
     refusal blocks them all."""
-    dot = sep(ascii_only).strip()
+    j_ = sep(ascii_only)
+    dot = j_.strip()
     job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
     pairs = [(n, r.get("why") or "no answer") for n, r in (("jobs", jobs_rec), ("closed_jobs", closed_rec)) if failed(r)]
     causes = shared_causes(pairs, least=1 if job is None else 2)
     j = job or {}
-    state, priority = words(j.get("state")) if job else NOT_READ, words(j.get("priority")) if job and not closed else NOT_READ
-    top = [status_line(f"{login} @ {host} {dot} {job_id} {dot} {state} {dot} {priority}", st, width, ascii_only),
-           *banner_lines(causes, width)]
+    state = words(j.get("state")) if job else NOT_READ
+    priority = None if job and closed else words(j.get("priority")) if job else NOT_READ
+    top = [status_line(job_title(login, host, job_id, state, priority, j_), st, width, ascii_only),
+           *banner_lines(causes, width, MORE_IN_SECTIONS)]
     if job is not None:
         top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
         source = closed_rec if closed else jobs_rec
@@ -549,30 +590,42 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
         # this job is said here; a failed closed list says nothing about a job
         # the open list holds, so it is not.
         if stale(source):
-            why = clean(source.get("why") or "no answer")
+            why = said_whole(source.get("why") or "no answer")
             top += [[(part, WARN)] for part in
-                    wrap_cells(f"{STALE} stale: the last good value; the fresh read failed: {why}", width, indent="  ")]
+                    wrap_cells(clean(f"{STALE} stale: the last good value; the fresh read failed: {why}"), width,
+                               indent="  ")]
         if closed and ok_data(jobs_rec) is None:
-            # A reopened job is in the open list only; with that list unread,
-            # "closed" is the closed list's word, not a fact about now. The
-            # mark is the cell's: `?` failed with its why, `…` not read yet.
-            said = (f"{NOT_READ} open jobs not read: {clean(jobs_rec.get('why') or 'no answer')}" if failed(jobs_rec)
-                    else f"{UNREAD} open jobs not read yet")
-            top += [[(part, WARN)] for part in
-                    wrap_cells(f"{said}; a reopened job still shows closed here", width, indent="  ")]
+            text, style = open_list_line(jobs_rec, source)
+            # Wrapped whole, never cut: the remedy is at its end.
+            top += [[(part, style)] for part in wrap_cells(clean(text), width, indent="  ")]
 
-    def missing() -> list[Line]:
-        """Why a section has no value: the list that would hold it."""
+    said: dict[tuple[str, str], str] = {}
+
+    def empty(word: str, why: str, title: str, lead: str = "") -> list[Line]:
+        """`<word>: <why>` the first time a reason is given, wrapped whole,
+        then pointed at from each later section, so each is read once."""
+        first = said.setdefault((word, why), title)
+        text = f"{lead}{word}: {why}" if first == title else f"{lead}{word} (see {first})"
+        return [[("  " + part, DIM)] for part in wrap_cells(text, max(10, width - 4), indent="  ")]
+
+    def missing(title: str) -> list[Line]:
+        """Why a section has no value: the source that does not carry it,
+        or the list that could not be read."""
         if job is not None:
-            return [[(f"  {CLOSED_ONLY}", DIM)]]
+            # A closed-only job's list keeps none of these; that holds even
+            # for a value an op does not send yet, so `not kept` wins.
+            return empty(NOT_KEPT, CLOSED_KEEPS_NONE, title)
         for rec in (jobs_rec, closed_rec):
             if sees_top(rec, causes):
                 return [[(f"  {SEE_TOP}", FAILED)]]
         rec = jobs_rec if failed(jobs_rec) else closed_rec
         if failed(rec):
-            text = clean(f"not read: {rec.get('why') or 'no answer'}")
+            text = clean(f"not read: {said_whole(rec.get('why') or 'no answer')}")
             return [[("  " + part, FAILED)] for part in wrap_cells(text, max(10, width - 4), indent="  ")]
         return [[(f"  {UNREAD} not read yet", DIM)]]
+
+    def unsent(title: str, why: str = OP_SENDS_NONE) -> list[Line]:
+        return empty(NOT_SENT, why, title) if job is not None and not closed else missing(title)
 
     def known(*fields) -> bool:
         return job is not None and (not closed or all(f in JOB_FIELDS_CLOSED for f in fields))
@@ -586,8 +639,8 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
         body.extend(lines)
 
     section("Project and topic", [[(f"  project {words(j.get('project'))} {dot} topic {words(j.get('topic'))}", NORMAL)]]
-            if known("project", "topic") else missing())
-    section("Source", [[(f"  {words(j.get('source'))}", NORMAL)]] if known("source") else missing())
+            if known("project", "topic") else missing("Project and topic"))
+    section("Source", [[(f"  {words(j.get('source'))}", NORMAL)]] if known("source") else missing("Source"))
     if known("blocked_on"):
         waiting = [[(f"  blocked on {words(j.get('blocked_on'))}", WARN)]] if j.get("blocked_on") else \
             [[("  not blocked", DIM)]]
@@ -599,21 +652,27 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
             waiting.append([("  cleared: every checkable blocker passed", NORMAL)])
         section("Waiting", waiting)
     else:
-        section("Waiting", missing())
+        section("Waiting", missing("Waiting"))
     if known("artifacts"):
         arts = j.get("artifacts") if isinstance(j.get("artifacts"), list) else []
         section("Artifacts", [[(f"  {words(a) if isinstance(a, str) else clean(str(a))}", NORMAL)] for a in arts]
                 or [[("  none", DIM)]])
     else:
-        section("Artifacts", missing())
-    for title in ("Branch", "Worktree", "PR"):
-        section(title, [[(f"  {NOT_SENT}", DIM)]] if job is not None else missing())
+        section("Artifacts", missing("Artifacts"))
+    section("Branch", unsent("Branch"))
+    section("Worktree", unsent("Worktree"))
+    # The ops make no job-to-PR join yet (spec Q-P4): its own reason.
+    section("PR", unsent("PR", NOT_JOINED))
     if job is not None:
         updated = j.get("updated")
         when = f"{clock(updated, st.now)} ({age(updated, st.now)})" if parse_utc(updated) else NONE
-        section("Created and updated", [[(f"  created {NOT_SENT}", DIM)], [(f"  updated {when}", NORMAL)]])
+        # Only the missing value carries the word; updated is in both lists.
+        title = "Created and updated"
+        created = (empty(NOT_KEPT, CLOSED_KEEPS_NONE, title, "created: ") if closed
+                   else empty(NOT_SENT, OP_SENDS_NONE, title, "created: "))
+        section(title, created + [[(f"  updated {when}", NORMAL)]])
     else:
-        section("Created and updated", missing())
+        section("Created and updated", missing("Created and updated"))
     return [fit_line(line, width) for line in top + [[("", NORMAL)]] + body]
 
 
