@@ -1114,6 +1114,7 @@ class BannerFit(unittest.TestCase):
         # banner is drawn, every row is reachable, the keys stay, and the
         # footer points at where each cause is said whole.
         many = [a] + [vr.Agent(f"b{i}", "h", "agent", dict(FULL)) for i in range(4)]
+        host = {"h": bad("op:host", "op:host: one down")}
         for height in (7, 6, 5):
             for selected in range(5):
                 rows = texts(vr.board_lines(many, {}, status(), selected, 80, height))
@@ -1123,6 +1124,10 @@ class BannerFit(unittest.TestCase):
                 self.assertNotIn("It blocks", joined(rows))
                 self.assertNotIn(vr.SEE_TOP, joined(rows))
                 self.assertIn(vr.SEE_AGENT, joined(rows))
+        # A host line the same cause failed points the same way.
+        rows = texts(vr.board_lines(many, host, status(), 0, 80, 8))
+        self.assertNotIn("It blocks", joined(rows))
+        self.assertIn(f"h: memory {vr.SEE_AGENT}", rows)
 
 def with_jobs(*jobs, project="interweave"):
     states = dict(STATES, data=dict(STATES["data"], project=project))

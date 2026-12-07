@@ -1216,8 +1216,8 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
         # selected row and a banner as tall as the body; above the header
         # it would push the footer and the rows off the pane. So no banner
         # is drawn, and the footer points where each cause is said whole:
-        # the agent view. Spec 10 asks for the body; the board cannot scroll
-        # to it, so this form is put to ux-designer on PR #76.
+        # the agent view. This departs from spec 10, which puts the banner
+        # in the body: the board has no way to scroll to it there.
         inside = []
         footer = footer_lines(SEE_AGENT)
     top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
