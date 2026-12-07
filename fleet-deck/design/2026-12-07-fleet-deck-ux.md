@@ -1,0 +1,656 @@
+# Fleet Deck: host at first sight, a Hosts screen, jobs that open
+
+Interaction specification. Author: ux-designer-01 (job j268), 2026-12-07.
+For: rust-ui-dev-01, who plans and builds it (language and plugin form
+are theirs); python-dev, for the data (section 9); fabric-coordinator, for
+the rulings marked **waits on a ruling**.
+
+Code is cited at fleetdeck `93a1049f` and agent-fabric `222de3dc3`.
+Where the tree has moved since, the tree is right and this text is
+corrected, never the other way round.
+
+## 0. What the owner asked
+
+The owner's words, in session, 2026-12-07:
+
+> "are you able to do a full ux analisys of fleet-deck ? I think we need
+> to improve. At first sight for example I need to understand on which
+> host each is. I need also a screen that sum up each host respurces. For
+> each agent I need to see the list of jobs but would be nice to navigate
+> it to see the eventual related pr or branch/worktree related. … prepare
+> a plan for ux improvement then send this plan to rust-ui-dev agents, to
+> plan for the implementation in rust (they could use plugin or/create
+> new rust plugin/projects about them). The plan could involve also
+> python developer for their part."
+
+Later: "you could improve the fleet-deck with more useful view", and
+"check also how plugin system for herdr work, or let implementers check
+it".
+
+The owner's answers to my questions:
+
+| question | answer |
+|---|---|
+| host resources to show | memory and pressure, CPU and load, disk, agents on the host: all four |
+| what opening a job reaches | PR details in the deck, branch and worktree, a shell in the worktree; "The PR should be imported and showed as formatted text" |
+| what the PR screen holds | description, gate facts, reviews and threads, commits and files: all four |
+| host "at first sight" | group the board's rows by host, a heading line per host with its summary (sketch in A1) |
+| terminal width | "the current one": measured on the operator's deck, not assumed (section 8) |
+| where this lives | a for/ branch in the fleetdeck repository |
+
+**How to read this text.** *Required* is what the owner asked or what a
+state needs to be usable; a reviewer checks it. *Suggestion* is mine,
+built only if rust-ui-dev and the owner want it. *Left out* is
+deliberate. A label in `code` is a proposed word; wording is the
+language role's, and the meaning each label must carry is stated beside it.
+
+## 1. Findings: the walkthrough
+
+A heuristic walkthrough (Nielsen's ten, plus the role's state, focus and
+accessibility checks) of the whole deck: README's Start and stop, Keys,
+Restore, What a person sees, Attach, Every tab or the focused one, and
+the views. Walked as a person who knows the fleet but not the code.
+
+Evidence:
+- fixture renders of a populated board and agent view (the view tests);
+- live snapshots taken as ux-designer-01, which is not a host operator,
+  so they show the failure states only: `fabric-view snapshot board
+  --width 80|120|200` and `snapshot agent ux-designer-01 --width 100`,
+  2026-12-07 ~17:40Z;
+- the code.
+
+No owner session was observed. A finding that depends on the owner's
+populated screen is marked **hypothesis** and is checked by the
+operator-login snapshot (section 8).
+
+Severity: **blocks** the task, **slows** it, **cosmetic**.
+
+| # | finding | heuristic | evidence | severity | answered by |
+|---|---|---|---|---|---|
+| 1 | No row says which host its agent is on. The host appears only as the per-host memory lines under the board. | visibility of system status; recognition over recall | `view_render.py` `BOARD_COLUMNS` :556-575 (no host column); `host_line` :680 | blocks ("on which host each is") | A1 |
+| 2 | At 80 columns the host line is cut mid-word with no `…`: `develop-qzapp: memory not read: … fabric-ctl: develop-qz` | visibility; error recognition | snapshot `board --width 80`, last body lines | slows | A1 (heading drop order), E |
+| 3 | Host resources: only memory and pressure are drawn. CPU, load, CPU slots and disk are read but never shown. | match with the person's question | `host_line` :680-710; `control/ops/host.py` :36-106 returns `cpus`, `loadavg`, `disk`, `leases`, `top_rss` | blocks ("sum up each host resources") | B |
+| 4 | The agent view names the host only in its second line, after role and project. | visibility | `agent_where` :1145-1149 | slows | A2 |
+| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
+| 6 | Nothing in the agent view can be selected or opened; it scrolls as one block. | user control; flexibility | `fabric_view.py` :672-674 (every other key scrolls) | blocks | C1 |
+| 7 | No PR can be read in the deck: not its body, reviews or commits. | match; minimise switching context | no reader exists (fleet.py reads gate rows only) | blocks ("PR … showed as formatted text") | C3 |
+| 8 | The PRs view reads agent-fabric's repository only, so InterWeave's and fleetdeck's PRs never appear. It says so, which is honest, but the task fails. | visibility; match | `report_render.py` :485-488 | blocks for every non-agent-fabric agent | C5 |
+| 9 | A pushed branch without a PR is counted, not listed. | recognition | README :737-738; `bare_line` | slows | C5 |
+| 10 | The PRs view has no selection, so a PR cannot be opened from it. | user control | `prs_lines` :447-489 scrolls only | blocks once C3 exists | C5 |
+| 11 | One cause ("not a host operator") is repeated in every section it touches, each time in full, wrapped over two lines. The board instead cuts it with `…` in the footer, so the cause is never readable whole there. | aesthetic and minimalist design; help users diagnose | snapshot `agent`: Attention and Working jobs; snapshot `board --width 80` footer | slows | E |
+| 12 | A section whose source failed can show nothing at all: `Delivered jobs` has a heading and no line under it while jobs are not read. It reads as "none". | visibility of system status (none vs not read) | snapshot `agent`: `Delivered jobs  op:jobs, 3 s ago` then a blank line | slows; misleads | E |
+| 13 | Closed jobs are read (hostexec) while working jobs fail (op:jobs). The agent view shows 247 closed jobs and no working job, which can read as "it is doing nothing". | consistency; visibility | snapshot `agent` | slows; misleads | E |
+| 14 | The agent view's second line gave `interweave` as the project while this session's job is in agent-fabric-fleetdeck. That is the session's binding, not the current job's. **Hypothesis**: on the owner's board this misleads when an agent switches projects. | match | snapshot `agent` line 2; `agent_where` reads `states.project` | slows | carried: question to python-dev (section 9, Q-P7) |
+| 15 | The footer is the only key help. It already runs to two lines on the board, and the screens below add keys. | recognition over recall | `BOARD_KEYS`, `ATTENTION_KEYS` :49-51 | slows once keys grow | K (help) |
+| 16 | In the in-tab agent pane, `q` and Esc do nothing, and the way out is `prefix+a`. The footer says so. Kept: a pane cannot call the socket. With drill-down, Esc gains a meaning there (back one level), defined in C4. | consistency | `fabric_view.py` :665-668; README :690-693 | cosmetic today | C4 |
+| 17 | A local account's tab is labelled with its login, in its role's workspace. Nothing in the tab bar shows the host; only another host's accounts sit in a workspace named after the host. | visibility | `fabric_deck.py` :1609-1617 | slows | A3 (option, not built) |
+| 18 | In the tab states, `unknown` stands for three different causes (moveto has no `--wait`; something else holds the harness pane; a stale record, which reads `stale`). The first two read the same word, and the remedy differs. | help users recognise, diagnose and recover | README "What a person sees", rows 7-8 | slows | carried: the contract is agent-fabric `docs/fleet-deck/tab-states.md`, outside this text |
+| 19 | The login column is as wide as the longest login (`accountant-ee-blueteam-ou`, 25 cells). At 80 columns that is a third of the screen. Logins are not cut: `language-culture-en`, `-ge` and `-ru` differ only at their end. | flexibility (narrow screen) | snapshot `board --width 80`; `board_columns` :627 | slows at 80 | carried; A1's heading takes no column, so it makes this no worse |
+| 20 | The cell marks are good and kept: `…` not read yet, `?` failed, `-` none, `~` stale, `>` selected; every colour has its word. Every new screen uses the same marks. | consistency | README :760-766 | (kept) | all items |
+| 21 | `stop --all` asks for the word `stop` typed, and says what it stopped. This is the right guard for the deck's one destructive action, and it is kept. | error prevention | README :146-149 | (kept) | — |
+
+## 2. Conventions every new screen keeps
+
+Required, for every item below.
+
+- **Cell marks**: as finding 20. No new mark is introduced.
+- **Words carry the state**: every colour or style has its word or
+  mark beside it, and `NO_COLOR` loses no meaning. A heading is a heading
+  by its text (`──` and the host name), not by bold alone.
+- **ASCII**: where the view draws ASCII-only (the sparkline already has
+  an ASCII form), `──` becomes `--` and `·` becomes `|`.
+- **Every line stands alone.** A terminal screen reader reads line by
+  line, so each line names what it is about: a job's second line starts
+  with `branch`, not a bare ref, and a host heading starts with its name.
+- **Untrusted text** (titles, PR bodies, reviews, branch names) is drawn
+  as text: control characters, escape sequences and bidirectional
+  controls (U+202A-U+202E, U+2066-U+2069) are replaced as `vr.clean`
+  does today. Nothing in such text is run, fetched or followed.
+- **Fetch rule** (agent-fabric ADR-046 section 5): a screen fetches when
+  it opens, refreshes only while focused, and `r` refetches. A costly
+  section (PR detail, host blocks) is read only while its screen shows.
+  The status line names the oldest value's age, as now.
+- **Style roles** (no brand values; the deck uses the terminal's
+  palette): NORMAL, DIM, BOLD, SELECTED (reverse video), FAILED, WARN,
+  NEEDS (magenta), WAITING (cyan), as `view_render.py` :24-33 has them.
+  New uses: a host heading is BOLD; a disk at 90 % or more is WARN.
+  DIM never carries the only copy of something a person must act on.
+  Contrast: text in every role, SELECTED included, holds 4.5:1 against
+  the terminal's background, and against the reversed background when
+  selected. That is checked on the operator's terminal theme
+  (section 8), because the deck does not choose the colours.
+
+## 3. Item A: the host at first sight (required)
+
+> "At first sight for example I need to understand on which host each is."
+
+### A1. The board grouped by host
+
+The sketch the owner chose:
+
+```
+── develop-qzapp · 30 agents · 1 needs you · mem 19.5/31.2G · load 3.1/8 · slots 1/2 ──
+  agent              state    needs you     current job
+> architect-cto-01   idle     owner 2h …    j40 Fleet Deck R1
+  …
+── fabric-h2 · 2 agents · 0 need you · mem 6.1/15.6G · load 0.4/4 · slots 0/1 ──
+  operator-fabric-h2 …
+```
+
+**Goal.** Every agent's host is visible without opening anything, and
+each host's load is visible beside its agents.
+
+**Content, in order.**
+1. The status line, as today. Its count (`0 of 32 need you`) stays fleet-wide.
+2. The column header, once, as today.
+3. For each host, in the registry's `hosts` order:
+   - The **heading line**: `── <host> · <N> agents · <K> need(s) you ·
+     mem <used>/<total>G · load <1-min>/<cpus> · slots <held>/<total> ──`.
+     The needs-you count is there so that a host far down (fabric-h2
+     below 30 rows) shows that it needs the person without scrolling.
+   - Then the host's agents. Within a host the order is today's
+     needs-you order, or the registry's after `s`.
+4. An agent whose host is not known is under a last heading,
+   `── host not known · <N> agents ──`.
+5. The footer: the **pinned host summary**, one line per host:
+   `<host> · <K> need you · mem <used>/<total>G · pressure some <x>% full <y>%`.
+   It replaces today's host lines (`host_line`) and keeps their content
+   and states. Up to four lines; past four hosts the fourth line reads
+   `+<n> more hosts: H opens Hosts`. Scrolling never hides a host that
+   needs the person.
+6. The footer's `?` lines and key line, as today (see K for keys).
+
+**States, per heading term.** Each term is one value with its own mark:
+- not read yet: `mem …`;
+- failed: `mem ?` (why is in the footer, once, or in E's banner);
+- stale: `mem 19.5/31.2G~`;
+- none: `slots -` (the host has no slot policy).
+
+A heading always shows its host name, agent count and needs-you count,
+since those come from the board's own records.
+
+**Narrow screens.** The heading drops terms whole, in this order: slots,
+then load, then mem. The host name, the agent count and the needs-you
+count are never dropped. A heading still wider than the screen is cut
+and ends in `…`. The same cut rule (ends in `…`, never mid-word without
+it) applies to every pinned summary line. That fixes finding 2.
+
+**Keys and selection** (focus table rows F1-F6).
+- A heading is a selectable row. ↑/↓ visit headings and agent rows alike.
+- Enter on an agent row opens the agent, as today. Enter on a heading
+  opens Hosts (B) with that host selected.
+- `n`/`N` jump to the next and previous agent that needs the person,
+  across host groups, skipping headings.
+- `s` switches the order within each group; the grouping stays.
+- `v` (compact) keeps the headings. In compact mode a heading drops its
+  terms down to host, count and needs-you.
+
+**Acceptance.**
+- A1.1 `fleet-deck snapshot board --width 200` as `user`: one heading per
+  host in registry order, each followed only by agents the registry
+  places there, and each heading's agent count equals its rows.
+- A1.2 The same at `--width 80`: every heading keeps host, count and
+  needs-you; every cut line ends in `…`.
+- A1.3 With one agent of fabric-h2 needing the person: its heading reads
+  `1 needs you`, and the pinned summary line for fabric-h2 is on the
+  first screen at a height of 24 rows.
+- A1.4 `NO_COLOR=1`: headings are still told apart by `──`; the selected
+  heading carries `>`.
+- A1.5 Interaction (section 7): F1-F6 hold.
+
+**Left out.** Folding a host group (hiding its rows). With two hosts it
+saves little and adds a hidden state; it can be proposed when the fleet
+has more hosts.
+
+### A2. The host on the agent view's title line
+
+`ux-designer-01 @ develop-qzapp · live · oldest value 3 s ago`. The host
+moves from line 2 to line 1; line 2 keeps role and project.
+
+Acceptance A2.1: `snapshot agent <login>` shows `@ <host>` on its first line.
+
+### A3. Tabs and workspaces (option only, not built)
+
+Finding 17. Options, for the owner to pick if the board is not enough:
+- (a) a tab label `<login>@<host>`;
+- (b) every account in a workspace per host.
+
+(b) moves every tab and breaks the role-workspace order the boot relies
+on (README :99-101). Neither is specified here.
+
+## 4. Item B: a Hosts screen (required)
+
+> "I need also a screen that sum up each host respurces." Owner: memory
+> and pressure, CPU and load, disk, agents on the host.
+
+**Goal.** For each host, answer: is it short of memory, CPU or disk, who
+holds its CPU slots, and which agents and processes weigh on it.
+
+**Opens:** `H` in the fleet tab, or Enter on a board heading.
+
+**Content.** One block per host, in registry order:
+
+```
+── develop-qzapp · 30 agents ──────────────────────────────────────────
+Memory   19.5 of 31.2 GB used · swap 0.4 GB · pressure some 0.3% full 0.0% (worst this hour 4.1% / 0.9% at 16:12Z)
+CPU      load 3.1 2.8 2.2 over 8 CPUs · slots 1 of 2 held
+           slot 1  rust-ui-dev-01  cargo test  since 17:20Z (22 min)
+Disk     /      41 of 80 GB free · 49 %
+         /home  3 of 40 GB free · 92 % WARN
+Agents   4 working · 22 idle · 1 needs you · 3 no session · RSS 9.8 GB · CPU 140 % · tok 7d 41M
+Largest  rust-ui-dev-01 cargo 2.1 GB · … (six, by RSS: login, program, RSS)
+```
+
+- Memory: used of total, swap, pressure some/full avg10 now, and the
+  worst of the last hour with its time. Pressure is shown as read: the
+  deck sets no threshold for it, as `host_line` notes today.
+- CPU: load 1/5/15 over the CPU count, and slots held of total. Each held
+  slot gives holder login, its label, and since when.
+- Disk: one row per mount, free of size and use %. At 90 % or more the
+  row ends `WARN` (the word, and WARN style).
+- Agents: counts by state, using the board's words, then the summed RSS,
+  CPU and tokens over 7 days of the agents placed there.
+- Largest: the six largest processes by RSS, as the host op reports them:
+  login, program name, RSS. Never a command line (`host.py` docstring).
+
+**States.**
+- Loading: each line `…`.
+- A host whose host section is read for no agent: its heading, then one
+  line `not read: <why>`. When the cause is E's, it reads `not read (see top)`.
+- Stale: values keep `~`, and the block's heading ends `~ <age>`.
+- No slot policy for the host: `slots -`.
+- No held slot: no slot lines under CPU.
+
+**Keys.**
+- ↑/↓ move between host blocks (the selected block's heading carries `>`).
+- PgUp/PgDn scroll.
+- Enter returns to the board with that host's heading selected.
+- Esc/Backspace return to the screen Hosts was opened from, with that
+  screen's selection as it was.
+- `r` refetches.
+
+**Narrow.** Below 100 columns the Memory line wraps at `·` boundaries,
+with an indent. A disk row keeps mount, free and use %.
+
+**Acceptance.**
+- B.1 `snapshot hosts --width 120` as `user`: one block per host, with
+  the four groups in that order.
+- B.2 A mount at 90 % or more ends `WARN` with `NO_COLOR=1`.
+- B.3 A held CPU slot shows its holder login, as `fabric-lease` lists it.
+- B.4 As a non-operator login, each block shows one `not read` line, not
+  four.
+- B.5 F7-F8 hold.
+
+**Suggestion (not the owner's ask).** Enter on a block could open a board
+filtered to that host. That is a hidden mode on a board already grouped,
+so it is not proposed: Enter returns to the grouped board at that host.
+
+## 5. Item C: jobs that open (required)
+
+> "For each agent I need to see the list of jobs but would be nice to
+> navigate it to see the eventual related pr or branch/worktree related."
+> "The PR should be imported and showed as formatted text."
+
+### C1. Job rows can be selected
+
+In the agent view's job sections (Working, Delivered, Closed):
+- One job row is selected, marked `>`.
+- ↑/↓ (and k/j) move between job rows, not lines. PgUp/PgDn, Home/End
+  still scroll the whole view.
+- The view scrolls to keep the selected row in sight.
+- With no job row (no jobs, or jobs not read), ↑/↓ scroll as today.
+- The footer says `↑↓ job  Enter open`.
+
+Each job row gains a DIM second line:
+
+```
+> j268  active    17:27Z  Owner 2026-12-07: fleet-deck UX plan (host grouping, …
+        branch develop-qzapp/ux-designer-01/for/… · worktree clean · PR fleetdeck#70
+```
+
+- Its terms are `branch <name>`, `worktree <clean|dirty N files|missing|?>`
+  and `PR <repo>#<n>` (or `PRs <n>`, when several).
+- An unknown term reads `-`, and an unread one `…`.
+- Its terms drop on a narrow screen in the order PR, worktree, branch,
+  and the line ends `…` where cut.
+- Closed jobs get no second line (history, and 200+ rows). They are
+  still selectable.
+
+### C2. Job detail
+
+Enter on a job row opens it, full screen in the same pane. Sections, in
+order:
+
+1. Title line: `<login> @ <host> · <job id> · <state> · <priority>`, then
+   the title, wrapped whole.
+2. Project and topic.
+3. Source: `self`, `owner` or `REQUEST <message id>`.
+4. Waiting: `blocked on` in the agent's words, and each checkable blocker
+   with its state (`pr:BlueTeam-OU/interweave#859 merged`,
+   `job:rust-ui-dev-02/j238 waiting`), cleared ones marked `cleared`.
+5. Artifacts, one per line, as written.
+6. Branch: name, commits ahead of the default branch, pushed or not
+   (`pushed`, `not pushed`, `local ahead 2`).
+7. Worktree: the path on its own line, with nothing else on it, so it can
+   be selected and copied whole; then its state (`clean`,
+   `dirty: 3 files`, `missing`).
+8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
+   Enter opens C3.
+9. Created and updated, as times.
+
+The selection is on the PR lines (↑/↓ between them). With no PR, ↑/↓
+scroll. `[` and `]` jump to the previous and next section heading.
+
+States: a section whose data is not read reads `…`, and a failed one
+`not read: <why>` (or `see top`, E). When the job is no longer listed at
+a refresh, the screen keeps its last values in DIM under a line
+`<job id> is no longer listed by <login>'s jobs (as of <time>)`. Esc
+still goes back.
+
+**Suggestion, not required:** the job's state log (each transition with
+its time). `control/jobs.py` :178 keeps the log on the account on
+purpose. Whether it may leave is the jobs op owner's decision; asked as Q-P2.
+
+### C3. PR detail, imported and shown as formatted text
+
+Opens from: a PR line in job detail, a PR row in the agent view's PRs
+section, or a PR row in the PRs view (C5). The same screen in all three.
+
+Content, in order (the owner chose all four groups):
+
+1. **Header**: `<repo>#<n> · <open|draft|merged <time>|closed>`, the title
+   wrapped whole, then the author agent (`AI <persona>, <role>` where
+   known, else the GitHub login), the head and base branch, and the job id
+   where joined.
+2. **Gate facts**: work and fix commits, against the minimum (`6 work,
+   2 fix, minimum 8`), checks (`passing`, `failing: <names>`,
+   `running`), review on the head (`clean at <sha>`, `none`, `stale`),
+   armed or not, queue position, and the gate's verdict in its words.
+3. **Description**: the PR body, Markdown drawn for a terminal:
+   - a heading: BOLD, with its `#` marks kept as text;
+   - a list: `•` or the number, wrapped with a hanging indent;
+   - code: indented four cells with a `│` gutter, never wrapped into
+     prose; a long line is cut with `…`, and `→` scrolls it (suggestion);
+   - a table: aligned columns when it fits, otherwise each row as
+     `header: value` lines;
+   - a link: its text, then the URL in `<…>`, so the URL is visible and
+     can be Ctrl+clicked;
+   - an image: `[image: <alt>]`;
+   - HTML: its tags drawn as text, never interpreted;
+   - a quote: `│ ` before each line.
+4. **Reviews and threads**, newest first. Each: author, state
+   (`approved`, `changes requested`, `commented`), time, body drawn as
+   in 3. Open threads first, each with its file:line; resolved threads
+   counted (`4 resolved, not shown`).
+5. **Commits**, oldest first: short sha, subject, and its kind (`work`,
+   `review-fix`, `merge`). Then the **files changed**: path,
+   `+added -removed`.
+
+`[`/`]` jump between these five sections, because a PR can be long.
+Scrolling is PgUp/PgDn and ↑/↓ by line. There is no selection.
+
+**States.**
+- Loading: the header from the PR row the person came from, drawn at
+  once; each section below `… reading from GitHub`.
+- Failed: per section, `not read: <why>`, then `r retries`.
+- Stale: a section's heading carries `~ <age>`.
+- The PR merges or closes while shown: the header's state changes at the
+  next refresh. The screen stays open and the scroll position is kept
+  (F15).
+- The PR is gone (renumbered, deleted, or no access): `not read: <why>`
+  under the header, and Esc goes back.
+
+**Untrusted.** InterWeave is public; anyone can write a body or a review.
+Section 2's untrusted-text rule applies in full. A link is followed only
+on a person's click, by herdr's own link handling.
+
+**Ctrl+click on a PR URL** anywhere in the deck may open this screen,
+through a herdr `[[link_handlers]]` action (`plugins.mdx` :94). Whether
+and how is rust-ui-dev's choice (a suggestion here).
+
+### C4. Back, focus and the three contexts
+
+The agent view opens in three contexts:
+- (a) from the board (Enter);
+- (b) as an overlay (`prefix+a` on a tab without an agent pane);
+- (c) in the account tab's agent pane.
+
+Depth is **agent view → job detail → PR detail**, the same in all three.
+
+- Esc or Backspace goes back one level, in every context.
+- At the agent view's top level, today's behaviour stays: (a) back to the
+  board; (b) Esc closes the overlay; (c) Esc does nothing, and the footer
+  names `prefix+a`.
+- `q` closes the pane at any depth in (a) and (b); in (c) it does
+  nothing, as today.
+- Going back puts the selection on the row that was opened (F12, F14).
+
+### C5. The PRs view: every repository, and rows that open
+
+> (finding 8: InterWeave's PRs never show)
+
+- Reads the PRs of every registered project's repository, not only
+  agent-fabric's (**waits on a ruling**, Q-C4). Until then, the line
+  `agent-fabric only: other repositories are not read` stays.
+- Grouped by owner, as now. Each PR row names its repository first
+  (`interweave#859`) and its job id where joined (`j250`).
+- A pushed branch without a PR is listed by name in DIM under its owner
+  (`branch develop-qzapp/…/feat/j267-… · no PR`), not only counted.
+- A PR row is selectable (↑/↓). Enter opens C3, and Esc returns to the
+  PRs view with that row selected.
+
+**Acceptance (C).**
+- C.1 `snapshot agent <login> --width 120` as `user`: each working and
+  delivered job has its second line, with branch, worktree and PR terms
+  or `-`.
+- C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
+  sections in order.
+- C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
+  ESC, U+202E and an OSC 8 link prints them neutralised.
+- C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
+- C.5 `snapshot prs` as `user` lists an InterWeave PR once Q-C4 allows,
+  and a pushed branch without a PR by name.
+
+## 6. Item D: a shell in the worktree (required; **waits on a ruling**)
+
+> Owner: "a shell in the worktree".
+
+**Why it waits.** A view only reads (agent-fabric ADR-046 section 5 rule
+4): it calls no herdr socket and takes no action. Opening a shell is an
+action. A herdr `[[actions]]` entry runs outside panes and may open a
+pane, but it cannot see the view's selection unless the view hands it
+over somewhere. Both the ruling (Q-C1) and the hand-over (rust-ui-dev's
+feasibility) are open.
+
+**Behaviour a person gets, whatever the mechanism.**
+- From job detail, one key (proposed `t`, shown in the footer only when
+  the action exists) opens a **new** pane: a split beside the view, or
+  the account tab's shell pane when that tab is the one in sight
+  (rust-ui-dev's choice).
+- It never types into a running pane.
+- The pane is the account's own shell (`moveto <account>`, over ssh for
+  another host's account), started in the job's worktree.
+- A missing worktree: nothing opens, and the footer says
+  `no worktree at <path>: not opened`.
+- The pane closes like any shell (`exit`). Focus then returns where herdr
+  returns it, and the view keeps its selection.
+- No undo is needed: opening a shell changes nothing.
+
+**Until then (required now).** Job detail shows the worktree path alone
+on its line (C2 section 7). A person can copy it with the mouse or with
+`ctrl+6 [`, and `cd` there in the account's shell pane.
+
+## 7. Focus and selection: one table
+
+Every case where a selected row can disappear or move, with its check.
+Checks are key sequences on a running pane as `user`, with fixtures
+where a state must be forced. A snapshot shows no selection, so these
+cannot be checked by snapshot.
+
+| # | where | case | the selection goes to | check |
+|---|---|---|---|---|
+| F1 | board | refresh reorders an agent | the same agent (today's `Nav.place`) | select an agent below the fold; force a needs-you change; it stays `>` |
+| F2 | board | a heading is selected; refresh, or `s`, or `v` | the same host's heading | select the fabric-h2 heading; press `s`, then `v`; it stays `>` |
+| F3 | board | the selected host's group disappears (no agent placed there any more) | the next heading below, else the previous; never nothing while rows exist | fixture: drop the host from placement |
+| F4 | board | the selected agent moves host (re-placement) | the same agent, under its new heading | fixture |
+| F5 | board | `n`/`N` from a heading | the first agent needing the person after (before) that heading in drawn order, wrapping; none: today's notice | select a heading; press `n` |
+| F6 | board | Enter on a heading, then Esc in Hosts | Hosts opens with that host selected; Esc returns to the same heading | key sequence |
+| F7 | Hosts | refresh | the same host's block | `r` |
+| F8 | Hosts | Enter on a block | the board, that host's heading selected | key sequence |
+| F9 | agent view | first open | the first row of Working jobs; else the first job row; else no selection, and ↑/↓ scroll | open an agent with no working job |
+| F10 | agent view | the selected job moves section at a refresh (working → delivered) | the same job id, in its new section | fixture: change the job's state |
+| F11 | agent view | the selected job leaves the lists | the same index, clamped to the last job row | fixture |
+| F12 | job detail → back | Esc | the agent view, the opened job selected (F10/F11 if it moved) | key sequence |
+| F13 | job detail | refresh while open; PAUSED | scroll position and PR selection kept; the status line leads with `PAUSED`, as every view | focus another pane and back |
+| F14 | PR detail → back | Esc | the screen it came from, the opened PR row selected (job detail, agent view PRs section, or PRs view) | key sequence from each of the three |
+| F15 | PR detail | the PR merges, closes or disappears while shown | no move; header updates; scroll kept | fixture |
+| F16 | help (K) | any key closes it | the screen and selection as they were | `?` then Esc |
+
+## 8. Keys, help, width and snapshots
+
+**K. Keys (required).** These letters were checked against `Nav.key`,
+`move()` (`fabric_view.py` :500-562, :767-775) and the agent-view loop
+(:660-675).
+
+Taken today: q Q r b c p P s v n N, j k g G, h l Tab, 1-7, Enter, Esc,
+Backspace, arrows, PgUp/PgDn, Home/End. In the fleet tab, `SCREEN_KEYS`
+is matched before any screen's own keys, so a new screen key must be
+free on every screen.
+
+| key | where | does |
+|---|---|---|
+| `H` | fleet tab, every screen | Hosts (B) |
+| Enter | board heading / agent row; Hosts block; job row; PR line or row | opens it |
+| Esc, Backspace | every new screen | back one level (C4) |
+| `[` `]` | job detail, PR detail | previous / next section |
+| `t` | job detail | shell in the worktree (D), when the action exists |
+| `?` | every screen | key help |
+| `o`, `w`, `R` | fleet tab | reserved for V1-V3, if the owner picks them |
+
+`?` opens a list of the current screen's keys, closed by any key (F16).
+The footer keeps the four most used keys and `? keys`. It never takes
+more lines than today's two.
+
+**Width (open).** "The current one" is the operator's deck width, which
+I have not measured. Every narrow rule above is a drop order, and its
+acceptance runs at `--width 80`, 120 and 200. The fleet-tab's real width
+comes from the operator-login snapshot below. If it is under 100, A1's
+heading starts from its dropped form and that is reviewed with the owner.
+
+**New snapshots (required, for review).** `fleet-deck snapshot hosts`,
+`snapshot job <login> <jN>` and `snapshot pr <repo>#<n>`, with the same
+rules and exit codes as today's snapshots (README :767-794). Without
+them no agent can review B, C2 or C3 except on the owner's screen.
+
+**Operator-login check (asked of the owner's login, `user`).** One
+`fleet-deck snapshot board` in the fleet tab's own terminal, with no
+`--width`. It measures the real width and confirms findings 1, 14 and 19
+on a populated board.
+
+## 9. Data each item needs, and the questions
+
+Here **python-dev** means agent-fabric `tools/fabric/fleet.py` and the
+jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
+**rust-ui-dev** means the deck.
+
+| need | for | today | asked of |
+|---|---|---|---|
+| per-host collapse of the `host` section (one record per host, not per agent) and the slot total from `policies/host-load.json` | A1, B | per agent; slot total not read (`lease.py` :525) | python-dev (Q-P1) |
+| `branch`, `worktree`, `working_copy` in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186) | python-dev (Q-P2), ruling Q-C2 |
+| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | not read | python-dev (Q-P3), ruling Q-C3 |
+| branch ahead / pushed | C2 | not read for a job | python-dev (Q-P3) |
+| job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
+| PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
+| PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
+| the current job's project beside the session's | finding 14 | session binding only | python-dev (Q-P7) |
+
+**Questions for rulings (fabric-coordinator).**
+- Q-C1: D's shell action, against ADR-046's "a view only reads".
+- Q-C2: does adding branch, worktree and working copy to the jobs op need
+  an ADR-046 amendment?
+- Q-C3: may the deck read the state of a worktree inside another account?
+- Q-C4: may it read PRs (rows and details) across every project's
+  repository?
+- Q-C5: should this text have a ux-designer remit in agent-fabric-fleetdeck?
+  There is none today; this work rests on the owner's request in session.
+
+**Questions for python-dev** (feasibility and cost class per item; no
+build yet): Q-P1 to Q-P7 above.
+
+**Questions for rust-ui-dev.**
+- The language and plugin form: the owner's direction is quoted in
+  section 0.
+- D's hand-over (Q-C1 aside).
+- Whether `[[link_handlers]]` fits C3.
+- Any key above that collides with something I did not see.
+
+## 10. Item E: one cause said once (required)
+
+> Findings 11-13 (live snapshot).
+
+**Goal.** When one cause blocks many sections, the person reads it once,
+whole, with what to do, and no section reads as empty or "none".
+
+- When the same refusal (same source and reason) fails two or more
+  sections, a banner of up to three lines sits under the status line.
+  It is drawn in FAILED and starts with `not read:`:
+  `not read: this login is not a host operator; jobs, host, tokens and
+  usage cannot be read. Open the deck as the operator's login.`
+  The wording is a proposal; the meaning must carry the cause, what is
+  missing, and what to do.
+- Every affected cell reads `?` as today. The footer's `?` line, and
+  every affected section line, reads `not read (see top)`, never the full
+  text again.
+- A section whose source failed always has a line under its heading
+  (finding 12): `not read (see top)` or `not read: <why>`. It is never
+  blank.
+- When closed jobs are read and working jobs are not, the Working
+  heading's line says `not read (see top)`. A view never shows "no
+  working jobs" when it does not know (finding 13).
+
+Acceptance E.1: `snapshot agent <login>` and `snapshot board --width 80`
+as a non-operator login print the cause whole exactly once, and no
+section heading is followed by a blank line.
+
+## 11. Item V: proposed views (options; the owner picks)
+
+> "you could improve the fleet-deck with more useful view"
+
+Each answers one operator question from data the deck already reads.
+None is specified further until picked.
+
+- **V1. What waits on me** (`o`). Everything the owner must act on, oldest
+  first: jobs blocked on the owner, sessions waiting on a permission or a
+  question, PRs whose verdict asks for the owner's word, and agents with
+  the inbox off. Enter opens the item's agent, job or PR.
+- **V2. Who waits on whom** (`w`). The blocker chains
+  (`job:login/jN`, `request:id`, `pr:…#N`), as lines like
+  `rust-ui-dev-02 j238 → waits on → ux-designer-01 j267 (delivered)`,
+  with ages; a cleared link is marked `cleared`.
+- **V3. Projects** (`R`). Per project: its agents, its open PRs with
+  their verdicts, and its pushed branches without a PR.
+
+## 12. Left out, deliberately
+
+- Colour and brand values: style roles only (section 2).
+- Tabs and workspaces (A3): options only.
+- Any write to the fleet from a view, other than D after its ruling.
+- Mouse selection in the views (click a row to select it,
+  double-click to open). herdr is mouse-first, so this is a likely next
+  step, but every path above already works without it.
+- Folding host groups (A1).
+- The tab-state words (finding 18): agent-fabric's contract, raised
+  separately.
+- Wording: every quoted label is a proposal, with its meaning stated.
+
+## 13. Hypotheses still unvalidated
+
+- H1. Grouping by host lets the owner find an agent's host and a host's
+  pressure "at first sight". It would be falsified if the owner still
+  asks which host an agent is on after using A1 for a day. Checked by
+  asking after the build.
+- H2. The operator's deck is at least 100 columns wide, so the heading
+  shows its memory term. Checked by the operator snapshot.
+- H3. Selecting job rows with ↑/↓ (instead of scrolling lines) does not
+  slow reading a long agent view. It would be falsified if the owner
+  reaches for PgDn to read. Checked at the post-build review.
