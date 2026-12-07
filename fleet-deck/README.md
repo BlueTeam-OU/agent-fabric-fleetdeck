@@ -767,13 +767,23 @@ account tabs as before.
   starting `not read:`, with the sections it blocks and, for a login that
   is not a host operator, what to do. Each section it blocks then reads
   `not read (see top)`: the board's footer and host lines, and the agent
-  view's sections. A section whose source failed always has a line under
-  its heading, and working jobs never read `none` when they were not read.
+  view's sections. At most two banners are drawn, the cause blocking most
+  sections first; a third cause or more gets one line, `not read: <n>
+  more causes also block …`, saying where each is said whole (under its
+  first section in the agent view, Enter on an agent from the board, each
+  host's block on Hosts). Wherever a why is drawn, the layer names are
+  stripped the same way; the non-operator cause drops fabric-ctl's
+  transport text and carries its remedy in place. A section whose source
+  failed always has a line under its heading, and working jobs never read
+  `none` when they were not read.
 - **The agent's title.** Line 1 is `<login> @ <host>`, then live, paused
   or snapshot and the oldest value's age. Line 2 is the role and the
   project of the agent's one active job; without exactly one, the
   session's project with why: `(no single active job)`, `(job names no
-  project)` or `(jobs not read)`. The deck never picks one of several.
+  project)`, `(jobs not read yet)` or `(jobs not read)`. A narrow pane
+  cuts the project name, then the role, and keeps the reason whole; line
+  1 drops the reading tail first, then cuts the login before the host,
+  and cuts the status words last. The deck never picks one of several.
 - **What a cell says.** `…` means not read yet. `?` means its section failed,
   and the board's footer says why, once per section. A line wider than the
   pane ends in `…`, in the pane and in a snapshot alike. `-` means there is
@@ -802,8 +812,13 @@ account tabs as before.
   op sends no total yet), each disk (`WARN` at 90 % or more), the agents
   placed there, and the largest processes by login and program, never a
   command line. `job` draws the job's sections from its account's jobs
-  op; branch, worktree, PR and creation time read `not read: the jobs op
-  does not send it yet`. `pr` reads nothing yet: each section reads `not
+  op. A section empty because its source does not carry it says so
+  once, then points back: `not kept: …` for what a closed job's list
+  does not keep, `not sent yet: …` for an open job's branch, worktree,
+  creation time and PRs, which the ops do not send yet. The title drops
+  the reading tail, priority and host whole before it cuts the job's
+  name, and keeps the status words whole above about 32 columns. `pr`
+  reads nothing yet: each section reads `not
   read: no PR detail reader yet`.
 
   Each fetches the view's sections once, as a pane does at open (each

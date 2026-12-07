@@ -13,7 +13,7 @@ import unittest
 
 import report_render as rr
 import view_render as vr
-from test_view_render import CLOSED, JOBS, NOW, TOKENS, bad, ok
+from test_view_render import CAUSE, CLOSED, JOBS, NOW, REFUSED, REMEDY, TOKENS, TRANSPORT, bad, ok
 
 
 def status(**kw):
@@ -107,6 +107,12 @@ class Compare(unittest.TestCase):
         narrow, _ = rr.compare_lines(self.agents(), 5, status(), 0, 30, 14)
         self.assertTrue(any("[6 of 7: working jobs]" in r for r in text(narrow)))
         self.assertTrue(all(vr.cells(r) <= 30 for r in text(narrow)))
+
+    def test_a_why_past_three_lines_ends_in_the_cut_mark(self):
+        rows = rr.three_lines("? tokens not read: " + "word " * 60, 30)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[2].endswith("…"), rows)
+        self.assertEqual(rr.three_lines("short", 30), ["short"])
 
 
 PLANS = ok("fabric-plan", "2026-10-09T11:00:00Z", {"login": "user", "plans": [{
@@ -286,9 +292,13 @@ class JobDetail(unittest.TestCase):
         self.assertIn("  project herdr · topic fleet-deck", rows)
         self.assertIn("  owner", rows)
         self.assertIn("  not blocked", rows)
-        self.assertEqual(rows.count(f"  {rr.NOT_SENT}"), 3, "branch, worktree and PR")
-        self.assertIn(f"  created {rr.NOT_SENT}", rows)
-        self.assertIn("  updated 10:57Z (7 min ago)", rows)
+        self.assertEqual(self.under(rows, "Branch"), ["  not sent yet: the jobs op does not send it"])
+        self.assertEqual(self.under(rows, "Worktree"), ["  not sent yet (see Branch)"])
+        self.assertEqual(self.under(rows, "PR"), ["  not sent yet: jobs and PRs are not joined yet"])
+        self.assertEqual(self.under(rows, "Created and updated"),
+                         ["  created: not sent yet (see Branch)", "  updated 10:57Z (7 min ago)"])
+        self.assertEqual(" ".join(rows).count("the jobs op does not send it"), 1, "each reason said once")
+        self.assertNotIn("not read", " ".join(rows), "empty by source is no failure")
         for i, r in enumerate(rows):
             if r in heads:
                 self.assertTrue(rows[i + 1].strip(), f"{r} is followed by a blank line")
@@ -313,11 +323,65 @@ class JobDetail(unittest.TestCase):
             self.assertFalse([c for c in r if vr.unicodedata.category(c)[0] == "C"], repr(r))
         self.assertTrue(any(r.startswith("ok" + vr.CONTROL) for r in rows))
 
-    def test_a_closed_job_says_what_the_closed_list_does_not_send(self):
-        rows = self.lines(job="j39")
-        self.assertTrue(rows[0].startswith("architect-cto-01 @ develop-qzapp · j39 · done · ?"), rows[0])
-        self.assertIn(f"  {rr.CLOSED_ONLY}", rows)
-        self.assertIn("  project herdr · topic herdr", rows)
+    @staticmethod
+    def under(rows, heading):
+        """The lines of one section, from under its heading to the blank."""
+        i = rows.index(heading)
+        end = rows.index("", i) if "" in rows[i:] else len(rows)
+        return rows[i + 1:end]
+
+    def test_a_closed_job_says_once_what_the_closed_list_does_not_keep(self):
+        for width in (40, 80, 200):
+            rows = self.lines(job="j39", width=width)
+            self.assertNotIn(f"{vr.sep(False)}?", rows[0], "no priority the closed list does not keep")
+            self.assertNotIn("normal", rows[0])
+            self.assertIn("  project herdr · topic herdr", rows)
+            self.assertEqual(" ".join(" ".join(self.under(rows, "Source")).split()),
+                             "not kept: the closed jobs list does not keep it", "said whole, wrapped at 40")
+            for heading in ("Waiting", "Artifacts", "Branch", "Worktree", "PR"):
+                self.assertEqual(self.under(rows, heading), ["  not kept (see Source)"], (heading, width))
+            created = self.under(rows, "Created and updated")
+            self.assertEqual(created[0], "  created: not kept (see Source)")
+            self.assertTrue(created[1].startswith("  updated 09:28Z"), "the value the list keeps is shown")
+            self.assertNotIn("not sent", " ".join(rows), "a closed job's branch reads not kept")
+            self.assertTrue(all(vr.cells(r) <= width for r in rows))
+        self.assertEqual(self.lines(job="j39")[0], "architect-cto-01 @ develop-qzapp · j39 · done · snapshot · "
+                                                   "oldest value 4 min ago")
+        ascii_rows = [vr.line_text(line) for line in rr.job_lines("a", "h", "j39", JOBS, CLOSED,
+                                                                 status(snapshot=True), 80, True)]
+        self.assertEqual(ascii_rows[0], "a @ h | j39 | done | snapshot | oldest value 4 min ago")
+        self.assertFalse(any(set(r) & set("·─") for r in ascii_rows))
+
+    def test_c6_the_status_words_are_whole_on_line_one_down_to_their_own_width(self):
+        words = "snapshot · oldest value 4 min ago"
+        reading = status(snapshot=True, fetching=("jobs",))
+        for st in (status(snapshot=True), reading):
+            for width in (40, 80, 200):
+                first = [vr.line_text(line) for line in rr.job_lines(
+                    "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, st, width)][0]
+                self.assertIn(words, first, width)
+                self.assertLessEqual(vr.cells(first), width)
+                if "reading" in first:
+                    self.assertGreater(first.index("reading"), first.index(words), "the tail comes after them")
+        rows = lambda width, st=status(snapshot=True): [vr.line_text(line) for line in rr.job_lines(
+            "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, st, width)][0]
+        self.assertEqual(rows(200, reading), f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}"
+                                             " · reading jobs")
+        self.assertEqual(rows(100, reading), f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}",
+                         "the reading tail goes before the title gives anything up")
+        self.assertEqual(rows(83), f"architect-cto-01 @ develop-qzapp · j40 · active · {words}", "the priority first")
+        self.assertEqual(rows(70), f"architect-cto-01 · j40 · active · {words}", "then the host")
+        self.assertEqual(rows(60), f"architect-cto-01 · j40… · {words}", "then the title from its end")
+        self.assertEqual(rows(40), f"arc… · {words}")
+        self.assertEqual(rows(34), words, "no room for a title: the status words alone")
+        self.assertEqual(rows(20), "snapshot · oldest v…", "narrower than the words: they are cut last")
+        paused = status(focused=False, fetching=("jobs",))
+        self.assertEqual(rows(110, paused), "PAUSED · oldest value 4 min ago · architect-cto-01 @ develop-qzapp · j40 · "
+                                            "active · normal · reading jobs", "the paused hint goes first")
+        self.assertTrue(rows(40, paused).startswith("PAUSED · oldest value 4 min ago · "))
+        ascii_first = [vr.line_text(line) for line in rr.job_lines(
+            "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 70, True)][0]
+        self.assertEqual(ascii_first, "architect-cto-01 | j40 | active | snapshot | oldest value 4 min ago")
 
     def test_jobs_not_read_is_one_banner_and_every_section_points_at_it(self):
         refused = bad("op:jobs", "op:jobs: fabric-ctl jobs: fabric-ctl: x/y is not a host operator in "
@@ -347,7 +411,8 @@ class StaleJob(unittest.TestCase):
         old = dict(JOBS, status="stale", age_s=600, why="op:jobs: timeout")
         rows = text(rr.job_lines("a", "h", "j40", old, CLOSED, status(), 100))
         i = next(n for n, r in enumerate(rows) if r.startswith("Fleet Deck R1"))
-        self.assertEqual(rows[i + 1], "~ stale: the last good value; the fresh read failed: op:jobs: timeout")
+        self.assertEqual(rows[i + 1], "~ stale: the last good value; the fresh read failed: timeout",
+                         "the cause without the layer's name")
         fresh = text(rr.job_lines("a", "h", "j40", JOBS, CLOSED, status(), 100))
         self.assertFalse(any("stale" in r for r in fresh))
 
@@ -360,11 +425,39 @@ class StaleJob(unittest.TestCase):
     def test_a_closed_job_whose_open_list_failed_says_it_may_have_been_reopened(self):
         down = {"status": "failed", "why": "op:jobs: timeout"}
         rows = text(rr.job_lines("a", "h", "j39", down, CLOSED, status(), 100))
-        self.assertTrue(any(r.startswith("? open jobs not read: op:jobs: timeout") for r in rows))
+        self.assertIn("? open jobs not read: timeout. A reopened job still shows closed here.", rows)
         unread = text(rr.job_lines("a", "h", "j39", None, CLOSED, status(), 100))
-        self.assertTrue(any(r.startswith("… open jobs not read yet; a reopened job") for r in unread))
+        self.assertIn("… open jobs not read yet; a reopened job still shows closed here", unread)
         self.assertFalse(any("open jobs not read" in r for r in text(rr.job_lines("a", "h", "j39", JOBS, CLOSED,
                                                                                    status(), 100))))
+
+    def test_a_non_operators_open_list_line_carries_the_remedy_wrapped_whole(self):
+        down = bad("op:jobs", REFUSED.format(s="jobs"))
+        for width, ascii_only in ((40, False), (80, False), (200, False), (80, True)):
+            lines = rr.job_lines("a", "h", "j39", down, CLOSED, status(), width, ascii_only)
+            rows = text(lines)
+            i = next(n for n, r in enumerate(rows) if r.startswith("? open jobs not read:"))
+            end = rows.index("", i)
+            said = " ".join(" ".join(rows[i:end]).split())
+            self.assertEqual(said, f"? open jobs not read: {CAUSE}. {REMEDY} A reopened job still shows closed here.")
+            self.assertFalse(any(r.endswith("…") for r in rows[i:end]), "wrapped whole, never cut")
+            self.assertEqual(style_of(lines, "? open jobs not read"), vr.FAILED)
+            self.assertNotIn(TRANSPORT, " ".join(rows))
+            self.assertTrue(all(vr.cells(r) <= width for r in rows))
+
+    def test_a_cause_the_stale_line_gives_is_not_said_again_by_the_open_list_line(self):
+        old = dict(CLOSED, status="stale", age_s=600, why=REFUSED.format(s="closed_jobs"))
+        down = bad("op:jobs", REFUSED.format(s="jobs"))
+        for width in (40, 80, 200):
+            rows = text(rr.job_lines("a", "h", "j39", down, old, status(), width))
+            joined = " ".join(" ".join(rows).split())
+            self.assertIn(f"~ stale: the last good value; the fresh read failed: {CAUSE}. {REMEDY}", joined)
+            self.assertIn("? open jobs not read (same cause as above). A reopened job still shows closed here.", joined)
+            self.assertEqual(joined.count("is not a host operator"), 1, width)
+        other = dict(CLOSED, status="stale", age_s=600, why="hostexec: down")
+        rows = text(rr.job_lines("a", "h", "j39", down, other, status(), 200))
+        self.assertIn(f"? open jobs not read: {CAUSE}. {REMEDY} A reopened job still shows closed here.", rows,
+                      "a different cause is said in full")
 
 
 if __name__ == "__main__":
