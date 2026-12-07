@@ -10,6 +10,7 @@ because they answer only a host operator and were not read live.
 
 import contextlib
 import datetime
+import re
 import unittest
 
 import view_render as vr
@@ -1113,25 +1114,27 @@ class BannerFit(unittest.TestCase):
         self.assertIn("It blocks resources, pull requests and tokens", body)
         self.assertEqual(whole.count("beta down"), 1)
 
-    def test_a_short_board_draws_one_banner_then_scrolls_it_with_the_rows(self):
+    def test_a_short_board_draws_banners_only_above_its_header(self):
         a = vr.Agent("a", "h", "agent", dict(FULL, **refused("states", "proc", why="op:{s}: one down"),
                                              **refused("jobs", "prs", "tokens", why="op:{s}: two down")))
         rows = texts(vr.board_lines([a], {}, status(), 0, 80, 40))
         self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in rows), 2)
         # Status, header and a two-line footer: two banners leave three rows at 9.
-        self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r
-                             for r in texts(vr.board_lines([a], {}, status(), 0, 80, 9))), 2)
+        nine = texts(vr.board_lines([a], {}, status(), 0, 80, 9))
+        self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in nine), 2)
+        self.assertTrue(nine[1].startswith("not read: "), "under the status line, above the header")
+        # At 8 one banner and the line counting the other are as tall as
+        # two: none leaves three rows, so none is drawn, never one in the
+        # body (review ruling R1.1).
         short = texts(vr.board_lines([a], {}, status(), 0, 80, 8))
-        self.assertEqual(sum(r.startswith("not read: ") and "It blocks" in r for r in short), 1, short)
-        self.assertIn("not read: 1 more cause also blocks", joined(short))
+        self.assertNotIn("It blocks", joined(short))
+        self.assertIn(vr.SEE_AGENT, joined(short))
         self.assertTrue(all(vr.cells(r) <= 80 for r in short))
-        # Shorter still, no window holds the banner and the selected row,
-        # and above the header it would push the rows and the keys off: no
-        # banner is drawn, every row is reachable, the keys stay, and the
+        # Shorter still: every row is reachable, the keys stay, and the
         # footer points at where each cause is said whole.
         many = [a] + [vr.Agent(f"b{i}", "h", "agent", dict(FULL)) for i in range(4)]
         host = {"h": bad("op:host", "op:host: one down")}
-        for height in (7, 6, 5):
+        for height in (8, 7, 6, 5):
             for selected in range(5):
                 rows = texts(vr.board_lines(many, {}, status(), selected, 80, height))
                 self.assertEqual(len(rows), height)
@@ -1215,7 +1218,8 @@ class HostCause(unittest.TestCase):
             footer = [r for r in rows if r.startswith("? ")]
             # closed jobs is on the see-top line (h2's banner) and has a line
             # of its own for dq's cause, which counts dq's two agents only.
-            self.assertIn("closed jobs", footer[0])
+            # At 80 the see-top line names its sections by their count.
+            self.assertIn("closed jobs" if width == 200 else "7 sections", footer[0])
             self.assertEqual(footer[1], "? closed jobs not read for 2 agents on dq: sudo: a password is required")
             self.assertEqual(len(footer), 2, footer)
 
@@ -1277,6 +1281,76 @@ class HostCause(unittest.TestCase):
         self.assertEqual(rows[h2 + 3], "Agents not read: Host key verification failed. It blocks resources.")
         self.assertFalse(any("on h2" in r for r in rows), "the block's heading names the host")
         self.assertEqual(sum("Host key" in r for r in rows), 1, "said once")
+
+
+CUT_POINTER = re.compile(r"\([^)]*…")
+
+
+class ShortBoard(unittest.TestCase):
+    """Review rulings on the short board (R1.1-R1.3, F3) and blocked_forms
+    (ruling 2), over fixtures at every width and height a pane takes."""
+
+    def boards(self):
+        e2 = e2_fleet()
+        four = [four_causes()] + [vr.Agent(f"b{i}", "h", "agent", dict(FULL)) for i in range(4)]
+        return [(e2, e2_hosts(e2)), (four, {"h": bad("op:host", "op:host: alpha down"), "g": None})]
+
+    def test_see_top_only_beside_a_banner_no_pointer_cut_and_rows_and_keys_drawn(self):
+        for agents, hosts in self.boards():
+            for width in range(40, 201, 10):
+                for height in range(8, 21):
+                    for selected in (0, len(agents) // 2, len(agents) - 1):
+                        rows = texts(vr.board_lines(agents, hosts, status(), selected, width, height))
+                        at = (width, height, selected)
+                        self.assertEqual(len(rows), height, at)
+                        banner = rows[1].startswith("not read")
+                        if any(vr.SEE_TOP in r for r in rows):
+                            self.assertTrue(banner, (at, rows))
+                        else:
+                            self.assertIn(vr.SEE_AGENT.split()[-1], " ".join(rows), (at, rows))
+                        for r in rows:
+                            if "not read" in r:
+                                self.assertIsNone(CUT_POINTER.search(r), (at, r))
+                        self.assertEqual(sum(r.startswith("> ") for r in rows), 1, (at, rows))
+                        if height >= 9:
+                            self.assertEqual(rows[-1], vr.fit(vr.BOARD_KEYS, width), (at, rows))
+                        self.assertTrue(all(vr.cells(r) <= width for r in rows), at)
+
+    def test_the_pointer_gives_up_its_names_then_its_list_then_wraps(self):
+        names = ["needs you", "resources", "jobs", "closed jobs", "usage", "host", "tokens"]
+        self.assertEqual(vr.pointer_lines(names, vr.SEE_TOP, 200),
+                         ["? needs you, resources, jobs, closed jobs, usage, host, tokens: not read (see top)"])
+        self.assertEqual(vr.pointer_lines(names, vr.SEE_TOP, 60), ["? 7 sections: not read (see top)"])
+        self.assertEqual(vr.pointer_lines(names, vr.SEE_AGENT, 51), ["? 7 sections: not read (Enter on an agent says why)"])
+        self.assertEqual(vr.pointer_lines(names, vr.SEE_AGENT, 40), ["? not read (Enter on an agent says why)"])
+        self.assertEqual(vr.pointer_lines(names, vr.SEE_AGENT, 30), ["? not read (Enter on an agent", "says why)"])
+        self.assertEqual(vr.pointer_lines(["jobs"], vr.SEE_TOP, 22), ["? not read (see top)"],
+                         "one section is never counted")
+
+    def test_a_host_line_keeps_its_host_whole_and_wraps_its_pointer(self):
+        rec = bad("op:host", REFUSED.format(s="host"))
+        causes = vr.shared_causes([("host", rec["why"]), ("jobs", rec["why"])])
+        rows = texts(vr.host_lines("develop-qzapp", rec, causes, vr.SEE_AGENT, 40))
+        self.assertEqual(rows, ["develop-qzapp: memory not read (Enter on", "an agent says why)"])
+        self.assertEqual(texts(vr.host_lines("develop-qzapp", rec, causes, vr.SEE_TOP, 40)),
+                         ["develop-qzapp: memory not read (see top)"])
+
+    def test_the_question_lines_give_way_before_the_keys(self):
+        agents, hosts = self.boards()[1]
+        agents[2].sections["usage"] = bad("op:usage", "usage down")
+        agents[3].sections["tokens"] = bad("op:tokens", "tokens down")
+        tall = texts(vr.board_lines(agents, hosts, status(), 0, 80, 20))
+        short = texts(vr.board_lines(agents, hosts, status(), 0, 80, 8))
+        self.assertGreater(sum(r.startswith("? ") for r in tall), sum(r.startswith("? ") for r in short))
+        self.assertEqual(short[-1], vr.BOARD_KEYS)
+
+    def test_one_section_is_always_named(self):
+        self.assertEqual(vr.blocked_forms(["closed jobs"]), ["closed jobs"])
+        for width in (30, 40, 80):
+            text = joined(texts(vr.banner_lines({("dq", "sudo: a password is required"): ["closed_jobs"]}, width)))
+            self.assertIn("It blocks closed jobs.", text, width)
+            self.assertNotIn("1 section", text)
+        self.assertEqual(vr.blocked_forms(["a", "b"]), ["a and b"], "two are counted only where that is shorter")
 
 
 def with_jobs(*jobs, project="interweave"):

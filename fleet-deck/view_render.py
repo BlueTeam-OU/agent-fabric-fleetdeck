@@ -761,6 +761,17 @@ def host_line(host: str, record: dict | None, see_top=frozenset(), pointer: str 
     return [(" ".join(parts), NORMAL)]
 
 
+def host_lines(host: str, record: dict | None, see_top, pointer: str, width: int) -> list[Line]:
+    """The board's host line, its pointer wrapped whole at its spaces where
+    the line is wider than the pane: a cut pointer no longer says where
+    the cause is (review ruling R1.3). The host goes first, whole."""
+    line = host_line(host, record, see_top, pointer)
+    text = line_text(line)
+    if line[0][1] == FAILED and text.endswith(pointer) and cells(text) > width:
+        return [[(part, FAILED)] for part in wrap_cells(text, width)]
+    return [line]
+
+
 def problem(name: str, record: dict | None) -> str | None:
     """Why a section's cell reads `?`: its failure, or an answer that says
     itself it is not one (pr-gate could not ask GitHub)."""
@@ -926,9 +937,11 @@ BODY_LEAST = 3
 
 def blocked_forms(names: list[str]) -> list[str]:
     """The sections a cause blocks, named, then counted where the count is
-    shorter: `It blocks 1 section` is longer than `It blocks jobs` and
-    says less."""
-    count = f"{len(names)} section{'' if len(names) == 1 else 's'}"
+    shorter. One section is always named: `It blocks 1 section` says less
+    than `It blocks closed jobs` though it is shorter (review ruling 2)."""
+    if len(names) == 1:
+        return list(names)
+    count = f"{len(names)} sections"
     return [and_list(names)] + [count] * (cells(count) < cells(and_list(names)))
 
 
@@ -969,9 +982,9 @@ def placed_banners(causes: dict[Cause, list[str]], width: int, height: int | Non
     lines draws one banner and counts the other in the line after it;
     where one still leaves fewer, it is drawn whole as the body's first
     lines and scrolls with it, so nothing is cut and every section can
-    still be reached (spec 10). A board too short to show a banner beside
-    one row draws none, since it scrolls by its selection, and points its
-    footer at the agent view (board_lines)."""
+    still be reached (spec 10). The agent view's: the board, which
+    scrolls by its selection, never puts a banner in its body
+    (board_lines)."""
     if height is None:
         return banner_lines(causes, width, more_where, words=words, named=named), [], BANNERS_MAX
     for limit in (BANNERS_MAX, 1):
@@ -1040,6 +1053,23 @@ def failure_text(word: str, who: list[Agent], agents: list[Agent], why: str) -> 
 
 
 ANOTHER_CAUSE = " (another cause)"
+# The board footer's `?` and `~` lines, counted line by line.
+FOOTER_LIMIT = 3
+
+
+def pointer_lines(words: list[str], pointer: str, width: int) -> list[str]:
+    """`? <sections>: <pointer>`, never cut: where the cause is said is the
+    line's point (review ruling R1.3). It gives up, in order, the names
+    for their count where that is shorter, then the list, then wraps
+    whole at its spaces."""
+    heads = [f"? {', '.join(words)}: "]
+    count = f"? {len(words)} sections: "
+    if len(words) > 1 and cells(count) < cells(heads[0]):
+        heads.append(count)
+    for head in heads + ["? "]:
+        if cells(head + pointer) <= width:
+            return [head + pointer]
+    return wrap_cells(f"? {pointer}", max(1, width))
 
 
 def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, limit: int,
@@ -1052,42 +1082,60 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
     (`see_top`: every cause of two sections or more, banner or not) join
     one line pointing at it (`pointer`: where it is said), so no such cause
     is cut into the footer; a section can be on that line and have lines
-    of its own. Each line counts against `limit`; past it the rest are
-    named, failures and stales apart, a section with a line shown named
-    `<section> (another cause)`, and their whys are in each agent's view."""
-    fails: list[tuple[tuple[str, ...], Line]] = []
+    of its own. Each line counts against `limit`, a wrapped pointer's
+    lines each; past it the rest are named, failures and stales apart, a
+    section with a line shown named `<section> (another cause)`, and their
+    whys are in each agent's view."""
+    fails: list[tuple[tuple[str, ...], list[Line]]] = []
     pointed: list[str] = []
     for name in sections:
         top, groups = failure_groups(agents, name, see_top)
         if top:
             pointed.append(name)
         word = words.get(name, name)
-        fails += [((name,), [(fit(failure_text(word, who, agents, why), width), FAILED)]) for why, who in groups]
+        fails += [((name,), [[(fit(failure_text(word, who, agents, why), width), FAILED)]]) for why, who in groups]
     if pointed:
-        fails.insert(0, (tuple(pointed), [(fit(f"? {', '.join(section_words(pointed, words))}: {pointer}", width),
-                                           FAILED)]))
-    stales: list[tuple[tuple[str, ...], Line]] = []
+        fails.insert(0, (tuple(pointed), [[(part, FAILED)] for part in
+                                          pointer_lines(section_words(pointed, words), pointer, width)]))
+    stales: list[tuple[tuple[str, ...], list[Line]]] = []
     for name in sections:
         olds = [a for a in agents if stale(a.sections.get(name))]
         if olds:
-            stales.append(((name,), [(fit(stale_text(name, olds, agents, now, words), width), WARN)]))
-    items = [(FAILED, n, l) for n, l in fails] + [(WARN, n, l) for n, l in stales]
-    if len(items) <= limit:
-        return [l for _, _, l in items]
+            stales.append(((name,), [[(fit(stale_text(name, olds, agents, now, words), width), WARN)]]))
+    items = [(FAILED, n, ls) for n, ls in fails] + [(WARN, n, ls) for n, ls in stales]
+
+    def whole(room: int) -> list[tuple[str, tuple[str, ...], list[Line]]]:
+        """The first items whose lines fit in `room`, each whole."""
+        out, used = [], 0
+        for item in items:
+            if used + len(item[2]) > room:
+                break
+            out.append(item)
+            used += len(item[2])
+        return out
+
+    def flat(chosen) -> list[Line]:
+        return [line for _, _, ls in chosen for line in ls]
+
+    if sum(len(ls) for _, _, ls in items) <= limit:
+        return flat(items)
     # Keep as many lines whole as leave room for the tails that name the rest.
     for room in (limit - 1, limit - 2):
-        rest = items[room:]
+        if room < 0:
+            break
+        shown = whole(room)
+        rest = items[len(shown):]
         tails = []
         for kind, word in ((FAILED, "? also not read"), (WARN, f"{STALE} also stale")):
             names = list(dict.fromkeys(n for k, ns, _ in rest if k == kind for n in ns))
             if not names:
                 continue
-            seen = {n for k, ns, _ in items[:room] if k == kind for n in ns}
+            seen = {n for k, ns, _ in shown if k == kind for n in ns}
             labels = list(dict.fromkeys(words.get(n, n) + (ANOTHER_CAUSE if n in seen else "") for n in names))
             tails.append([(fit(f"{word}: {', '.join(labels)}" + why_where(names, words), width), kind)])
-        if room + len(tails) <= limit:
-            return [l for _, _, l in items[:room]] + tails
-    return [l for _, _, l in items[:max(0, limit)]]
+        if len(flat(shown)) + len(tails) <= limit:
+            return flat(shown) + tails
+    return flat(whole(max(0, limit)))
 
 
 def why_where(names: list[str], words=SECTION_WORDS) -> str:
@@ -1302,49 +1350,62 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
                 selected: int | None, width: int, height: int | None, needs_first: bool = False,
                 compact: bool = False, notice: str | None = None, ascii_only: bool = False) -> list[Line]:
     """The whole board for a width × height window: a status line, the
-    header, the rows (scrolled to keep the selection in view), and the
-    footer: host memory, what was not read, a notice, the keys. `agents`
-    are in the order drawn (board_order). A height of None is as tall as
-    every row, and a selection of None marks no row: a snapshot."""
+    banners, the header, the rows (scrolled to keep the selection in
+    view), and the footer: host memory, what was not read, a notice, the
+    keys. `agents` are in the order drawn (board_order). A height of None
+    is as tall as every row, and a selection of None marks no row: a
+    snapshot."""
     cols = board_columns(agents, width, compact)
     # Every shared cause, banner or not, is pointed at from the footer: a
     # cause of two sections or more is never cut into a footer line.
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
 
-    def footer_lines(pointer: str) -> list[Line]:
-        lines = [host_line(h, r, causes, pointer) for h, r in sorted(hosts.items())]
-        lines += failure_lines(agents, BOARD_SECTIONS, width, limit=3, now=st.now, see_top=causes, pointer=pointer,
-                               words=BOARD_WORDS)
+    def footer_lines(pointer: str, limit: int) -> list[Line]:
+        lines = [line for h, r in sorted(hosts.items()) for line in host_lines(h, r, causes, pointer, width)]
+        lines += failure_lines(agents, BOARD_SECTIONS, width, limit=limit, now=st.now, see_top=causes,
+                               pointer=pointer, words=BOARD_WORDS)
         if notice:
             lines.append([(fit(notice, width), BOLD)])
         return lines + [[(fit(BOARD_KEYS, width), DIM)]]
 
-    footer = footer_lines(SEE_TOP)
-    # The board's title names no host: a banner of one host's cause names it.
-    above, inside, _ = placed_banners(causes, width, height, 2 + len(footer), MORE_ON_BOARD, BOARD_WORDS)
-    if height is not None and inside and height - 2 - len(footer) <= len(inside):
-        # The board scrolls by its selection, and no window holds both the
-        # selected row and a banner as tall as the body; above the header
-        # it would push the footer and the rows off the pane. So no banner
-        # is drawn, and the footer points where each cause is said whole:
-        # the agent view. This departs from spec 10, which puts the banner
-        # in the body: the board has no way to scroll to it there.
-        inside = []
-        footer = footer_lines(SEE_AGENT)
+    def body_left(above: list[Line], footer: list[Line]) -> int:
+        return BODY_LEAST if height is None else height - 2 - len(above) - len(footer)
+
+    # The board scrolls by its selection, so a banner goes only under the
+    # status line, never in the body, where the window could scroll past
+    # it while the footer still said `see top` (review ruling R1.1, a
+    # departure from spec 10, which puts it in the body). Two banners
+    # where they leave the body three rows, else one, else none; with
+    # none, every pointer says where each cause is said whole: the agent
+    # view (R1.2). The board's title names no host: a banner of one host's
+    # cause names it.
+    above: list[Line] = []
+    pointer = SEE_AGENT
+    for limit in (BANNERS_MAX, 1) if causes else ():
+        lines = banner_lines(causes, width, MORE_ON_BOARD, limit, BOARD_WORDS)
+        if body_left(lines, footer_lines(SEE_TOP, FOOTER_LIMIT)) >= BODY_LEAST:
+            above, pointer = lines, SEE_TOP
+            break
+    # A short pane gives up the `?` lines, the limit's tail first, before
+    # it gives up a row or the keys (review F3).
+    limit = FOOTER_LIMIT
+    footer = footer_lines(pointer, limit)
+    while limit > 0 and body_left(above, footer) < 1:
+        limit -= 1
+        footer = footer_lines(pointer, limit)
+    if height is not None and body_left(above, footer) < 1:
+        # Host lines past what the pane holds: the keys stay, and one row.
+        over = 1 - body_left(above, footer)
+        footer = footer[:max(0, len(footer) - 1 - over)] + footer[-1:]
     top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
-    body = inside + [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
+    body = [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
     if not agents:
-        body = inside + [[("  no placed agents in the hosts registry", DIM)]]
+        body = [[("  no placed agents in the hosts registry", DIM)]]
     room = max(1, len(body) if height is None else height - len(top) - len(footer))
     first = 0
     if agents and selected is not None:
-        # Banners in the body scroll with the rows: the selection is kept in
-        # view, the banners shown above it while they fit with it, and the
-        # window never starts inside a banner, whose tail alone reads as
-        # a cause of its own.
         selected = max(0, min(selected, len(agents) - 1))
-        at = len(inside) + selected
-        first = 0 if at + 1 <= room else max(len(inside), min(at - room + 1, len(body) - room))
+        first = 0 if selected + 1 <= room else min(selected - room + 1, len(body) - room)
     rows = body[first: first + room]
     rows += [[("", NORMAL)]] * (room - len(rows))
     return [clip(line, width) for line in (top + rows + footer)][:height]
