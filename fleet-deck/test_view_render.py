@@ -993,7 +993,11 @@ class BannerLimit(unittest.TestCase):
         rows = texts(vr.hosts_lines(agents, ["h1", "h2"], hosts, status(), 80))
         text = joined(rows)
         self.assertIn("not read: 1 more cause also blocks host and jobs; each host's block says it whole", text)
-        self.assertEqual(rows.count("Memory, CPU, disk, largest: not read: three down"), 2)
+        self.assertEqual(rows.count("Memory, CPU, disk, largest: not read: three down"), 1)
+        # h2's agent fails jobs for the same further cause: the machine line
+        # says it once and names jobs, nothing under Agents says it again.
+        self.assertEqual(rows.count("Memory, CPU, disk, largest: not read: three down. It also blocks jobs."), 1)
+        self.assertEqual(sum("three down" in r for r in rows), 2, rows)
 
 
     def test_a_further_cause_of_agent_sections_only_is_said_in_its_hosts_block(self):

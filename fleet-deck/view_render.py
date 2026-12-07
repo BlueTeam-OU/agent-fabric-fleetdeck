@@ -1684,11 +1684,9 @@ def agents_parts(group: list[Agent]) -> list[str]:
     return parts
 
 
-def further_lines(group: list[Agent], more, width: int) -> list[Line]:
-    """Each cause past the banners that fails a section of this host's
-    agents, said whole under the Agents line: the line after the banners
-    points here, and the Agents line itself shows only `?` (spec 10). The
-    machine line says the host record's own why, so `host` is not named."""
+def further_causes(group: list[Agent], more) -> dict[str, list[str]]:
+    """{cause: the agent sections it fails on this host}, for each cause
+    past the banners. `host` is the machine line's, not an agent's."""
     by: dict[str, list[str]] = {}
     for a in group:
         for name in HOSTS_SECTIONS:
@@ -1697,6 +1695,12 @@ def further_lines(group: list[Agent], more, width: int) -> list[Line]:
                 names = by.setdefault(cause, [])
                 if name not in names:
                     names.append(name)
+    return by
+
+
+def further_lines(by: dict[str, list[str]], width: int) -> list[Line]:
+    """Each further cause said whole under the Agents line: the line after
+    the banners points here, and the Agents line shows only `?` (spec 10)."""
     out: list[Line] = []
     for cause, names in by.items():
         # The banner's order: the cause, what it blocks, then what to do.
@@ -1715,7 +1719,12 @@ def host_block(host: str, group: list[Agent], record: dict | None, now: datetime
     else:
         head += rule * max(2, width - cells(head))
     out: list[Line] = [[(head, BOLD)]]
-    agents = labelled("Agents", agents_parts(group), width, dot) + further_lines(group, more, width)
+    further = further_causes(group, more)
+    # A further cause the machine line says is said there once, with the
+    # agent sections it also blocks, never again under Agents.
+    own = cause_of(record.get("why") or "no answer") if failed(record) and not sees_top(record, see_top) else None
+    also = further.pop(own, None) if own is not None else None
+    agents = labelled("Agents", agents_parts(group), width, dot) + further_lines(further, width)
     data = ok_data(record)
     machine = (data or {}).get("machine") if isinstance((data or {}).get("machine"), dict) else None
     if not group:
@@ -1727,6 +1736,11 @@ def host_block(host: str, group: list[Agent], record: dict | None, now: datetime
         return out + [[(f"{MACHINE_WORDS}: {SEE_TOP}", FAILED)]] + agents
     if machine is None:
         why = said_whole(record.get("why") or "no answer") if failed(record) else "the answer had no machine"
+        if also:
+            # The banner's order: the cause, what it blocks, then what to do.
+            remedy = remedy_of(own)
+            why = (f"{own.rstrip('.')}. It also blocks {and_list(also)}."
+                   + (f" {remedy}" if remedy else ""))
         text = clean(f"{MACHINE_WORDS}: not read: {why}")
         return out + [[(part, FAILED)] for part in wrap_cells(text, width, indent="  ")] + agents
     mark = STALE if stale(record) else ""
