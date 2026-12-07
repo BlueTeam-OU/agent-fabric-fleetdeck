@@ -8,7 +8,7 @@ own Fetcher, Store and renderers exactly as a pane does.
 import io
 import threading
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from types import SimpleNamespace
 
 import fabric_view as fv
@@ -65,8 +65,8 @@ class FakeFleet:
         return ok("derived:states+jobs", states.get("at"), {"level": "none", "reason": None, "since": None})
 
 
-def snap(fleet, screen, login=None, width=140, metric=0, wait_s=10.0):
-    return fv.snapshot_text(fv.snapshot_lines(fleet, screen, login, width, metric, wait_s=wait_s)).splitlines()
+def snap(fleet, screen, login=None, width=140, metric=0, wait_s=10.0, **kw):
+    return fv.snapshot_text(fv.snapshot_lines(fleet, screen, login, width, metric, wait_s=wait_s, **kw)).splitlines()
 
 
 class Views(unittest.TestCase):
@@ -88,7 +88,7 @@ class Views(unittest.TestCase):
     def test_agent_is_the_enter_view_with_its_inbox_watch(self):
         fleet = FakeFleet()
         lines = snap(fleet, "agent", "rust-ui-dev-02", width=100)
-        self.assertTrue(lines[0].startswith("rust-ui-dev-02 · snapshot · "), lines[0])
+        self.assertTrue(lines[0].startswith("rust-ui-dev-02 @ develop-qzapp · snapshot · "), lines[0])
         self.assertIn("  inbox watch running", lines)
         self.assertEqual(lines[-1], vr.AGENT_KEYS)
         self.assertEqual({a for _, a, _, _ in fleet.asked}, {"rust-ui-dev-02"})
@@ -151,6 +151,78 @@ class Failures(unittest.TestCase):
         self.assertIn("· reading tokens", lines[0])
 
 
+class NewViews(unittest.TestCase):
+    def test_hosts_prints_one_block_a_host_in_the_registrys_order(self):
+        fleet = FakeFleet()
+        lines = snap(fleet, "hosts", width=120)
+        self.assertTrue(lines[0].startswith("Hosts · 1 host · snapshot"), lines[0])
+        self.assertTrue(lines[1].startswith("── develop-qzapp · 2 agents ──"), lines[1])
+        self.assertTrue(any(t.startswith("Memory   19.5 of 31.2 GB used") for t in lines))
+        self.assertEqual({s for s, *_ in fleet.asked}, set(vr.HOSTS_SECTIONS) - {"attention"})
+        fleet.load_registry = lambda root: {"hosts": {"fabric-h2": {}, "develop-qzapp": {}}}
+        lines = snap(fleet, "hosts", width=120)
+        self.assertEqual([t.split()[1] for t in lines if t.startswith("── ")], ["fabric-h2", "develop-qzapp"])
+        self.assertIn("Memory, CPU, disk, largest: not read: no agent placed on this host reads it", lines)
+
+    def test_hosts_with_every_section_failed_is_an_error(self):
+        with self.assertRaises(fv.SnapshotError):
+            fv.snapshot_lines(FakeFleet(fail=set(TTLS)), "hosts", None, 120)
+
+    def test_job_prints_the_jobs_record(self):
+        fleet = FakeFleet()
+        lines = snap(fleet, "job", "rust-ui-dev-02", width=100, job="j40")
+        self.assertTrue(lines[0].startswith("rust-ui-dev-02 @ develop-qzapp · j40 · active · normal · snapshot"), lines[0])
+        self.assertIn("Created and updated", lines)
+        self.assertEqual({(s, a) for s, a, *_ in fleet.asked}, {("jobs", "rust-ui-dev-02"), ("closed_jobs", "rust-ui-dev-02")})
+
+    def test_a_job_not_listed_or_a_login_not_placed_is_refused(self):
+        with self.assertRaises(LookupError) as e:
+            fv.snapshot_lines(FakeFleet(), "job", "rust-ui-dev-02", 100, job="j999")
+        self.assertIn("lists no job j999", str(e.exception))
+        with self.assertRaises(LookupError):
+            fv.snapshot_lines(FakeFleet(), "job", "nobody", 100, job="j40")
+
+    def test_a_job_whose_lists_cannot_be_read_is_an_error_or_the_banner(self):
+        with self.assertRaises(fv.SnapshotError):
+            fv.snapshot_lines(FakeFleet(fail={"jobs", "closed_jobs"}), "job", "rust-ui-dev-02", 100, job="j40")
+        lines = snap(FakeFleet(fail={"jobs"}), "job", "rust-ui-dev-02", width=100, job="j40")
+        self.assertTrue(lines[1].startswith("not read: RuntimeError: jobs: fabric-ctl refused"), lines[1])
+        self.assertEqual(lines.count(f"  {vr.SEE_TOP}"), 8)
+
+    def test_a_hostile_job_title_is_cleaned(self):
+        fleet = FakeFleet()
+        jobs = [dict(j) for j in vr.open_jobs(FULL["jobs"]["data"])]
+        jobs[1]["title"] = "fine\x1b[2J\rFORGED\u202e"
+        real = fleet.fetch
+
+        def fetch(sections, agent, max_age, days=None):
+            doc = real(sections, agent, max_age, days)
+            if sections == ["jobs"]:
+                for a in doc["agents"]:
+                    a["sections"]["jobs"] = dict(FULL["jobs"], data={"jobs": {"status": "ok", "jobs": jobs}})
+            return doc
+        fleet.fetch = fetch
+        lines = snap(fleet, "job", "rust-ui-dev-02", width=100, job="j40")
+        # The escape is a placeholder; \r, being whitespace, is one space.
+        self.assertIn("fine" + vr.CONTROL + "[2J FORGED" + vr.CONTROL, lines)
+        self.assertFalse([c for t in lines for c in t if vr.unicodedata.category(c)[0] == "C"])
+
+    def test_pr_prints_its_sections_and_reads_nothing(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = fv.snapshot_main(["pr", "agent-fabric-fleetdeck#70", "--width", "80"], {})
+        self.assertEqual(code, 0)
+        rows = out.getvalue().splitlines()
+        self.assertEqual(rows[0], "agent-fabric-fleetdeck#70 · snapshot · nothing read yet")
+        self.assertEqual(rows.count("  not read: no PR detail reader yet"), 5)
+
+    def test_every_snapshot_line_fits_and_a_cut_one_ends_in_the_mark(self):
+        for screen, login, kw in (("board", None, {}), ("agent", "rust-ui-dev-02", {}), ("hosts", None, {}),
+                                  ("job", "rust-ui-dev-02", {"job": "j40"})):
+            for t in snap(FakeFleet(), screen, login, width=40, **kw):
+                self.assertLessEqual(vr.cells(t), 40, (screen, t))
+
+
 class Command(unittest.TestCase):
     def run_main(self, args, env):
         err = io.StringIO()
@@ -162,6 +234,9 @@ class Command(unittest.TestCase):
         return code, err.getvalue()
 
     def test_usage_is_exit_2(self):
+        for args in (["job", "rust-ui-dev-02"], ["job", "rust-ui-dev-02", "40"], ["pr", "agent-fabric-fleetdeck"],
+                     ["pr", "a#0"], ["pr", "a#1", "b#2"], ["hosts", "x"], ["pr"]):
+            self.assertEqual(self.run_main(args, {})[0], 2, args)
         self.assertEqual(self.run_main(["agent"], {})[0], 2)
         self.assertEqual(self.run_main(["board", "alice"], {})[0], 2)
         self.assertEqual(self.run_main(["compare", "--metric", "9"], {})[0], 2)

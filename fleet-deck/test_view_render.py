@@ -378,8 +378,8 @@ class AgentView(unittest.TestCase):
         lines, scroll = vr.agent_lines(a, vr.Samples(), status(), 999, 100, 10)
         self.assertEqual(len(lines), 10)
         self.assertEqual(scroll, len(vr.agent_body(a, vr.Samples(), NOW, 100)) - 7)
-        self.assertTrue(texts(lines)[0].startswith("architect-cto-01 · live · "))
-        self.assertEqual(texts(lines)[1], "architect-cto · gzapp · develop-qzapp")
+        self.assertTrue(texts(lines)[0].startswith("architect-cto-01 @ develop-qzapp · live · "))
+        self.assertEqual(texts(lines)[1], "architect-cto · herdr", "the one active job's project, not the session's")
         self.assertEqual(texts(lines)[-1], vr.AGENT_KEYS)
 
     def test_every_line_fits_a_narrow_overlay(self):
@@ -530,19 +530,17 @@ class Attention(unittest.TestCase):
 
     def test_compact_keeps_who_whether_and_what_and_the_keys_say_what_they_change_to(self):
         self.assertEqual([c.key for c, _ in vr.board_columns(fleet(), 140, compact=True)], ["login", "attention", "job"])
-        lines = texts(vr.board_lines(fleet(), {}, status(), 0, 200, 20, needs_first=True, compact=True))
-        self.assertIn("s registry order", lines[-2])
-        self.assertIn("v full board", lines[-2])
+        self.assertIn(("s", "registry order"), vr.board_help(True, True))
+        self.assertIn(("v", "full board"), vr.board_help(True, True))
+        self.assertIn(("s", "needs-you order"), vr.board_help(False, False))
+        self.assertIn(("v", "compact board"), vr.board_help(False, False))
         lines = texts(vr.board_lines(fleet(), {}, status(), 0, 200, 20, notice="no agent needs you now"))
-        self.assertEqual(lines[-3], "no agent needs you now")
-        self.assertIn("s needs-you order", lines[-2])
+        self.assertEqual(lines[-2], "no agent needs you now")
 
-    def test_every_key_is_shown_on_an_80_column_pane(self):
-        for needs_first in (True, False):
-            for compact in (True, False):
-                self.assertLessEqual(vr.cells(vr.board_keys(needs_first, compact)), 80)
+    def test_the_footer_keys_fit_an_80_column_pane_and_end_in_the_help_key(self):
         self.assertLessEqual(vr.cells(vr.BOARD_KEYS), 80)
-        self.assertTrue(texts(vr.board_lines(fleet(), {}, status(), 0, 80, 20))[-1].endswith("q close"))
+        self.assertEqual(texts(vr.board_lines(fleet(), {}, status(), 0, 80, 20))[-1], vr.BOARD_KEYS)
+        self.assertTrue(vr.BOARD_KEYS.endswith(vr.HELP_KEY))
 
     def test_the_full_board_never_cuts_the_age_off_a_reason(self):
         cols = vr.board_columns(fleet(), 140)
@@ -705,6 +703,264 @@ class Values(unittest.TestCase):
         self.assertEqual(vr.size_kb(3 * 1024 * 1024), "3.0G")
         self.assertEqual(vr.count(43_650_000), "43.6M")
         self.assertEqual(vr.count(999), "999")
+
+
+REFUSED = ("op:{s}: fabric-ctl {s}: fabric-ctl: develop-qzapp/ux-designer-01 is not a host operator in "
+           "runtime/hosts/registry.json — no agent would answer; not sent")
+CAUSE = ("develop-qzapp/ux-designer-01 is not a host operator in runtime/hosts/registry.json — "
+         "no agent would answer; not sent")
+
+
+def refused(*sections, why=REFUSED):
+    return {s: bad(f"op:{s}", why.format(s=s)) for s in sections}
+
+
+def non_operator(login="ux-designer-01"):
+    """An agent as a login that is no host operator reads it: jobs, usage,
+    tokens and host refused, attention told from the refused jobs."""
+    secs = dict(FULL, **refused("jobs", "usage", "tokens", "host"))
+    secs["attention"] = bad("derived:states+jobs", "jobs: " + REFUSED.format(s="jobs"))
+    return vr.Agent(login, "develop-qzapp", "agent", secs)
+
+
+class OneCauseOnce(unittest.TestCase):
+    """Spec E: a cause that fails two or more sections is said once, whole,
+    under the status line; each section points at it; none is blank."""
+
+    def test_the_prefixes_each_layer_added_are_not_the_cause(self):
+        self.assertEqual(vr.cause_of(REFUSED.format(s="jobs")), CAUSE)
+        self.assertEqual(vr.cause_of("jobs: " + REFUSED.format(s="jobs")), CAUSE)
+        self.assertEqual(vr.cause_of("hostexec: fleet_proc on h: timeout"), "hostexec: fleet_proc on h: timeout",
+                         "only the names of the layers are stripped, never a part of the cause")
+        self.assertEqual(vr.cause_of("jobs: "), "jobs:", "a why that is only a prefix is kept whole")
+
+    def test_one_cause_of_many_sections_is_one_banner_with_the_remedy(self):
+        agents = [non_operator("a"), non_operator("b")]
+        lines = vr.board_lines(agents, {"develop-qzapp": agents[0].sections["host"]}, status(), 0, 80, 40)
+        rows = texts(lines)
+        banner = [r for r in rows[1:4] if r and not r.startswith("  agent")]
+        self.assertTrue(banner[0].startswith("not read: "), banner)
+        self.assertLessEqual(len(banner), 3)
+        joined = " ".join(banner)
+        self.assertIn(CAUSE, joined, "the cause whole")
+        self.assertIn("Open the deck as the operator's login.", joined)
+        for name in ("attention", "jobs", "usage", "host", "tokens"):
+            self.assertIn(name, joined)
+        self.assertEqual(sum(CAUSE in r for r in rows), 0, "the cause is never repeated on one line either")
+        self.assertEqual(joined.count("is not a host operator"), 1)
+        self.assertEqual({style for line in lines[1:1 + len(banner)] for _, style in line}, {vr.FAILED})
+        self.assertIn("develop-qzapp: memory not read (see top)", rows)
+        self.assertIn("? attention, jobs, usage, host, tokens: not read (see top)", rows)
+        row = next(r for r in rows if r.startswith("> a"))
+        self.assertIn(vr.NOT_READ, row, "cells keep their `?`")
+
+    def test_two_causes_are_two_banners_and_a_cause_of_one_section_none(self):
+        a = vr.Agent("a", "h", "agent", dict(FULL, **refused("jobs", "usage"),
+                                             **refused("proc", "prs", why="ssh: host key verification failed")))
+        b = vr.Agent("b", "h", "agent", dict(FULL, tokens=bad("op:tokens", "tokens: disk full")))
+        rows = texts(vr.board_lines([a, b], {}, status(), 0, 200, 40))
+        starts = [r for r in rows if r.startswith("not read: ")]
+        self.assertEqual(len(starts), 2)
+        ssh = next(r for r in starts if "ssh" in r)
+        self.assertIn("ssh: host key verification failed. It blocks proc and prs.", ssh)
+        self.assertNotIn("operator's login", ssh, "a remedy only where the deck knows it")
+        self.assertFalse(any("disk full" in r and r.startswith("not read") for r in rows), "one section: no banner")
+        self.assertTrue(any(r.startswith("? tokens not read for 1 agent: tokens: disk full") for r in rows))
+
+    def test_a_single_section_failure_is_said_in_place_with_no_banner(self):
+        a = vr.Agent("a", "h", "agent", dict(FULL, jobs=bad("op:jobs", NOT_OPERATOR)))
+        lines, _ = vr.agent_lines(a, vr.Samples(), status(), 0, 100, None)
+        rows = texts(lines)
+        self.assertFalse(rows[2].startswith("not read:"), rows[2])
+        i = rows.index(next(r for r in rows if r.startswith("Working jobs")))
+        self.assertIn("is not a host operator", " ".join(" ".join(rows[i + 1: i + 3]).split()))
+        j = rows.index(next(r for r in rows if r.startswith("Delivered jobs")))
+        self.assertEqual(rows[j + 1], "  not read (see Working jobs)")
+
+    def test_the_agent_view_says_the_cause_once_and_no_section_is_blank(self):
+        for width in (100, 60):
+            lines, _ = vr.agent_lines(non_operator(), vr.Samples(), status(), 0, width, None)
+            rows = texts(lines)
+            self.assertTrue(rows[2].startswith("not read: "), rows[2])
+            self.assertEqual(" ".join(rows).count("is not a host operator"), 1, width)
+            headings = [i for i, line in enumerate(lines) if line and line[0][1] == vr.BOLD and i > 1]
+            for i in headings:
+                self.assertTrue(rows[i + 1].strip(), f"{rows[i]!r} is followed by a blank line")
+            for title in ("Attention", "Working jobs", "Delivered jobs", "Tokens, 7 days", "Usage windows"):
+                i = next(i for i, r in enumerate(rows) if r.startswith(title))
+                self.assertEqual(rows[i + 1], "  not read (see top)", title)
+
+    def test_working_jobs_never_read_as_none_when_not_read(self):
+        for rec in (None, bad("op:jobs", "down")):
+            a = vr.Agent("a", "h", "agent", dict(FULL, jobs=rec))
+            body = texts(vr.agent_body(a, vr.Samples(), NOW, 100))
+            i = next(i for i, r in enumerate(body) if r.startswith("Working jobs"))
+            self.assertNotEqual(body[i + 1], "  none")
+            self.assertTrue(body[i + 1].strip())
+
+    def test_a_section_not_read_yet_says_so_under_its_heading(self):
+        body = texts(vr.agent_body(vr.Agent("a", "h", "agent", {}), vr.Samples(), NOW, 100))
+        for i, r in enumerate(body):
+            if r and not r.startswith(" "):
+                self.assertTrue(body[i + 1].strip(), f"{r!r} is followed by a blank line")
+
+
+def with_jobs(*jobs, project="interweave"):
+    states = dict(STATES, data=dict(STATES["data"], project=project))
+    return vr.Agent("a", "develop-qzapp", "agent", {
+        "states": states, "jobs": ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": list(jobs)}})})
+
+
+class HostOnTheTitleLine(unittest.TestCase):
+    """Spec A2: `<login> @ <host>` first; line 2 the role and the project of
+    the one active job, never one picked of several."""
+
+    def test_the_host_is_on_line_one_and_not_on_line_two(self):
+        lines, _ = vr.agent_lines(fleet()[0], vr.Samples(), status(focused=False), 0, 100, 30)
+        self.assertEqual(texts(lines)[0], "PAUSED · oldest value 4 min ago · architect-cto-01 @ develop-qzapp · not focused")
+        self.assertNotIn("develop-qzapp", texts(lines)[1])
+
+    def test_the_four_project_cases(self):
+        one = {"id": "j1", "state": "active", "project": "fleetdeck"}
+        self.assertEqual(vr.agent_project(with_jobs(one, {"id": "j2", "state": "queued", "project": "x"})), "fleetdeck")
+        self.assertEqual(vr.agent_project(with_jobs(dict(one, project=None))), "interweave (job names no project)")
+        self.assertEqual(vr.agent_project(with_jobs()), "interweave (no single active job)")
+        self.assertEqual(vr.agent_project(with_jobs(one, dict(one, id="j2", project="other"))),
+                         "interweave (no single active job)")
+        a = with_jobs(one)
+        a.sections["jobs"] = bad("op:jobs", NOT_OPERATOR)
+        self.assertEqual(vr.agent_project(a), "interweave (jobs not read)")
+        a.sections["jobs"] = None
+        self.assertEqual(vr.agent_project(a), "interweave (jobs not read)")
+        self.assertEqual(vr.agent_where(with_jobs(one)), "architect-cto · fleetdeck")
+
+
+class LineFit(unittest.TestCase):
+    """A line wider than the width ends in `…`, the painter's and a
+    snapshot's alike."""
+
+    def test_a_long_line_ends_in_the_mark_at_the_width(self):
+        line = vr.fit_line([("develop-qzapp: memory not read: op:host: fabric-ctl host: refused", vr.FAILED)], 40)
+        self.assertEqual(vr.line_text(line), "develop-qzapp: memory not read: op:host…")
+        self.assertEqual(vr.cells(vr.line_text(line)), 40)
+
+    def test_a_styled_line_keeps_its_styles_and_the_mark_takes_the_cut_ones(self):
+        line = [("> ", vr.SELECTED), ("agent ", vr.BOLD), ("a long title that does not fit", vr.WARN)]
+        cut = vr.fit_line(line, 20)
+        self.assertEqual(vr.line_text(cut), "> agent a long titl…")
+        self.assertEqual([s for _, s in cut], [vr.SELECTED, vr.BOLD, vr.WARN, vr.WARN])
+        self.assertEqual(vr.fit_line(line, 100), line, "a line that fits is drawn as it is")
+
+    def test_padding_past_the_width_is_no_cut(self):
+        self.assertEqual(vr.line_text(vr.fit_line([("abc", vr.NORMAL), ("     ", vr.NORMAL)], 5)), "abc  ")
+
+    def test_wide_characters_and_control_characters(self):
+        cut = vr.fit_line([("漢字漢字", vr.NORMAL), ("x", vr.NORMAL)], 6)
+        self.assertEqual(vr.line_text(cut), "漢字…")
+        self.assertEqual(vr.line_text(vr.fit_line([("a\rb", vr.NORMAL)], 10)), "a" + vr.CONTROL + "b")
+
+    def test_every_board_and_agent_line_fits_and_every_cut_is_marked(self):
+        agents = [non_operator("a"), fleet()[0]]
+        for width in (40, 80):
+            for line in vr.board_lines(agents, {"develop-qzapp": HOST}, status(), 0, width, 40):
+                self.assertLessEqual(vr.cells(vr.line_text(line)), width)
+        host = texts([vr.fit_line(vr.host_line("develop-qzapp", HOST), 40)])[0]
+        self.assertTrue(host.endswith("…"), host)
+
+
+class Help(unittest.TestCase):
+    def test_help_lists_each_key_on_its_line_and_says_how_to_close(self):
+        rows = texts(vr.help_lines("board", vr.board_help(True, False), 80, None))
+        self.assertEqual(rows[0], "Keys · board")
+        self.assertTrue(any(r.startswith("  Enter") and "open the selected agent" in r for r in rows))
+        self.assertTrue(any(r.startswith("  ?") for r in rows))
+        self.assertEqual(rows[-1], "any key closes this list")
+        self.assertEqual(len(texts(vr.help_lines("board", vr.board_help(True, False), 80, 10))), 10)
+
+    def test_every_footer_has_four_keys_and_the_help_key_and_fits_80(self):
+        import report_render as rr
+        for keys in (vr.BOARD_KEYS, vr.AGENT_KEYS, vr.OVERLAY_KEYS, vr.TAB_KEYS, rr.COMPARE_KEYS, rr.PLAN_KEYS,
+                     rr.PRS_IN_TAB_KEYS):
+            self.assertTrue(keys.endswith("  " + vr.HELP_KEY), keys)
+            self.assertIn(len(keys.split("  ")), (4, 5), f"at most four keys and help: {keys}")
+            self.assertLessEqual(vr.cells(keys), 80)
+        self.assertIn("prefix+a harness", vr.TAB_KEYS, "the only way out of the pane stays in sight")
+
+
+DISKS = [{"mount": "/", "size_gb": 80, "avail_gb": 41, "use_pct": 49},
+         {"mount": "/home", "size_gb": 40, "avail_gb": 3, "use_pct": 92}]
+LEASES = [{"name": "cpu.1", "holder": "rust-ui-dev-01", "pid": 7, "since": "2026-10-09T10:43:00Z", "label": "j369"},
+          {"name": "cargo", "holder": "x", "pid": 8, "since": "2026-10-09T10:00:00Z", "label": None}]
+TOP = [{"user": "rust-ui-dev-01", "pid": 1, "rss_mb": 2150, "comm": "cargo"},
+       {"user": "web-dev-01", "pid": 2, "rss_mb": 512, "comm": "node"}]
+
+
+def host_rec(**more):
+    machine = {**HOST["data"]["machine"], "disk": DISKS, "leases": LEASES, "top_rss": TOP, **more}
+    return ok("op:host", HOST["at"], {"machine": machine})
+
+
+class Hosts(unittest.TestCase):
+    """Spec B's blocks, as `snapshot hosts` prints them."""
+
+    def rows(self, agents, hosts, width=120, order=("develop-qzapp", "fabric-h2"), **kw):
+        return texts(vr.hosts_lines(agents, list(order), hosts, status(snapshot=True), width, **kw))
+
+    def test_one_block_a_host_in_the_registrys_order_with_the_five_groups(self):
+        agents = [vr.Agent("architect-cto-01", "develop-qzapp", "agent", dict(FULL, host=host_rec())),
+                  vr.Agent("op", "fabric-h2", "agent", {})]
+        rows = self.rows(agents, {"develop-qzapp": host_rec(), "fabric-h2": None})
+        self.assertTrue(rows[0].startswith("Hosts · 2 hosts · snapshot"), rows[0])
+        heads = [r for r in rows if r.startswith("── ")]
+        self.assertEqual([h.split()[1] for h in heads], ["develop-qzapp", "fabric-h2"])
+        self.assertTrue(heads[0].startswith("── develop-qzapp · 1 agent ──"))
+        self.assertEqual(vr.cells(heads[0]), 120)
+        block = rows[rows.index(heads[0]) + 1: rows.index(heads[1])]
+        self.assertEqual([r.split()[0] for r in block if r and not r.startswith(" ")],
+                         ["Memory", "CPU", "Disk", "Agents", "Largest"])
+        self.assertIn("Memory   19.5 of 31.2 GB used · swap 2.0 GB · pressure some 0.4% full 0.0%", rows)
+        self.assertIn("CPU      load 1.2 1.0 0.9 over 8 CPUs · slots 1 of - held", rows)
+        self.assertIn("           slot 1  rust-ui-dev-01  j369  since 10:43Z (22 min)", rows)
+        self.assertIn("         /home  3 of 40 GB free · 92 % WARN", rows)
+        self.assertIn("Disk     /      41 of 80 GB free · 49 %", rows)
+        self.assertIn("Largest  rust-ui-dev-01 cargo 2.1 GB · web-dev-01 node 512 MB", rows)
+        self.assertIn("Agents   1 idle · needs you … · RSS 519M · CPU 2% · tok 7d 43.6M", rows,
+                      "attention not told yet: unknown, never 0")
+        self.assertIn("Memory   …", rows, "a block not read yet says so per group")
+
+    def test_a_full_disk_is_warn_in_words_and_style(self):
+        lines = vr.hosts_lines([vr.Agent("a", "h", "agent", {"host": host_rec()})], ["h"], {"h": host_rec()},
+                               status(), 120)
+        warn = next(line for line in lines if "/home" in vr.line_text(line))
+        self.assertEqual(warn[-1], (" WARN", vr.WARN))
+
+    def test_a_non_operator_gets_one_not_read_line_a_block_and_the_banner(self):
+        agents = [non_operator("a"), vr.Agent("b", "fabric-h2", "agent", refused("host", "jobs"))]
+        hosts = {"develop-qzapp": agents[0].sections["host"], "fabric-h2": agents[1].sections["host"]}
+        rows = self.rows(agents, hosts, width=80)
+        self.assertTrue(rows[1].startswith("not read: "))
+        self.assertEqual(rows.count("Memory, CPU, disk, largest: not read (see top)"), 2)
+        self.assertFalse(any(r.startswith(("Memory ", "CPU ", "Disk ", "Largest ")) for r in rows))
+        self.assertEqual(" ".join(rows).count("is not a host operator"), 1)
+
+    def test_a_failed_host_without_a_shared_cause_says_why_and_ascii_draws_dashes(self):
+        a = vr.Agent("a", "h", "agent", {"host": bad("op:host", "agentd: timeout")})
+        rows = self.rows([a], {"h": a.sections["host"]}, order=["h"], ascii_only=True)
+        self.assertTrue(rows[1].startswith("-- h | 1 agent --"), rows[1])
+        self.assertIn("Memory, CPU, disk, largest: not read: agentd: timeout", rows)
+
+    def test_no_command_line_and_hostile_names_are_cleaned(self):
+        rec = host_rec(top_rss=[{"user": "x", "rss_mb": 10, "comm": "evil\x1b[2J", "args": "--secret"}])
+        rows = self.rows([vr.Agent("a", "h", "agent", {"host": rec})], {"h": rec}, order=["h"])
+        largest = next(r for r in rows if r.startswith("Largest"))
+        self.assertNotIn("--secret", largest)
+        self.assertNotIn("\x1b", largest)
+
+    def test_a_narrow_memory_line_wraps_at_the_dots(self):
+        rows = self.rows([vr.Agent("a", "h", "agent", {"host": host_rec()})], {"h": host_rec()}, width=50, order=["h"])
+        i = next(i for i, r in enumerate(rows) if r.startswith("Memory"))
+        self.assertTrue(rows[i + 1].startswith(" " * vr.HOST_LABEL_W), rows[i + 1])
+        self.assertTrue(all(vr.cells(r) <= 50 for r in rows))
 
 
 if __name__ == "__main__":

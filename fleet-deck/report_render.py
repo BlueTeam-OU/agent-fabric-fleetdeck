@@ -14,14 +14,21 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from view_render import (BOLD, DIM, FAILED, NONE, NORMAL, NOT_READ, STALE, UNREAD, WARN, Agent, Line, failed,
-                         Status, cells, clean, clip, clock, count, delivered_jobs, fit, ok_data, open_jobs, pad, parse_utc,
-                         working_jobs,
-                         age, pr_number, size_kb, stale, stale_text, status_line, tokens_total, wrap_cells)
+from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QUIT_HELP, REFETCH_HELP, SCROLL_HELP,
+                         SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
+                         clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
+                         sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
+                         status_line, tokens_total, wrap_cells)
 
-PLAN_KEYS = "↑↓ scroll  b board  c compare  P PRs  r refetch  q close"
-PRS_KEYS = "↑↓ scroll  r refetch  q close"
-PRS_IN_TAB_KEYS = "↑↓ scroll  r refetch  Esc back  q close"
+# Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
+PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
+PRS_KEYS = "↑↓ scroll  r refetch  q close  " + HELP_KEY
+PRS_IN_TAB_KEYS = "↑↓ scroll  r refetch  Esc back  q close  " + HELP_KEY
+SCREENS_HELP = {"b": ("b", "the board"), "c": ("c", "compare"), "p": ("p", "plan"), "P": ("P", "pull requests in flight")}
+PLAN_HELP = (*SCROLL_HELP, SCREENS_HELP["b"], SCREENS_HELP["c"], SCREENS_HELP["P"], REFETCH_HELP, QUIT_HELP, SELF_HELP)
+PRS_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc, Backspace", "close the popup"), QUIT_HELP, SELF_HELP)
+PRS_IN_TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc, Backspace", "back to the screen PRs was opened from"),
+                   SCREENS_HELP["b"], SCREENS_HELP["c"], SCREENS_HELP["p"], QUIT_HELP, SELF_HELP)
 
 BAR = "█"
 BAR_ASCII = "#"
@@ -73,7 +80,10 @@ METRICS = (
 )
 
 # The digit keys pick a metric by its place: the hint names as many as there are.
-COMPARE_KEYS = f"←→ metric  1-{len(METRICS)} metric  b board  p plan  P PRs  r refetch  q close"
+COMPARE_KEYS = "←→ metric  ↑↓ scroll  b board  q close  " + HELP_KEY
+COMPARE_HELP = (("← →, h l, Tab", "the previous, the next metric"), (f"1-{len(METRICS)}", "that metric, by its place"),
+                *SCROLL_HELP, SCREENS_HELP["b"], SCREENS_HELP["p"], SCREENS_HELP["P"], REFETCH_HELP, QUIT_HELP,
+                SELF_HELP)
 COMPARE_SECTIONS = ("proc", "tokens", "closed_jobs", "jobs")
 MISSING = {"done": "fleet.py gave no done_total, and the closed list it gave is not the whole of it"}
 
@@ -487,3 +497,119 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
     top = [status_line(f"Pull requests in flight · {shown}", st, width),
            [(fit("agent-fabric only: other repositories are not read", width), DIM)]]
     return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
+
+
+# ── job detail (spec C2) ────────────────────────────────────────────
+#
+# The jobs op's record of one job (agent-fabric control/jobs.py: id, state,
+# title, project, topic, priority, source as its kind, blocked_on,
+# artifacts, updated, and blockers/cleared where checkable). What it does
+# not send yet is said so in its section, never drawn as none.
+
+NOT_SENT = "not read: the jobs op does not send it yet"
+CLOSED_ONLY = "not read: the closed jobs list does not send it"
+JOB_FIELDS_CLOSED = ("id", "title", "state", "topic", "project", "updated")
+
+
+def find_job(jobs_rec: dict | None, closed_rec: dict | None, job_id: str) -> tuple[dict | None, bool, bool]:
+    """(the job, whether it came from the closed list, whether its absence
+    is known): only both lists read can say a job is not listed."""
+    for j in open_jobs(ok_data(jobs_rec)):
+        if j.get("id") == job_id:
+            return j, False, False
+    closed = (ok_data(closed_rec) or {}).get("closed")
+    for j in closed if isinstance(closed, list) else []:
+        if isinstance(j, dict) and j.get("id") == job_id:
+            return j, True, False
+    return None, False, ok_data(jobs_rec) is not None and ok_data(closed_rec) is not None
+
+
+def words(value) -> str:
+    return clean(" ".join(value.split())) if isinstance(value, str) and value.strip() else NONE
+
+
+def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
+              width: int, ascii_only: bool = False) -> list[Line]:
+    """One job's nine sections, in the spec's order. A job no list could be
+    read for draws every section as not read, under one banner: the one
+    refusal blocks them all."""
+    dot = "|" if ascii_only else "·"
+    job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
+    pairs = [(n, r.get("why") or "no answer") for n, r in (("jobs", jobs_rec), ("closed_jobs", closed_rec)) if failed(r)]
+    causes = shared_causes(pairs, least=1 if job is None else 2)
+    j = job or {}
+    state, priority = words(j.get("state")) if job else NOT_READ, words(j.get("priority")) if job and not closed else NOT_READ
+    top = [status_line(f"{login} @ {host} {dot} {job_id} {dot} {state} {dot} {priority}", st, width),
+           *banner_lines(causes, width)]
+    if job is not None:
+        top += [[(part, NORMAL)] for part in wrap_cells(words(j.get("title")), width, indent="  ")]
+
+    def missing() -> list[Line]:
+        """Why a section has no value: the list that would hold it."""
+        if job is not None:
+            return [[(f"  {CLOSED_ONLY}", DIM)]]
+        for rec in (jobs_rec, closed_rec):
+            if sees_top(rec, causes):
+                return [[(f"  {SEE_TOP}", FAILED)]]
+        rec = jobs_rec if failed(jobs_rec) else closed_rec
+        if failed(rec):
+            text = clean(f"not read: {rec.get('why') or 'no answer'}")
+            return [[("  " + part, FAILED)] for part in wrap_cells(text, max(10, width - 4), indent="  ")]
+        return [[(f"  {UNREAD} not read yet", DIM)]]
+
+    def known(*fields) -> bool:
+        return job is not None and (not closed or all(f in JOB_FIELDS_CLOSED for f in fields))
+
+    body: list[Line] = []
+
+    def section(title: str, lines: list[Line]) -> None:
+        if body:
+            body.append([("", NORMAL)])
+        body.append([(title, BOLD)])
+        body.extend(lines)
+
+    section("Project and topic", [[(f"  project {words(j.get('project'))} {dot} topic {words(j.get('topic'))}", NORMAL)]]
+            if known("project", "topic") else missing())
+    section("Source", [[(f"  {words(j.get('source'))}", NORMAL)]] if known("source") else missing())
+    if known("blocked_on"):
+        waiting = [[(f"  blocked on {words(j.get('blocked_on'))}", WARN)]] if j.get("blocked_on") else \
+            [[("  not blocked", DIM)]]
+        for b in j.get("blockers") or []:
+            if isinstance(b, dict):
+                detail = f" {dot} {words(b.get('detail'))}" if b.get("detail") else ""
+                waiting.append([(f"  {words(b.get('spec'))} {words(b.get('state'))}{detail}", NORMAL)])
+        if j.get("cleared") is True:
+            waiting.append([("  cleared: every checkable blocker passed", NORMAL)])
+        section("Waiting", waiting)
+    else:
+        section("Waiting", missing())
+    if known("artifacts"):
+        arts = j.get("artifacts") if isinstance(j.get("artifacts"), list) else []
+        section("Artifacts", [[(f"  {words(a) if isinstance(a, str) else clean(str(a))}", NORMAL)] for a in arts]
+                or [[("  none", DIM)]])
+    else:
+        section("Artifacts", missing())
+    for title in ("Branch", "Worktree", "PR"):
+        section(title, [[(f"  {NOT_SENT}", DIM)]] if job is not None else missing())
+    if job is not None:
+        updated = j.get("updated")
+        when = f"{clock(updated, st.now)} ({age(updated, st.now)})" if parse_utc(updated) else NONE
+        section("Created and updated", [[(f"  created {NOT_SENT}", DIM)], [(f"  updated {when}", NORMAL)]])
+    else:
+        section("Created and updated", missing())
+    return [fit_line(line, width) for line in top + [[("", NORMAL)]] + body]
+
+
+# ── PR detail (spec C3) ─────────────────────────────────────────────
+
+PR_SECTIONS = ("Title, state and author", "Gate facts", "Description", "Reviews and threads", "Commits and files")
+NO_PR_READER = "not read: no PR detail reader yet"
+
+
+def pr_detail_lines(repo: str, number: int, st: Status, width: int) -> list[Line]:
+    """C3's five sections, each said not read: nothing reads a PR's detail
+    yet (spec Q-P6), and saying so is the screen until something does."""
+    out: list[Line] = [status_line(f"{clean(repo)}#{number}", st, width)]
+    for title in PR_SECTIONS:
+        out += [[("", NORMAL)], [(title, BOLD)], [(f"  {NO_PR_READER}", DIM)]]
+    return [fit_line(line, width) for line in out]
