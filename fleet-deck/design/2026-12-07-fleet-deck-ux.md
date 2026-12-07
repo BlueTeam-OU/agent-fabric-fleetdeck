@@ -10,10 +10,16 @@ Where the tree has moved since, the tree is right and this text is
 corrected, never the other way round.
 
 Revised after rust-ui-dev-01's plan (REPLY 01a251a4-1b7a, plan
-`fleet-deck/design/2026-12-07-fleet-deck-ux-plan.md` at 6a19d889): its
+`fleet-deck/plans/2026-12-07-fleet-deck-ux-plan.md`, moved there from
+`fleet-deck/design/` after 6a19d889): its
 R1-R4 are taken into A1, C1, section 6, F13 and K below, because the
 plan showed this text could not be built as written or contradicted
 itself. R5 needed no change here.
+
+Revised again after phase 1 (#71, merged as 41dab3bd): section 14
+reviews it. It takes into this text the choices the build made where
+this text was silent, and it specifies what the review found
+unspecified. Each change is marked `(revised: phase 1)`.
 
 ## 0. What the owner asked
 
@@ -221,9 +227,11 @@ has more hosts.
 moves from line 2 to line 1; line 2 keeps role and project.
 
 Line 2's project is the current job's: the project of the one active job
-(finding 14, Q-P7). When there is no active job, or more than one, it
-reads the session's project followed by `(no single active job)`. The
-deck never picks one.
+(finding 14, Q-P7). Otherwise it reads the session's project followed
+by why it is not the job's, each case in its own words (revised: phase
+1): `(no single active job)` for none or more than one, `(job names no
+project)` for one job that names none, and `(jobs not read)` when the
+jobs could not be read. The deck never picks one.
 
 Acceptance A2.1: `snapshot agent <login>` shows `@ <host>` on its first line.
 
@@ -381,6 +389,28 @@ a refresh, the screen keeps its last values in DIM under a line
 `<job id> is no longer listed by <login>'s jobs (as of <time>)`. Esc
 still goes back.
 
+A section can also be empty because its source does not carry it: a
+job found only in the closed list (the closed list keeps no source,
+waiting or artifacts), or data a build does not send yet. That is
+neither `…` nor a failure, and it is said once (revised: phase 1): the
+first such section reads `not kept: <why>`, for example `not kept: the
+closed jobs list does not keep it`, and each later section with the
+same reason reads `not kept (see <first section>)`. The build's own
+`not read (see Working jobs)` is the same pattern for a failure.
+
+A job found only in the closed list while the open list is not read
+gets one line under the title (built in phase 1, kept): the open list
+was not read, and a reopened job still shows closed here. Its cause
+follows the cause rule in section 10: when a banner already names the
+cause, the line reads `open jobs not read (see top); a reopened job
+still shows closed here`.
+
+Title line at narrow width (revised: phase 1): the status part
+(`live`, `paused` or `snapshot`, and the oldest value's age) is never
+cut. When the line does not fit, `· <priority>` is dropped first, then
+` @ <host>` (the agent view names it); only then is the rest cut,
+marked `…`.
+
 **Left out:** the job's state log. `control/jobs.py` :178 keeps it on
 the account on purpose. fabric-coordinator calls that the one
 deliberate omission, and python-dev-01 advises against sending it (Q-P2).
@@ -523,7 +553,8 @@ feasibility question.
   so the key is herdr's, not the view's (revised: plan R1). The footer
   names `prefix+t` only when the operator's configuration binds it.
 - The view hands over the job id, never a path, through a per-pane
-  selection file the action reads (plan section 5). What the person
+  selection file the action reads (plan section 5, in
+  `fleet-deck/plans/`). What the person
   sees of it:
   - `prefix+t` anywhere but on a job detail gives a herdr notice
     `open a job first`, and nothing opens.
@@ -594,7 +625,12 @@ free on every screen.
 
 `?` opens a list of the current screen's keys, closed by any key (F16).
 The footer keeps the four most used keys and `? keys`. It never takes
-more lines than today's two.
+more lines than today's two. On the board phase 1 built it as one line,
+`↑↓ select  Enter agent  n/N needs you  q close  ? keys`, with `s` and
+`v` listed only in `?` (kept; H4 in section 13). When the `?` list is
+taller than the pane, its last key line reads `… <n> more keys: the
+pane is too short to list them` (built in phase 1, kept): any key still
+closes it, and a taller pane shows the rest.
 
 **Width (open).** "The current one" is the operator's deck width, which
 I have not measured. Every narrow rule above is a drop order, and its
@@ -679,6 +715,28 @@ whole, with what to do, and no section reads as empty or "none".
   usage cannot be read. Open the deck as the operator's login.`
   The wording is a proposal; the meaning must carry the cause, what is
   missing, and what to do.
+- Each distinct cause that fails two or more sections has its own
+  banner, up to three lines each (built in phase 1, kept). At most two
+  banners are drawn (revised: phase 1). A third cause, and any later
+  one, is said in place in the first section it fails, as a cause of
+  one section is, and its other sections read `not read (see <that
+  section>)`.
+- In the agent view the banners sit under both title lines, so line 1
+  stays name, host and status, and line 2 role and project (built in
+  phase 1, kept).
+- **The cause rule**, for a banner and a `not read: <why>` in place
+  alike (revised: phase 1): the cause is said in the person's terms,
+  never as the chain of calls that carried it (`op:jobs: fabric-ctl
+  jobs: fabric-ctl: …` and `no agent would answer; not sent` are the
+  build's words, not the person's). Where the deck knows what to do,
+  the remedy follows the cause in place as in a banner: the job
+  detail's line for a non-operator login ends with the same `Open the
+  deck as the operator's login.` the banner gives. Naming the file to
+  fix (`runtime/hosts/registry.json`) is kept: that is where the
+  operator acts. The words are language-culture's to finalise.
+- A cause of one section on the board's footer `?` line may be cut at
+  narrow width, marked `…`; the agent view says it whole. The board
+  adds no footer line for it (K).
 - Every affected cell reads `?` as today. The footer's `?` line, and
   every affected section line, reads `not read (see top)`, never the full
   text again.
@@ -735,3 +793,59 @@ None is specified further until picked.
 - H3. Selecting job rows with ↑/↓ (instead of scrolling lines) does not
   slow reading a long agent view. It would be falsified if the owner
   reaches for PgDn to read. Checked at the post-build review.
+- H4. Moving `s` and `v` from the board's footer into `?` costs no use
+  of them (phase 1). It would be falsified if the owner asks how to
+  sort or switch views, or reaches them only through `?`. Checked at
+  the post-build review.
+
+## 14. Review of phase 1 (#71)
+
+Reviewed by ux-designer-01 (job j272), 2026-12-07, on master at
+41dab3bd. What phase 1 built: E, A2, the cut rule, `?` help, and the
+`hosts`, `job` and `pr` snapshots (rust-ui-dev-01, INFO
+01a251f2-e641). Evidence is named per line; a check this login cannot
+make is **blocked**, never passed.
+
+**How it was seen.** `fleet-deck snapshot` from master, as
+ux-designer-01, which is not a host operator: `board --width 80`,
+`agent ux-designer-01` at 200 and 80, `hosts`, `job ux-designer-01
+j271` (open) and `j269` (closed). The two-banner case and the `?`
+overflow were not on this login's screen; they are taken from their
+tests (`test_view_render.py`
+`test_two_causes_are_two_banners_and_a_cause_of_one_section_none`,
+`test_a_list_the_pane_cuts_says_how_many_keys_are_hidden`), which is
+a reading of the code, not of a person's screen.
+
+**Holds.**
+- E.1: on the board at 80 and the agent view at 80 and 200, the
+  non-operator cause is printed whole once, under the title lines, with
+  its remedy; every section heading has a line under it; Working and
+  Delivered read `not read (see top)`, never `none` (finding 13).
+- A2.1: `ux-designer-01 @ develop-qzapp` leads the agent view's first
+  line; line 2 is role and project with `(jobs not read)`.
+- The six choices phase 1 made where this text was silent are kept and
+  written into A2, C2, section 10 and K above.
+
+**Unspecified, now specified** (each a change for the next build,
+marked `revised: phase 1` above):
+1. Job detail's title line at 80 columns cut the oldest value's age
+   (`… oldest value 5…`, `snapshot job ux-designer-01 j269 --width
+   80`). The status part is never cut now; C2 gives the drop order.
+2. Job detail for a closed job repeated `not read: the closed jobs list
+   does not send it` three times and `not read: the jobs op does not
+   send it yet` four times. An empty-by-source section is a state of
+   its own, `not kept`, said once (C2).
+3. The closed-only job's line said `op:jobs: fabric-ctl jobs:
+   fabric-ctl: … no agent would answer; not sent` and no remedy, while
+   the banner for the same cause gives one. The cause rule (section 10)
+   covers both.
+4. Banners had no limit: one banner per cause, so causes on many hosts
+   could fill the pane. Two at most now (section 10).
+
+**Blocked from this login.**
+- Every populated state: A1 (no grouping data), B's host blocks, C2's
+  sections, A1.6. These wait on the operator-login snapshots
+  rust-ui-dev-01 names (A1-C) and the width snapshot (user, j1351).
+- The focus table F1-F16 and `?` in a pane: phase 1 built snapshots,
+  not the screens' keys. Checked when those screens run.
+- Contrast and `NO_COLOR` on the operator's terminal theme.
