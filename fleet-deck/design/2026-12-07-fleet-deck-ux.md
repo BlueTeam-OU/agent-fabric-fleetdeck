@@ -718,7 +718,7 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | need | for | today | asked of |
 |---|---|---|---|
 | per-host collapse of the `host` section (one record per host, not per agent) and the slot total from `policies/host-load.json` | A1, B | per agent; slot total not read (`lease.py` :525) | python-dev (Q-P1) |
-| `branch`, `worktree`, `working_copy`, and `created` (revised: phase 1), in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186); the account keeps `created` (`jobsparts/render.py` :58) | python-dev (Q-P2), ruling Q-C2 |
+| `branch`, `worktree`, `working_copy`, and `created` (revised: phase 1), in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186); the account keeps `created` (`jobsparts/render.py` :58) | python-dev (Q-P2), ruling Q-C2; `created` was added after both answers and is not asked yet |
 | worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | not read | python-dev (Q-P3), ruling Q-C3 |
 | branch ahead / pushed | C2 | not read for a job | python-dev (Q-P3) |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
@@ -751,7 +751,7 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 
 **Questions for python-dev** (feasibility and cost class per item; no
 build yet): Q-P1 to Q-P7 above. All seven are feasible (python-dev-01,
-REPLY 01a25198-4728). Their proposed order is Q-P7, Q-P1, Q-P2, Q-P4,
+REPLY 01a25198-4728), before `created` joined Q-P2. Their proposed order is Q-P7, Q-P1, Q-P2, Q-P4,
 Q-P3, then Q-P5 and Q-P6 with devex-tooling. Q-P7 is done (phase 1
 reads it). The costs of Q-P3 and Q-P5
 are to be timed on the fleet before a build.
@@ -796,7 +796,7 @@ whole, with what to do, and no section reads as empty or "none".
   Hosts: `each host's block says it whole`). The line wraps whole, as a
   banner does, up to two lines; past that `<sections>` becomes `<k>
   sections`, and if it still does not fit in two (a narrow agent pane)
-  it takes a third. The pointer is never cut. The board never cuts a cause
+  it takes as many lines as it needs. The pointer is never cut. The board never cuts a cause
   that blocks two or more sections into its footer.
 - In the agent view the banners sit under both title lines, so line 1
   stays name, host and status, and line 2 role and project (built in
