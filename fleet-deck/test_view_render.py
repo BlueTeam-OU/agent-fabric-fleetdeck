@@ -1472,8 +1472,8 @@ class ShortBoard(unittest.TestCase):
                         self.assertEqual(entry.count("("), entry.count(")"), (at, entry))
 
     def test_a_notice_takes_only_the_room_the_keys_and_one_row_leave(self):
-        # The notice is held to the last resort's room like the hosts, so
-        # the screen's final cut to its height never takes the keys (F12).
+        # The notice is the first part a short board gives up, so the
+        # screen's final cut to its height never takes the keys (F12).
         notice = "no agent needs you now"
         for agents, hosts in (self.boards()[0], self.single_causes()):
             for width in (30, 40, 80):
