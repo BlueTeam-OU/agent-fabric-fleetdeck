@@ -33,6 +33,12 @@ it against section 14. The cause rule in section 10, the board's footer
 and the Hosts block's states change, and E.2 and B.6 check them. Each
 change is marked `(revised: #73 review)` and is for a later build.
 
+Revised a fifth time after rust-ui-dev-01 built section 15 on #76
+(head d592b45b) and asked for two rulings (REQUEST 01a25299-a770):
+section 17 reviews it. Section 10's short board and count form, the
+board's status line (A1) and A2's where-piece change. Each change is
+marked `(revised: #76 review)`.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -170,7 +176,26 @@ The sketch the owner chose:
 each host's load is visible beside its agents.
 
 **Content, in order.**
-1. The status line, as today. Its count (`0 of 32 need you`) stays fleet-wide.
+1. The status line. Its count (`0 of 32 need you`) stays fleet-wide.
+   On a narrow pane it keeps section 2's rule (revised: #76 review;
+   #76 cuts it from its end, so at 50 columns and below the age is
+   lost: `Fleet · 0 of 32 need you, 32 not known · snapshot…`). It
+   gives up, in this order, each step whole: the paused hint; the
+   reading tail; the status words take their short form (C2); then
+   the title (`Fleet · <counts>`) moves to line 2 whole, and line 1
+   is the status words alone. Line 2 wraps whole after `Fleet ·` and
+   at each `, ` between its counts where it does not fit; a count
+   (`0 of 32 need you`, `32 not known`, and any other the title holds)
+   is never cut, and at 20 columns every count fits a line. The rows'
+   room counts the extra lines, and a short board gives them way as
+   section 10 says. Acceptance A1.7: `snapshot board --width` 80, 50
+   and 40 as ux-designer-01 (not a host operator, so `<n> not known`
+   is in the title; the snapshot holds the counts it reads), and a
+   fixture at 40 and at 20, paused, the oldest value `3 min ago` not
+   from cache (`PAUSED · 3 min ago`), with 32 agents, 0 needing the
+   person and 32 not known: line 1 ends with the age at every width;
+   at 40 and 20 line 1 is the status words, and the lines under it
+   hold `Fleet`, `0 of 32 need you` and `32 not known`, each whole.
 2. The column header, once, as today.
 3. For each host, in the registry's `hosts` order:
    - The **heading line**: `── <host> · <N> agents · <K> need(s) you ·
@@ -191,7 +216,8 @@ each host's load is visible beside its agents.
    you` is left out at 0). Scrolling never hides a host that needs the
    person, and neither does the cap: a host that needs the person is on
    a pinned line or counted in `<k>` (revised: plan R2).
-6. The footer's `?` lines and key line, as today (see K for keys).
+6. The footer's `?` lines and key line (see K for keys; section 10 for
+   the `?` lines, their pointers and what gives way on a short board).
 
 **States, per heading term.** Each term is one value with its own mark:
 - not read yet: `mem …`;
@@ -206,7 +232,8 @@ since those come from the board's own records.
 then load, then mem. The host name, the agent count and the needs-you
 count are never dropped. A heading still wider than the screen is cut
 and ends in `…`. The same cut rule (ends in `…`, never mid-word without
-it) applies to every pinned summary line. That fixes finding 2.
+it) applies to every pinned summary line, except a pointer, which
+section 10 never cuts (revised: #76 review). That fixes finding 2.
 
 **Keys and selection** (focus table rows F1-F6).
 - A heading is a selectable row. ↑/↓ visit headings and agent rows alike.
@@ -256,8 +283,9 @@ Two changes (revised: phase 1):
 - Jobs not read yet read `(jobs not read yet)`, apart from the failed
   `(jobs not read)`, as `…` is apart from `?` (section 2). Phase 1 draws
   `(jobs not read)` for both.
-- At narrow width the reason in parentheses is kept whole: the project
-  name is cut first, marked `…`, then the role. Phase 1 cuts line 2
+- At narrow width the reason in parentheses is kept whole: it moves to
+  a line of its own first, then the project name is cut, marked `…`,
+  then the role (A2's order below; revised: #76 review). Phase 1 cuts line 2
   from its end, so the reason goes first.
 
 **Line 1 at narrow width (revised: narrow).** Line 1 names the screen:
@@ -289,15 +317,26 @@ today. So the lines read, for example, `@ develop-qzapp · ux-designer ·
 interweave (jobs not read)` on one line, or `@ develop-qzapp` with the
 where-piece on the line under it.
 
-The where-piece fits a line by giving up, in this order:
-1. the project is cut from its end, marked `…`, only as far as the
-   line needs, and never below its first two cells (`ag…`);
-2. then the role, cut the same way (`ux-design…`, at most down to
-   `ux…`);
-3. only then, if it still does not fit after the piece before it, it
-   starts a new line, whole again, and gives up 1 and 2 there;
-4. on a line of its own that still cannot hold it, the reason goes to
-   the next line and wraps whole at its spaces.
+The where-piece fits by giving up, in this order (revised: #76
+review):
+1. it goes on the line of the piece before it, whole, where it fits
+   there;
+2. else it starts a new line, whole;
+3. on a line of its own that cannot hold it whole, the reason goes to
+   the next line, wrapped whole at its spaces;
+4. only then is the project cut from its end, marked `…`, only as far
+   as the line needs, and never below its first two cells (`ag…`);
+5. then the role, cut the same way (`ux-design…`, at most down to
+   `ux…`).
+The earlier order cut the project and the role on the host's line
+before starting a new line, and on a line of its own before moving the
+reason down. #76, built to it, draws `ux-design… · in… (jobs not read)`
+at 32 columns (section 17's render) and, driven by this text's review
+at d592b45b, `@ develop-qzapp · ux… · in… (jobs not read)` at 43, but
+the where-piece whole at 40-42 and at 24: a narrower pane showing
+more. A name cut to two cells says less than the same
+name whole on a line of its own, so the order now spends a line before
+it cuts a name. With nothing moved down, line 2 follows steps 3 to 5.
 The reason is never cut. A role or project is never dropped whole: two
 cells and `…` still say a role or project is there.
 
@@ -314,19 +353,21 @@ The banners (section 10) sit under the last of these lines.
 
 At 40 columns, as `ux-designer-01` with jobs not read, line 1 is
 `ux-designer-01 · snapshot · 36 s ago` (step 4); `@ develop-qzapp` and
-the where-piece at its floor (`@ develop-qzapp · ux… · in… (jobs not
-read)`, 43 cells) do not fit together, so line 2 is `@ develop-qzapp`
-and line 3 is `ux-designer · interweave (jobs not read)`. A 25-cell
+the whole where-piece (58 cells after the host) do not fit together,
+so line 2 is `@ develop-qzapp` and line 3 is `ux-designer · interweave
+(jobs not read)`, 40 cells. A 25-cell
 login (`accountant-ee-blueteam-ou`) at 40 gives `snapshot · 3 min ago`
 on line 1 (step 5) and the login whole on line 2.
 
-I walked these orders over widths 20 to 200, both logins above, the
+Before #76's review I walked these orders over widths 20 to 200, both logins above, the
 six status forms and ages of 7 to 10 cells, with a scratch script of
 mine that counts cells as `view_render.py` `cells()` does; it is not in
 the repository, so the acceptance below, not the script, is what a
 reviewer checks. In that walk every case gave one result, no login was
 cut from its end, and the age and the reason stayed whole wherever the
-pane could hold them.
+pane could hold them. That walk was of the earlier where-piece order;
+the order above (revised: #76 review) has not been walked by script,
+and A2.3 is its check.
 
 Acceptance A2.1: `snapshot agent <login> --width 200` shows `@ <host>`
 on its first line.
@@ -335,7 +376,9 @@ Acceptance A2.2: for a login whose jobs are not read, `snapshot agent
 <login> --width <w>`, with `<w>` ten columns less than line 2's length
 at `--width 200`, ends the where-piece's last line with the whole
 `(jobs not read)` (line 2, or a line under it once the login or host
-moved down, A2; revised: narrow). Phase 1 fails it: its cut takes the
+moved down, A2; revised: narrow; or, where the where-piece cannot hold
+it whole on its line, the line under the where-piece, A2's step 3;
+revised: #76 review). Phase 1 fails it: its cut takes the
 reason first. While the jobs are still being read, that line ends with
 `(jobs not read yet)` (checked on a test fixture with the jobs section
 pending).
@@ -350,9 +393,14 @@ for this login whose jobs are not read and whose session project is
 - at `--width 40`, line 1 `ux-designer-01 · snapshot · <age>`, line 2
   `@ develop-qzapp`, line 3 `ux-designer · interweave (jobs not read)`;
 - at `--width 32`, line 1 `snapshot · <age>`, line 2 `ux-designer-01 @
-  develop-qzapp`, line 3 `ux-design… · in… (jobs not read)`.
+  develop-qzapp`, line 3 `ux-designer · interweave`, line 4 `(jobs not
+  read)` (revised: #76 review; #76 draws `ux-design… · in… (jobs not
+  read)` as line 3, and its test pins it);
+- at `--width 50`, line 2 `@ develop-qzapp` and line 3 `ux-designer ·
+  interweave (jobs not read)` (revised: #76 review).
 No width from 20 to 200 draws a `…` in the login or the host, or cuts
-the reason, and none from 21 up cuts the age (`snapshot · 10 min ago`
+the reason; none from 24 up draws a `…` in the role or project
+(`ux-designer · interweave` is 24 cells; revised: #76 review); and none from 21 up cuts the age (`snapshot · 10 min ago`
 is 21 cells). The check is written for this 14-cell login, its
 host and project; another login moves its steps to other widths, by the
 arithmetic of the orders above.
@@ -756,7 +804,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   `agent-fabric only: other repositories are not read` stays.
 - The board's PR column keeps its source today. While that source is
   agent-fabric's alone, the column's title reads `PR af`, and the
-  footer's key line says what `af` means once. A `-` there must not
+  footer's key line says what `af` means once (on a narrow pane that
+  note is the first to leave the key line, K; revised: #76 review). A `-` there must not
   read as "no PR anywhere".
 - Grouped by owner, as now. Each PR row names its repository first
   (`interweave#859`) and its job id where joined (`j250`).
@@ -899,7 +948,14 @@ free on every screen.
 The footer keeps the four most used keys and `? keys`. It never takes
 more lines than today's two. On the board phase 1 built it as one line,
 `↑↓ select  Enter agent  n/N needs you  q close  ? keys`, with `s` and
-`v` listed only in `?` (kept; H4 in section 13). When the `?` list is
+`v` listed only in `?` (kept; H4 in section 13). On a pane narrower
+than the whole line, the `af` note included where C5 draws it, it stays
+one line and gives up keys whole from its
+right, `? keys` never: the `af` note (C5), then `q close`, then `n/N needs you`, then `Enter
+agent`, then `↑↓ select` (at 20 columns `↑↓ select  ? keys`, 17
+cells); every key stays in the `?` list (revised: #76 review; #76 cuts
+the line from its end, so from 53 columns down `? keys`, the only way
+to the rest, is lost). When the `?` list is
 taller than the pane, its last key line reads `… <n> more keys: the
 pane is too short to list them` (built in phase 1, kept): any key still
 closes it, and a taller pane shows the rest.
@@ -907,7 +963,8 @@ closes it, and a taller pane shows the rest.
 **Width (open).** "The current one" is the operator's deck width, which
 I have not measured. Every narrow rule above is a drop order, and its
 acceptance runs at `--width 80`, 120 and 200; the title lines' also at
-60, 40, 32, 28 and 20 (A2.3, A2.4, C.6; revised: narrow). The fleet-tab's real width
+60, 50, 40, 32, 28 and 20 (A1.7, A2.3, A2.4, C.6, E.3; revised:
+narrow, and #76 review). The fleet-tab's real width
 comes from the operator-login snapshot below. If it is under 100, A1's
 heading starts from its dropped form and that is reviewed with the owner.
 
@@ -995,8 +1052,9 @@ whole, with what to do, and no section reads as empty or "none".
   usage cannot be read. Open the deck as the operator's login.`
   The wording is a proposal; the meaning must carry the cause, what is
   missing, and what to do.
-- Each distinct cause that fails two or more sections has its own
-  banner, up to three lines each (built in phase 1, kept). A banner
+- Each distinct cause that fails two or more sections, counted by
+  their words below (states and presence are one, `session`; revised:
+  #76 review), has its own banner, up to three lines each (built in phase 1, kept). A banner
   wraps whole at word boundaries. A word wider than the pane
   (`runtime/hosts/registry.json.` is 28 cells, a login up to 25) is
   broken at the pane's edge, after its last `/` that fits where it has
@@ -1004,7 +1062,15 @@ whole, with what to do, and no section reads as empty or "none".
   never cut. When the banner does not fit in three lines, the list of
   sections it blocks becomes their count (phase 1's `It blocks
   attention, jobs, tokens and usage` becomes `It blocks 4 sections`),
-  each of them still reading `not read (see top)`. If it still does not
+  by **the count rule** (revised: #76 review): a list of two or more
+  sections becomes `<k> sections` only where that is shorter than the
+  names; a list of one is always named, since `It blocks 1 section`
+  says less than `It blocks closed jobs` and `1 section` (9 cells) is
+  shorter than `closed jobs` and `pull requests`. A banner of one
+  section is met only on job detail for a job not found, where one
+  failed list blocks the screen (C2); every other banner, the line
+  past the banners and the board's `see top` line hold two or more.
+  The sections a banner blocks each still read `not read (see top)`. If it still does not
   fit, it takes as many lines as it needs: the cause and the remedy are
   never cut (revised: narrow; phase 1 cuts the third line, so at 60 and
   40 columns the remedy is lost, section 15).
@@ -1014,10 +1080,82 @@ whole, with what to do, and no section reads as empty or "none".
   equal. On a short pane, where the title lines and two banners would
   leave the body fewer than three lines, one banner is drawn and the
   other cause is counted in the next point's line. Where one banner
-  alone would leave the body fewer than three lines, it is still drawn
-  whole, as the first lines of the body, and scrolls with it, so
-  nothing is cut and every section can still be reached (revised:
-  narrow). Neither short-pane case is measured.
+  alone would leave the body fewer than three lines, on the agent view,
+  job detail and Hosts it is still drawn whole, as the first lines of
+  the body, and scrolls with it, so nothing is cut and every section
+  can still be reached (revised: narrow). These screens select a row or
+  block (C1's job rows, C2's PR rows, section 4's host blocks), but
+  PgUp and PgDn scroll the whole view there (C1; section 4 for Hosts;
+  job detail as C1 gives the agent view, revised: #76 review), so `see
+  top` names a place a key reaches without moving the selection, and
+  the banner is the only place they say the cause whole. On the board
+  every movement key, PgUp and Home included, moves the selection, so
+  it follows the next point (revised: #76 review). Neither short-pane
+  case is measured on a real terminal.
+- **The board never puts a banner in its body** (revised: #76 review).
+  It scrolls by its selection, so a banner in the body leaves the
+  window as soon as the selection moves past it, while the footer still
+  reads `see top`: #76 at d592b45b, driven at 80 columns and 12 lines
+  with the 17th row selected, shows no banner and three `see top`
+  pointers. A banner sits only under the last status line (A1 can make
+  several), above the header: two where they, with the line past them,
+  leave the body at least three rows, else one with that line, else
+  none. With no banner drawn, no line past the banners is drawn
+  either, and every pointer that would read `see top` reads `not read
+  (Enter on an agent says why)`: the agent view says each cause whole,
+  one Enter away. So `see top` is drawn only while a banner is on
+  screen, at every selection. This was rust-ui-dev-01's proposal for a
+  board shorter than its banner, widened to every board that would put
+  a banner in its body.
+- **A pointer is never cut** (revised: #76 review), on the board's `?`
+  lines and host lines alike, `see top` or `Enter on an agent says
+  why`. #76 fits footer lines to the width, so at 50 and 40 columns
+  `? attention, jobs, usage, host, tokens:…` and `develop-qzapp: memory
+  not read (Enter o…` say neither the cause nor where it is. A `?`
+  line that points gives up, in order: its section names follow the
+  count rule above; then the list goes (`? not read
+  (Enter on an agent says why)`, 39 cells; `? not read (see top)`);
+  then it wraps whole at its spaces. A host line keeps the host whole
+  and wraps the same way. The wrapped lines count in the footer, and
+  so in the body's floor above. The pointer's words are
+  language-culture's; a shorter form from them replaces this one and
+  keeps the order.
+- **What gives way on a short board** (revised: #76 review). Once no
+  banner is drawn and the pane is still too short for the status
+  lines, the header, the footer's lines whole and one row, these give
+  way, in order, each whole (a wrapped line with all its lines). A
+  second row is drawn only when all that stays fits: every line below
+  outranks an extra row (rust-ui-dev-01's Q1, REPLY 01a252ce):
+  1. the `?` lines other than the one that points, to the footer
+     limit's tail line;
+  2. the host lines (A1's pinned summary, or today's host lines) past
+     the first, to A1's `+<n> more hosts` line, which counts them;
+  3. the tail line;
+  4. the first host line and the `+<n> more hosts` line, to one line
+     `<n> hosts, <k> need you: H opens Hosts` (`, <k> need you` left
+     out at 0), so a host that needs the person is still counted (A1
+     item 5); it wraps whole at its spaces where the pane is narrower,
+     and A1's narrow cut does not apply to it;
+  5. the title's lines under line 1 (A1), to the needs-you count
+     alone, `<k> of <n> need you`;
+  6. the hosts line of step 4. Here A1 item 5's promise yields: no line
+     names a host that needs the person, and the fleet-wide `<k> of
+     <n> need you` still says someone does, with `n`/`N` to reach them;
+  7. the header;
+  8. the `?` line that points, in its shortest form (`? not read (Enter
+     on an agent says why)`): while it stays, every `?` cell on screen
+     has a line that says where its cause is said. Below 39 columns it
+     takes two lines (it wraps, never cut). A spare line too short for
+     it holds the header where the header fits, else stays blank; it
+     is never a second row, so no row is added while no line points.
+  What stays to the last is line 1 with the age, the needs-you count
+  (on line 1 where A1 keeps the title there, else on a line of its
+  own), the selected row and the keys line in K's narrow form, `? keys`
+  always in it. Below that, the keys line goes, then the needs-you
+  count's own line, then the selected row, so a pane of one line is
+  line 1 with the age. Once the count's own line has gone, no line
+  says that anyone needs the person, and `n`/`N` still reach them;
+  where A1 keeps the title on line 1, the count stays with it.
 - With a cause beyond the banners drawn (a third or more, or a second
   on a short pane), one line follows the banners (revised: phase 1):
   `not read: <n> more causes also block <sections>`, or `not read: 1
@@ -1029,8 +1167,8 @@ whole, with what to do, and no section reads as empty or "none".
   first section`. On the board and on Hosts, which have no section
   bodies, the line ends `; Enter on an agent says each whole` (on
   Hosts: `each host's block says it whole`). The line wraps whole, as a
-  banner does, up to two lines; past that `<sections>` becomes `<k>
-  sections`, and if it still does not fit in two (a narrow agent pane)
+  banner does, up to two lines; past that `<sections>` follows the count
+  rule above, and if it still does not fit in two (a narrow agent pane)
   it takes as many lines as it needs. The pointer is never cut. The board never cuts a cause
   that blocks two or more sections into its footer.
 - In the agent view the banners sit under both title lines, so line 1
@@ -1085,6 +1223,13 @@ whole, with what to do, and no section reads as empty or "none".
       C2's drop order has moved it off, a why reads `not read on
       <host>: <cause>`, and the stale line reads `~ stale: the last
       good value; the fresh read failed on <host>: <cause>`.
+    - A stale `~` line, wherever drawn except where the screen's title
+      names the host (above), names the host after its count
+      or agent when every agent it counts is on one host, as the
+      footer's `?` line does; the PRs view's stale caveat reads `~
+      stale, read <age> on <host>: <cause>`, and the plan view's stale
+      line `stale on <host>: <cause>` (revised: #76 review, as
+      rust-ui-dev-01 built them; proposals for language-culture).
     - The PRs view's per-agent lines: `on <host>` after the agent, as
       the footer does, since that view names no host. Its unplaced
       line has no agent: a why there that came through hostexec reads
@@ -1178,6 +1323,28 @@ host on the board in its banner or footer line, and on Hosts in its
 banner, or, said under a block's Agents line, by that block's heading
 alone (the line itself carries no host). At 80 every footer line keeps
 at least the start of its cause after the count.
+
+Acceptance E.3 (revised: #76 review), on board fixtures of 32 agents
+(30 on one host, 2 on another, none needing the person), the
+non-operator cause failing attention, jobs, usage, host and tokens and
+both hosts' records, the status words `snapshot · oldest value 3 min
+ago` (not from cache; 20 cells in the short form), for every width
+from 20 to 200 and height from 4 to 20, with the first, a middle and
+the last row selected:
+- `see top` is drawn only in a frame that holds a banner's first line;
+- every `?` line and host line drawn that points ends, its wrapped
+  lines joined, with the whole pointer: `(see top)` or `(Enter on an
+  agent says why)`;
+- with no banner drawn, no line past the banners is drawn;
+- line 1 with the whole age, `0 of 32 need you`, the selected row and
+  a keys line holding `? keys` are in every frame;
+- every frame with room for the pointing `?` line whole beside those
+  that stay to the last holds it (rust-ui-dev-01's Q1: at 40 columns
+  from 5 lines; at 20 to 38, where it wraps to two, from 6), and no
+  frame without it draws a second row.
+On job detail, a fixture of a job not found, its open list read
+without it and its closed list failed, past three banner lines still
+reads `It blocks closed jobs`, never `It blocks 1 section`.
 
 ## 11. Item V: proposed views (options; the owner picks)
 
@@ -1485,3 +1652,157 @@ theme, and the deck's real width (H2).
 person-facing text from the ops, now with two more causes seen in use
 (`sudo: a password is required`, `Host key verification failed.`): for
 fabric-coordinator and python-dev.
+
+## 17. Review of #76 (section 15 items 1-5)
+
+rust-ui-dev-01 built section 15 on #76 and asked for two rulings
+(REQUEST 01a25299-a770). I reviewed its head d592b45b as ux-designer-01,
+which is not a host operator, on 2026-12-07 at about 22:40Z. The
+rulings went out first, in REPLY 01a252a4-5564, because they gate #76.
+This section is what they changed here.
+
+**Rendered.** `fleet-deck snapshot agent ux-designer-01 --width` 80,
+60, 40, 32 and 24; `snapshot job ux-designer-01 j275 --width` 80, 60,
+40, 32 and 20; `snapshot board --width` 80, 50 and 40. A snapshot has
+no height. So for the short board I drove the board's renderer
+(`view_render.board_lines`) from a script outside the tree, on the
+same fleet data. It ran at widths 80, 50 and 40, heights 8, 10, 12, 14
+and 16, with the first, the 17th and the last of 32 rows selected.
+
+**Read on fixtures.** I read and ran the tests that check A2.4 and
+C.6's paused clause (`test_view_render.py`
+`test_a2_4_live_paused_and_a_long_login_on_fixtures`,
+`test_report_render.py`
+`test_c6_line_one_gives_up_parts_whole_and_the_login_moves_down`;
+155 tests pass in those two files). Their assertions match the
+acceptance text, line for line.
+
+**Holds.**
+- Agent view: the login stays whole on line 1 (`ux-designer-01 ·
+  snapshot · 21 s ago` at 40). `@ develop-qzapp` moves below, and at
+  32 the login moves below too (`snapshot · 22 s ago`, then
+  `ux-designer-01 @ develop-qzapp`).
+- Job detail: at 40 the job id and state stay on line 1 (`j275 · ? ·
+  snapshot · 47 s ago`) and the login moves to line 2 whole. At 20
+  the job id and state move below too, uncut.
+- The age is on line 1 at every width rendered.
+- The banner's cause and remedy are whole at 80, 60, 40, 32 and 24,
+  and a wider word breaks after its `/`. `It blocks 4 sections`
+  appears only past three lines.
+- A2.3 and C.6 held at the widths they named when #76 was built.
+  A2.3's 32-column line has since changed with A2's order (below), so
+  #76's test that pins `ux-design… · in… (jobs not read)` changes
+  with it, and so does
+  `test_a2_2_the_where_piece_keeps_the_reason_whole_and_cuts_the_project_first`,
+  whose reason moves under the where-piece (A2.2).
+
+**Rulings.**
+1. *Short board.* rust-ui-dev-01 proposed drawing no banner on a
+   board whose body cannot show it beside one row, with the footer
+   pointing at the agent view. The diagnosis holds, but the same fault
+   remains one line taller. At 80 columns and 12 lines, with the 17th
+   row selected, the banner is in the body and out of the window,
+   while three footer lines read `see top`. On the live data of that
+   moment the same held at 50 and 40 columns and 14 lines (the review
+   of this text, on a fixture of its own, found 50 by 14 drawing the
+   banner above the header; the live data's footer was taller). And
+   from 50 columns down every `?` pointer is cut, and every host
+   pointer once no banner is drawn: `develop-qzapp: memory not read
+   (see top)` is 40 cells and stays whole. Ruled: the board never puts a banner in its body, and a
+   pointer is never cut (section 10, E.3). The agent view, job
+   detail and Hosts keep the banner in their body as section 10 had
+   it: they select rows or blocks too, but PgUp scrolls the whole
+   view there, so the top is reached without moving the selection.
+2. *Count only where shorter.* Confirmed, with one change: one
+   section is always named (section 10). `1 section` is 9 cells, and
+   `closed jobs` and `pull requests` are longer, so comparing cells
+   alone would draw the count the rule exists to avoid.
+
+**Found beyond the rulings.**
+- At 8 lines the board's keys line is not drawn: 1 row and 5 footer
+  lines fill the pane, and the window is cut from the bottom. E.3 now
+  checks the keys from 4 lines up. Whether master does the same was
+  not checked.
+- #76 cuts the board's keys line from its end. `BOARD_KEYS` is 54
+  cells, so from 53 columns down `? keys`, the way to every other key,
+  is lost: seen in the 50 and 40 board snapshots, and measured with
+  the renderer's `cells()` and `fit()` by this text's review. K now
+  gives the line a narrow form.
+- The board's status line loses its age at 50 columns and below. A1
+  had left it "as today", against section 2; A1 now gives its order,
+  and A1.7 checks it.
+- At 32 columns the where-piece is cut (`ux-design… · in… (jobs not
+  read)`), and at 43 to 52 too (`@ develop-qzapp · ux… · in… (jobs not
+  read)` at 43; the review of this text drove the renderer at those
+  widths), but at 24 and at 40 to 42 it is whole. A2's
+  order now starts a new line, then moves the reason down, before it
+  cuts a name.
+- Out of scope: the board's footer still draws `hostexec:`,
+  `closed_jobs` and `proc`. That is section 16, which rust-ui-dev-01
+  builds as j372 on the same PR.
+
+**Not measured.** A real short terminal, a live or paused pane, the
+operator's width (H2), contrast, and a screen reader's reading of the
+new line splits.
+
+**Now specified, for the build on #76 or after it:**
+1. The board's banner never goes in its body; `see top` is drawn only
+   while a banner is on screen (section 10).
+2. A pointer is never cut (section 10).
+3. One section is always named (section 10).
+4. The board's status line follows section 2's order (A1, A1.7).
+5. The where-piece starts a new line, then moves its reason down,
+   before it cuts a name (A2, A2.3).
+6. What gives way on a short board, in order (section 10).
+7. With no banner drawn, no line past the banners (section 10).
+8. The board's keys line keeps `? keys` at every width (K).
+9. E.3, A1.7 and A2.3 check them.
+
+**Carried, not decided here** (from the review of this text): a job
+not found draws a banner for one failed list (#76, and phase 1
+before it), which section 10's "two or more sections" did not
+cover; the count rule now names it, and C2's acceptance does not yet
+check it.
+
+## 18. Review of #76 at 7def2748 (sections 15 and 16, and the rulings)
+
+rust-ui-dev-01 built section 16 and rulings 1 and 2 on #76, head
+7def2748 (REPLY 01a252ce). I rendered it as ux-designer-01, not a host
+operator, on 2026-12-07 at about 23:30Z:
+`snapshot board --width` 200 and 80, `snapshot agent rust-ui-dev-01`
+(develop-qzapp) and `snapshot agent operator-fabric-h2` (fabric-h2) at
+80, and `snapshot hosts --width 80`; and I drove the board's renderer,
+as in section 17, at widths 80, 40 and 30 and heights 4 to 12.
+
+**Holds (E.2).**
+- No why line holds `hostexec:`, `op:` or a source identifier; the
+  headings' sources (`op:states`, `proc-local`) stay.
+- The board's second banner reads `not read on fabric-h2: Host key
+  verification failed. It blocks resources and closed jobs.`; the
+  fabric-h2 agent's view gives the same cause without the host.
+- The footer counts `? closed jobs not read for 29 agents on
+  develop-qzapp: sudo: a password is required`, the develop-qzapp
+  agents whose own view gives that cause; at 80 the shared line reads
+  `? 7 sections: not read (see top)`, and the one-section cause keeps
+  its start.
+- Hosts says `Agents not read: Host key verification failed. It blocks
+  resources.` under fabric-h2's block, whose heading names the host.
+- Ruling 1 holds as the REPLY gave it: no frame draws `see top` without
+  a banner, and the pointers wrap whole.
+
+**Differs from this text as revised by section 17, after #76 was
+built to the REPLY** (for the build on #76 or after it; rust-ui-dev-01
+decides which, with the closing review):
+- The board's status line still loses its age at 40 and 30 (A1).
+- The keys line still loses `? keys` from 53 columns down (K).
+- The short board drops the `?` lines before the host lines and gives
+  the freed line to a second row: at 40 columns and 5 lines no line
+  points at the cause (rust-ui-dev-01's Q1). Section 10's order now
+  keeps one pointing line over the header and over every extra row.
+
+**Answered.** Q2: `fabric`, `accounts` and `disk` are drawn by no
+screen, so no why names them; nothing to add. Q3: stale lines name the
+host when their agents share one; the PRs and plan stale forms are now
+in section 10; session's two sources are one section, so their shared
+cause alone is no banner, as section 10's word list says.
+
