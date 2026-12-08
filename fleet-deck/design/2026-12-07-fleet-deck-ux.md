@@ -949,7 +949,8 @@ The footer keeps the four most used keys and `? keys`. It never takes
 more lines than today's two. On the board phase 1 built it as one line,
 `↑↓ select  Enter agent  n/N needs you  q close  ? keys`, with `s` and
 `v` listed only in `?` (kept; H4 in section 13). On a pane narrower
-than that line, it stays one line and gives up keys whole from its
+than the whole line, the `af` note included where C5 draws it, it stays
+one line and gives up keys whole from its
 right, `? keys` never: the `af` note (C5), then `q close`, then `n/N needs you`, then `Enter
 agent`, then `↑↓ select` (at 20 columns `↑↓ select  ? keys`, 17
 cells); every key stays in the `?` list (revised: #76 review; #76 cuts
@@ -1051,8 +1052,9 @@ whole, with what to do, and no section reads as empty or "none".
   usage cannot be read. Open the deck as the operator's login.`
   The wording is a proposal; the meaning must carry the cause, what is
   missing, and what to do.
-- Each distinct cause that fails two or more sections has its own
-  banner, up to three lines each (built in phase 1, kept). A banner
+- Each distinct cause that fails two or more sections, counted by
+  their words below (states and presence are one, `session`; revised:
+  #76 review), has its own banner, up to three lines each (built in phase 1, kept). A banner
   wraps whole at word boundaries. A word wider than the pane
   (`runtime/hosts/registry.json.` is 28 cells, a login up to 25) is
   broken at the pane's edge, after its last `/` that fits where it has
@@ -1142,14 +1144,18 @@ whole, with what to do, and no section reads as empty or "none".
   7. the header;
   8. the `?` line that points, in its shortest form (`? not read (Enter
      on an agent says why)`): while it stays, every `?` cell on screen
-     has a line that says where its cause is said.
+     has a line that says where its cause is said. Below 39 columns it
+     takes two lines (it wraps, never cut). A spare line too short for
+     it holds the header where the header fits, else stays blank; it
+     is never a second row, so no row is added while no line points.
   What stays to the last is line 1 with the age, the needs-you count
   (on line 1 where A1 keeps the title there, else on a line of its
   own), the selected row and the keys line in K's narrow form, `? keys`
   always in it. Below that, the keys line goes, then the needs-you
   count's own line, then the selected row, so a pane of one line is
-  line 1 with the age; there no line says that anyone needs the
-  person, and `n`/`N` still reach them.
+  line 1 with the age. Once the count's own line has gone, no line
+  says that anyone needs the person, and `n`/`N` still reach them;
+  where A1 keeps the title on line 1, the count stays with it.
 - With a cause beyond the banners drawn (a third or more, or a second
   on a short pane), one line follows the banners (revised: phase 1):
   `not read: <n> more causes also block <sections>`, or `not read: 1
@@ -1217,7 +1223,8 @@ whole, with what to do, and no section reads as empty or "none".
       C2's drop order has moved it off, a why reads `not read on
       <host>: <cause>`, and the stale line reads `~ stale: the last
       good value; the fresh read failed on <host>: <cause>`.
-    - A stale `~` line, wherever drawn, names the host after its count
+    - A stale `~` line, wherever drawn except where the screen's title
+      names the host (above), names the host after its count
       or agent when every agent it counts is on one host, as the
       footer's `?` line does; the PRs view's stale caveat reads `~
       stale, read <age> on <host>: <cause>`, and the plan view's stale
@@ -1331,9 +1338,10 @@ the last row selected:
 - with no banner drawn, no line past the banners is drawn;
 - line 1 with the whole age, `0 of 32 need you`, the selected row and
   a keys line holding `? keys` are in every frame;
-- every frame with a line more than those that stay to the last holds a
-  `?` line that points (rust-ui-dev-01's Q1; at 40 columns, from 5
-  lines).
+- every frame with room for the pointing `?` line whole beside those
+  that stay to the last holds it (rust-ui-dev-01's Q1: at 40 columns
+  from 5 lines; at 20 to 38, where it wraps to two, from 6), and no
+  frame without it draws a second row.
 On job detail, a fixture of a job not found, its open list read
 without it and its closed list failed, past three banner lines still
 reads `It blocks closed jobs`, never `It blocks 1 section`.
