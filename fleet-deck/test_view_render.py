@@ -1400,6 +1400,42 @@ class ShortBoard(unittest.TestCase):
         rows = texts(vr.board_lines(agents, hosts, status(), 0, 40, 5))
         self.assertEqual(rows[3], "? not read (Enter on an agent says why)")
 
+    def test_no_second_row_while_no_line_points(self):
+        # Spec 10 step 8 (review F14): a spare line too short for the
+        # pointer holds the header where it fits, else stays blank, never a
+        # second row of `?` cells with nothing saying where their cause is.
+        for agents, hosts in self.boards() + [self.single_causes()]:
+            for width in range(12, 201, 2):
+                for height in range(3, 21):
+                    rows = texts(vr.board_lines(agents, hosts, status(), 0, width, height))
+                    entries = footer_entries(rows, hosts)
+                    if not any(e.startswith("? ") for e in entries):
+                        body = [r for r in rows[1:-1] if r.startswith(("> ", "  ")) and not r.startswith("  agent")]
+                        self.assertEqual(len(body), 1, (width, height, rows))
+        agents, hosts = self.boards()[0]
+        rows = texts(vr.board_lines(agents, hosts, status(), 0, 30, 4))
+        self.assertTrue(rows[1].startswith("  agent") and rows[2].startswith("> self"), rows)
+
+    def test_the_tail_outranks_a_line_of_one_cause_when_it_wraps(self):
+        # Review F13: at 40 columns the tail takes two lines, and a line of
+        # one cause kept in its place would leave tokens named nowhere.
+        agents, hosts = self.single_causes()
+        header = vr.line_text(vr.board_header(vr.board_columns(agents, 40, False)))
+        pointer = "? not read (Enter on an agent says why)"
+        tail = ["? also not read; why in each agent's", "view (Enter)"]
+        rows = texts(vr.board_lines(agents, hosts, status(), 0, 40, 8))
+        self.assertEqual(rows[1:-1], [header, rows[2], "g: memory …", pointer, *tail])
+        causes = vr.shared_causes(vr.failed_pairs(agents, vr.BOARD_SECTIONS))
+        for limit in range(0, 3):
+            self.assertEqual(texts(vr.failure_lines(agents, vr.BOARD_SECTIONS, 40, limit, see_top=causes,
+                                                    pointer=vr.SEE_AGENT, words=vr.BOARD_WORDS)),
+                             [pointer, *tail], limit)
+        # Below 39 columns both wrap: at full height they still both stand,
+        # past the footer limit, rather than leave a section unnamed.
+        rows = texts(vr.board_lines(agents, hosts, status(), 0, 30, 20))
+        self.assertIn("? also not read; why in each", rows)
+        self.assertTrue(any(r.startswith("? not read (") for r in rows), rows)
+
     def test_a_tail_is_never_cut(self):
         labels = ["usage (another cause)", "tokens (another cause)"]
         names = ["usage", "tokens"]

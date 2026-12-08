@@ -785,10 +785,14 @@ account tabs as before.
   way, each part whole, in this order: the notice; the `?` lines of one
   cause, to the `? also not read` line; the host lines past the first;
   that line; the first host line; the header; and last the `?` line that
-  points. A second row is drawn only once all that stays fits, so while
-  any line past line 1, the selected row and the keys is drawn, a `?`
-  cell on screen has a line saying where its cause is. A banner blocking one section always names
-  it. At most two banners are drawn, the cause blocking most sections
+  points. A second row is drawn only once all that stays fits. A pane
+  too short for that line keeps one row: the spare line holds the
+  header where it fits, else stays blank, so no row of `?` cells is
+  added while no line says where their cause is. The `?` line that
+  points and the `? also not read` line are drawn whole even past the
+  footer's limit: a line of one cause never takes their place, which
+  would leave a section named nowhere. A banner blocking one section
+  always names it. At most two banners are drawn, the cause blocking most sections
   first; a third cause or more gets one line, `not read: <n> more causes
   also block …`, saying where each is said whole (under its first section
   in the agent view, Enter on an agent from the board, each host's block

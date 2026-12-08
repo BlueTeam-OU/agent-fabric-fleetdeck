@@ -1075,7 +1075,7 @@ def pointer_lines(words: list[str], pointer: str, width: int) -> list[str]:
 
 def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, limit: int,
                   now: datetime.datetime | None = None, see_top=frozenset(), pointer: str = SEE_TOP,
-                  words=SECTION_WORDS) -> list[Line]:
+                  words=SECTION_WORDS, pointing_only: bool = False) -> list[Line]:
     """One line per section and cause that reads `?` for some agents, each
     counting only that cause's agents, and one per section drawn stale
     (`~`) for some. A why is often the same for all (a source down), so
@@ -1086,10 +1086,13 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
     of its own. Each line counts against `limit`, a wrapped line's lines
     each; past it the rest are named, failures and stales apart, a
     section with a line shown named `<section> (another cause)`, and their
-    whys are in each agent's view. The pointer line gives way last, after
-    every line of one cause and the tails; neither it nor a tail is ever
-    cut (tail_lines). A line of one cause may be, marked `…`: the agent
-    view says it whole."""
+    whys are in each agent's view. Lines of one cause give way first; the
+    pointer line and the tails stay whole even past `limit`, since below
+    them some section would be named nowhere (review F13), and neither is
+    ever cut (tail_lines). A line of one cause may be, marked `…`: the
+    agent view says it whole. `pointing_only` gives the line that points
+    alone (the pointer line, else the tails), for a board too short for
+    more (spec 10, "What gives way on a short board", step 8)."""
     fails: list[tuple[tuple[str, ...], list[Line]]] = []
     pointed: list[str] = []
     for name in sections:
@@ -1121,32 +1124,37 @@ def failure_lines(agents: list[Agent], sections: tuple[str, ...], width: int, li
     def flat(chosen) -> list[Line]:
         return [line for _, _, ls in chosen for line in ls]
 
-    if sum(len(ls) for _, _, ls in items) <= limit:
+    if not pointing_only and sum(len(ls) for _, _, ls in items) <= limit:
         return flat(items)
-    # The pointer line is the last to give way (review F9): it says where
-    # every cause of two sections is said, where a line of one cause says
-    # one. Too tall for the limit, it goes whole, and with it every line,
-    # since none may outlast it.
     head = items[:1] if pointed else []
-    if head and len(head[0][2]) > limit:
-        return []
     items = items[len(head):]
-    left = limit - len(flat(head))
-    # Keep as many lines whole as leave room for the tails that name the rest.
-    for room in range(left, -1, -1):
-        shown = whole(room)
+
+    def tails(shown) -> list[Line]:
+        """The `? also not read` and `~ also stale` lines naming every item
+        past `shown`."""
         rest = items[len(shown):]
-        tails: list[Line] = []
+        out: list[Line] = []
         for kind, word in ((FAILED, "? also not read"), (WARN, f"{STALE} also stale")):
             names = list(dict.fromkeys(n for k, ns, _ in rest if k == kind for n in ns))
             if not names:
                 continue
             seen = {n for k, ns, _ in head + shown if k == kind for n in ns}
             labels = list(dict.fromkeys(words.get(n, n) + (ANOTHER_CAUSE if n in seen else "") for n in names))
-            tails += [[(part, kind)] for part in tail_lines(word, labels, names, width, words)]
-        if len(flat(shown)) + len(tails) <= left:
-            return flat(head) + flat(shown) + tails
-    return flat(head) + flat(whole(max(0, left)))
+            out += [[(part, kind)] for part in tail_lines(word, labels, names, width, words)]
+        return out
+
+    if pointing_only:
+        return flat(head) if head else tails([])
+    # Keep as many lines whole as leave room for the tails that name the rest.
+    left = limit - len(flat(head))
+    for room in range(left, -1, -1):
+        shown = whole(room)
+        if len(flat(shown)) + len(tails(shown)) <= left:
+            return flat(head) + flat(shown) + tails(shown)
+    # The pointer line and the tails outrank every line of one cause, and
+    # are never dropped for one (review F13): a line of one cause kept in
+    # the tail's place would leave the sections the tail names nowhere.
+    return flat(head) + tails([])
 
 
 def tail_lines(word: str, labels: list[str], names: list[str], width: int, words=SECTION_WORDS) -> list[str]:
@@ -1393,17 +1401,21 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     # cause of two sections or more is never cut into a footer line.
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
 
-    def footer_lines(pointer: str, limit: int, host_count: int | None = None,
+    def questions(pointer: str, limit: int, pointing_only: bool = False) -> list[Line]:
+        return failure_lines(agents, BOARD_SECTIONS, width, limit=limit, now=st.now, see_top=causes,
+                             pointer=pointer, words=BOARD_WORDS, pointing_only=pointing_only)
+
+    def footer_lines(pointer: str, qs: list[Line] | None = None, host_count: int | None = None,
                      with_notice: bool = True) -> list[Line]:
         """The footer: the first `host_count` host lines (all with None),
-        each whole, the `?` lines held to `limit`, the notice, the keys."""
+        each whole, the `?` lines `qs` (the limit's with None), the notice,
+        the keys."""
         # Each host whole or not at all (review F8): a wrapped host line
         # kept in part is a cut pointer.
         entries = [host_lines(h, r, causes, pointer, width) for h, r in sorted(hosts.items())][:host_count]
         notes = [[(fit(notice, width), BOLD)]] if notice and with_notice else []
         lines = [line for entry in entries for line in entry]
-        lines += failure_lines(agents, BOARD_SECTIONS, width, limit=limit, now=st.now, see_top=causes,
-                               pointer=pointer, words=BOARD_WORDS)
+        lines += questions(pointer, FOOTER_LIMIT) if qs is None else qs
         return lines + notes + [[(fit(BOARD_KEYS, width), DIM)]]
 
     def body_left(above: list[Line], footer: list[Line]) -> int:
@@ -1421,33 +1433,33 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     pointer = SEE_AGENT
     for limit in (BANNERS_MAX, 1) if causes else ():
         lines = banner_lines(causes, width, MORE_ON_BOARD, limit, BOARD_WORDS)
-        if body_left(lines, footer_lines(SEE_TOP, FOOTER_LIMIT)) >= BODY_LEAST:
+        if body_left(lines, footer_lines(SEE_TOP)) >= BODY_LEAST:
             above, pointer = lines, SEE_TOP
             break
     # A pane too short for all of it and one row gives way in spec 10's
-    # order ("What gives way on a short board", revised: #76 review), each
+    # order ("What gives way on a short board", step numbers below), each
     # part whole, until what stays fits beside one row: every line kept
-    # outranks a second row (ux-designer-01's answer to Q1). The `?` line
-    # that points goes last, after the header, so while any line is drawn
-    # past those that stay to the last, a `?` cell on screen has a line
-    # saying where its cause is. Steps 4-6 (A1's hosts summary and title
-    # lines) are not built here: the first host line simply goes. The
-    # notice, which the spec does not order, goes first, as it did.
-    #   (`?` limit, host lines kept, notice, header)
-    point = next((n for n in range(1, FOOTER_LIMIT + 3)
-                  if failure_lines(agents, BOARD_SECTIONS, width, limit=n, see_top=causes,
-                                   pointer=pointer, words=BOARD_WORDS)), 0)
-    steps = [(FOOTER_LIMIT, None, True, True), (FOOTER_LIMIT, None, False, True)]
-    steps += [(limit, None, False, True) for limit in range(FOOTER_LIMIT - 1, point, -1)]  # 1: to the tail
-    steps += [(max(point, min(FOOTER_LIMIT, point + 1)), 1, False, True),  # 2: hosts past the first
-              (point, 1, False, True),  # 3: the tail
-              (point, 0, False, True),  # 4: the first host line
-              (point, 0, False, False),  # 7: the header
-              (0, 0, False, False)]  # 8: the line that points
-    for limit, host_count, with_notice, header in steps:
-        footer = footer_lines(pointer, limit, host_count, with_notice)
+    # outranks a second row (ux-designer-01's answer to Q1). Steps 4-6
+    # (A1's hosts summary and title lines) are not built here: the first
+    # host line simply goes. The notice, which the spec does not order,
+    # goes first, as it did. Past step 8 no line points, so the spare line
+    # holds the header, or stays blank, and is never a second row: a row's
+    # `?` cells would have nothing saying where their cause is.
+    #   (`?` lines, host lines kept, notice, header)
+    pointing = questions(pointer, 0, pointing_only=True)
+    steps = [(None, None, True, True), (None, None, False, True)]
+    steps += [(questions(pointer, limit), None, False, True) for limit in range(FOOTER_LIMIT - 1, -1, -1)]  # 1
+    steps += [(questions(pointer, 0), 1, False, True),  # 2: hosts past the first
+              (pointing, 1, False, True),  # 3: the tail
+              (pointing, 0, False, True)]  # 4: the first host line
+    if pointing:
+        steps.append((pointing, 0, False, False))  # 7: the header, for the line that points
+    steps += [([], 0, False, True), ([], 0, False, False)]  # 8: the line that points
+    for qs, host_count, with_notice, header in steps:
+        footer = footer_lines(pointer, qs, host_count, with_notice)
         if body_left(above, footer) + (0 if header else 1) >= 1:
             break
+    one_row = bool(pointing) and qs == [] and height is not None
     top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above]
     if header:
         top.append(board_header(cols))
@@ -1455,11 +1467,12 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     if not agents:
         body = [[("  no placed agents in the hosts registry", DIM)]]
     room = max(1, len(body) if height is None else height - len(top) - len(footer))
+    shown = 1 if one_row else room
     first = 0
     if agents and selected is not None:
         selected = max(0, min(selected, len(agents) - 1))
-        first = 0 if selected + 1 <= room else min(selected - room + 1, len(body) - room)
-    rows = body[first: first + room]
+        first = 0 if selected + 1 <= shown else min(selected - shown + 1, len(body) - shown)
+    rows = body[first: first + shown]
     rows += [[("", NORMAL)]] * (room - len(rows))
     return [clip(line, width) for line in (top + rows + footer)][:height]
 
