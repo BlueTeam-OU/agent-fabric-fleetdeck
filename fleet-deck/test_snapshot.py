@@ -177,10 +177,14 @@ class NewViews(unittest.TestCase):
 
     def test_c6_job_line_one_keeps_the_status_words_whole_at_80_and_40(self):
         words = "snapshot · oldest value 59 d ago"
-        for width in (200, 80, 40):
+        for width in (200, 80):
             first = snap(FakeFleet(), "job", "rust-ui-dev-02", width=width, job="j40")[0]
             self.assertIn(words, first, width)
             self.assertLessEqual(vr.cells(first), width)
+        # At 40 the short form, the job id and state on line 1, the login on line 2 (spec C2, revised: narrow).
+        lines = snap(FakeFleet(), "job", "rust-ui-dev-02", width=40, job="j40")
+        self.assertEqual(lines[0], "j40 · active · snapshot · 59 d ago")
+        self.assertTrue(lines[1].startswith("rust-ui-dev-02 · "), lines[1])
         gate = threading.Event()
         try:
             held = snap(FakeFleet(hold={"closed_jobs": gate}), "job", "rust-ui-dev-02", width=200, job="j40",
@@ -201,9 +205,14 @@ class NewViews(unittest.TestCase):
     def test_a2_2_line_two_ends_with_the_whole_reason_ten_columns_narrower(self):
         whole = snap(FakeFleet(fail={"jobs"}), "agent", "rust-ui-dev-02", width=200)[1]
         self.assertTrue(whole.endswith("(jobs not read)"), whole)
-        narrow = snap(FakeFleet(fail={"jobs"}), "agent", "rust-ui-dev-02", width=len(whole) - 10)[1]
-        self.assertTrue(narrow.endswith(" (jobs not read)"), narrow)
-        self.assertLessEqual(vr.cells(narrow), len(whole) - 10)
+        # Ten columns less, the where-piece may sit under a moved login or
+        # host, or put its reason on a line of its own: its last line ends
+        # with the whole reason either way (A2.2, revised: narrow).
+        width = len(whole) - 10
+        lines = snap(FakeFleet(fail={"jobs"}), "agent", "rust-ui-dev-02", width=width)
+        title = lines[:next(i for i, line in enumerate(lines) if line.startswith(("not read:", "Session")))]
+        self.assertTrue(title[-1].endswith("(jobs not read)"), title)
+        self.assertTrue(all(vr.cells(line) <= width for line in title))
         self.assertTrue(snap(FakeFleet(), "agent", "rust-ui-dev-02", width=200)[1].endswith("herdr"),
                         "one active job: its project, no reason")
 

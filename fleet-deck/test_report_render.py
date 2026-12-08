@@ -65,7 +65,7 @@ class Compare(unittest.TestCase):
         self.assertNotIn(rr.BAR, rows[4])
         self.assertIn(vr.NOT_READ, rows[4])
         self.assertIn(vr.UNREAD, rows[5])
-        self.assertTrue(any("proc not read for 1 agent(s): fleet_proc on h: timeout" in r for r in rows))
+        self.assertTrue(any("resources not read for 1 agent on h: fleet_proc on h: timeout" in r for r in rows), rows)
 
     def test_a_stale_value_is_drawn_marked_and_its_why_said(self):
         agents = [vr.Agent("a", "h", "agent", {"proc": proc(2_000_000, status="stale")})]
@@ -77,9 +77,23 @@ class Compare(unittest.TestCase):
         agents = [vr.Agent("a", "h", "agent", {"proc": bad("proc-local", "down")}),
                   vr.Agent("b", "h", "agent", {"proc": proc(5000, status="stale")})]
         rows = text(rr.compare_lines(agents, 0, status(), 0, 100, 12)[0])
-        self.assertTrue(any(r.startswith("? proc not read for 1 agent(s): down") for r in rows))
-        self.assertTrue(any(r.startswith("~ proc stale for b") for r in rows))
+        self.assertTrue(any(r.startswith("? resources not read for 1 agent on h: down") for r in rows), rows)
+        self.assertTrue(any(r.startswith("~ resources stale for b") for r in rows))
         self.assertTrue(any(r.startswith("b ") and "5M~" in r for r in rows))
+
+    def test_each_cause_has_its_own_line_and_count_as_on_the_board(self):
+        # Spec 10 (revised: #73 review): compare splits and counts as the
+        # board's footer does; the same words from two hosts are two causes.
+        sudo = "closed_jobs: hostexec: fabric-jobs on d as {}: sudo: a password is required"
+        key = "hostexec: fleet_proc on f2: Host key verification failed."
+        agents = [vr.Agent(f"d{i}", "d", "agent", {"proc": bad("hostexec", sudo.format(f"d{i}"))}) for i in range(3)]
+        agents += [vr.Agent(f"f{i}", "f2", "agent", {"proc": bad("hostexec", key)}) for i in range(2)]
+        agents += [vr.Agent("e", "e", "agent", {"proc": bad("hostexec", sudo.replace(" on d ", " on e ").format("e"))})]
+        rows = text(rr.compare_lines(agents, 0, status(), 0, 120, None)[0])
+        whys = [r for r in rows if r.startswith("? ")]
+        self.assertEqual(whys, ["? resources not read for 3 agents on d: sudo: a password is required",
+                                "? resources not read for 2 agents on f2: Host key verification failed.",
+                                "? resources not read for 1 agent on e: sudo: a password is required"])
 
     def test_every_metric_reads_its_section(self):
         recs = {"proc": proc(2048, cpu=12.5, swap=4096), "tokens": TOKENS, "jobs": JOBS,
@@ -352,36 +366,64 @@ class JobDetail(unittest.TestCase):
         self.assertEqual(ascii_rows[0], "a @ h | j39 | done | snapshot | oldest value 4 min ago")
         self.assertFalse(any(set(r) & set("·─") for r in ascii_rows))
 
-    def test_c6_the_status_words_are_whole_on_line_one_down_to_their_own_width(self):
+    def test_c6_line_one_gives_up_parts_whole_and_the_login_moves_down(self):
         words = "snapshot · oldest value 4 min ago"
         reading = status(snapshot=True, fetching=("jobs",))
-        for st in (status(snapshot=True), reading):
-            for width in (40, 80, 200):
-                first = [vr.line_text(line) for line in rr.job_lines(
-                    "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, st, width)][0]
-                self.assertIn(words, first, width)
-                self.assertLessEqual(vr.cells(first), width)
-                if "reading" in first:
-                    self.assertGreater(first.index("reading"), first.index(words), "the tail comes after them")
-        rows = lambda width, st=status(snapshot=True): [vr.line_text(line) for line in rr.job_lines(
-            "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, st, width)][0]
-        self.assertEqual(rows(200, reading), f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}"
-                                             " · reading jobs")
-        self.assertEqual(rows(100, reading), f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}",
+        rows = lambda width, st=status(snapshot=True), login="architect-cto-01": [vr.line_text(line) for line in rr.job_lines(
+            login, "develop-qzapp", "j40", JOBS, CLOSED, st, width)]
+        self.assertEqual(rows(200, reading)[0], f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}"
+                                                " · reading jobs")
+        self.assertEqual(rows(100, reading)[0], f"architect-cto-01 @ develop-qzapp · j40 · active · normal · {words}",
                          "the reading tail goes before the title gives anything up")
-        self.assertEqual(rows(83), f"architect-cto-01 @ develop-qzapp · j40 · active · {words}", "the priority first")
-        self.assertEqual(rows(70), f"architect-cto-01 · j40 · active · {words}", "then the host")
-        self.assertEqual(rows(60), f"architect-cto-01 · j40… · {words}", "then the title from its end")
-        self.assertEqual(rows(40), f"arc… · {words}")
-        self.assertEqual(rows(34), words, "no room for a title: the status words alone")
-        self.assertEqual(rows(20), "snapshot · oldest v…", "narrower than the words: they are cut last")
-        paused = status(focused=False, fetching=("jobs",))
-        self.assertEqual(rows(110, paused), "PAUSED · oldest value 4 min ago · architect-cto-01 @ develop-qzapp · j40 · "
-                                            "active · normal · reading jobs", "the paused hint goes first")
-        self.assertTrue(rows(40, paused).startswith("PAUSED · oldest value 4 min ago · "))
+        self.assertEqual(rows(83)[0], f"architect-cto-01 @ develop-qzapp · j40 · active · {words}", "the priority first")
+        self.assertEqual(rows(70)[0], f"architect-cto-01 · j40 · active · {words}", "then the host")
+        self.assertEqual(rows(60)[0], "architect-cto-01 · j40 · active · snapshot · 4 min ago", "then the long words")
+        self.assertEqual(rows(40)[:2], ["j40 · active · snapshot · 4 min ago",
+                                        "architect-cto-01 · Fleet Deck R1:"], "then the login moves down")
+        self.assertEqual(rows(32)[:2], ["j40 · snapshot · 4 min ago", "architect-cto-01 · active"],
+                         "then the state")
+        self.assertEqual(rows(24)[:3], ["snapshot · 4 min ago", "architect-cto-01 · j40", "active · Fleet Deck R1:"],
+                         "then the job id: line 1 is the status words alone")
+        self.assertEqual(rows(15)[0], "snapshot · 4 m…", "narrower than the words: they are cut last")
+        for width in range(20, 201):
+            drawn = rows(width)
+            top = "\n".join(drawn[:4])
+            for whole in ("architect-cto-01", "j40", "active"):
+                self.assertIn(whole, top, width)
+            self.assertNotIn("…", top, width)
+            self.assertTrue(all(vr.cells(r) <= width for r in drawn), width)
+        paused = status(focused=False, oldest="2026-10-09T11:02:00Z")
+        self.assertEqual(rows(40, paused, "ux-designer-01")[:2],
+                         ["PAUSED · 3 min ago · j40 · active", "ux-designer-01 · Fleet Deck R1:"])
+        self.assertEqual(rows(28, paused, "ux-designer-01")[:2],
+                         ["PAUSED · 3 min ago · j40", "ux-designer-01 · active"])
+        self.assertTrue(rows(40, paused)[0].startswith("PAUSED · 3 min ago"))
         ascii_first = [vr.line_text(line) for line in rr.job_lines(
             "architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 70, True)][0]
         self.assertEqual(ascii_first, "architect-cto-01 | j40 | active | snapshot | oldest value 4 min ago")
+
+    def test_c2_line_one_is_measured_as_drawn(self):
+        # A zero-cell format character in the job id is drawn as one cell;
+        # measured raw, the line would fit and then lose its age to the cut.
+        title = rr.job_title_lines("a", "h", "j4\u200b0", "?", "?", None, status(snapshot=True), 30, " · ")
+        drawn = vr.line_text(vr.fit_line(title[0], 30))
+        self.assertNotIn("…", drawn)
+        self.assertTrue(drawn.endswith("4 min ago"), drawn)
+
+    def test_c2_on_a_narrow_pane_the_login_and_the_job_take_lines_whole(self):
+        rows = [vr.line_text(line) for line in rr.job_lines(
+            "ux-designer-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 20)]
+        # `ux-designer-01 · j40` is 20 cells and fits; a longer id starts its own line.
+        self.assertEqual(rows[:3], ["snapshot · 4 min ago", "ux-designer-01 · j40", "active · Fleet Deck"])
+        jobs = {**JOBS, "data": {**JOBS["data"], "jobs": {**JOBS["data"]["jobs"], "jobs": [
+            dict(j, id="j273") if j["id"] == "j40" else j for j in JOBS["data"]["jobs"]["jobs"]]}}}
+        rows = [vr.line_text(line) for line in rr.job_lines(
+            "ux-designer-01", "develop-qzapp", "j273", jobs, CLOSED, status(snapshot=True), 20)]
+        self.assertEqual(rows[:3], ["snapshot · 4 min ago", "ux-designer-01", "j273 · active"])
+        rows = [vr.line_text(line) for line in rr.job_lines(
+            "ux-designer-01", "develop-qzapp", "j40", bad("op:jobs", REFUSED), bad("op:closed", REFUSED),
+            status(snapshot=True), 40)]
+        self.assertEqual(rows[1], "ux-designer-01", "with no title read, line 2 is what moved, alone")
 
     def test_jobs_not_read_is_one_banner_and_every_section_points_at_it(self):
         refused = bad("op:jobs", "op:jobs: fabric-ctl jobs: fabric-ctl: x/y is not a host operator in "
@@ -458,6 +500,49 @@ class StaleJob(unittest.TestCase):
         rows = text(rr.job_lines("a", "h", "j39", down, other, status(), 200))
         self.assertIn(f"? open jobs not read: {CAUSE}. {REMEDY} A reopened job still shows closed here.", rows,
                       "a different cause is said in full")
+
+
+SUDO = "closed_jobs: hostexec: fabric-jobs on dq as a: sudo: a password is required"
+
+
+class HostOfACause(unittest.TestCase):
+    """Spec 10, revised: #73 review: a cause read through hostexec is its
+    host's; job detail names the host once its title no longer does, and
+    the PRs view, which names no host, after the agent."""
+
+    def test_job_detail_names_the_host_only_once_the_title_has_dropped_it(self):
+        both = bad("hostexec", SUDO)
+        wide = text(rr.job_lines("a", "dq", "j77", both, both, status(), 100))
+        self.assertTrue(wide[0].startswith("a @ dq · "), wide[0])
+        self.assertEqual(wide[1], "not read: sudo: a password is required. It blocks jobs and closed jobs.")
+        narrow = text(rr.job_lines("a", "dq", "j77", both, both, status(), 30))
+        self.assertNotIn("@ dq", narrow[0])
+        self.assertEqual(narrow[1:4], ["not read on dq: sudo: a", "password is required. It",
+                                       "blocks jobs and closed jobs."])
+
+    def test_job_detail_stale_and_open_list_lines_name_the_host_off_the_title(self):
+        old = dict(CLOSED, status="stale", age_s=600, why=SUDO)
+        wide = text(rr.job_lines("a", "dq", "j39", JOBS, old, status(), 100))
+        self.assertIn("~ stale: the last good value; the fresh read failed: sudo: a password is required", wide)
+        narrow = " ".join(" ".join(text(rr.job_lines("a", "dq", "j39", JOBS, old, status(), 30))).split())
+        self.assertIn("~ stale: the last good value; the fresh read failed on dq: sudo: a password is required",
+                      narrow)
+        down = bad("hostexec", SUDO)
+        wide = text(rr.job_lines("a", "dq", "j39", down, CLOSED, status(), 200))
+        self.assertIn("? open jobs not read: sudo: a password is required. A reopened job still shows closed here.",
+                      wide)
+        narrow = " ".join(" ".join(text(rr.job_lines("a", "dq", "j39", down, CLOSED, status(), 40))).split())
+        self.assertIn("? open jobs not read on dq: sudo: a password is required.", narrow)
+
+    def test_the_prs_view_names_the_host_after_the_agent_and_for_the_unplaced_list(self):
+        why = "prs: hostexec: fabric-pr on dq as a: sudo: a password is required"
+        a = vr.Agent("a", "dq", "agent", {"prs": bad("hostexec", why)})
+        rows = text(rr.prs_lines([a], bad("hostexec", why), status(), 0, 120, None)[0])
+        self.assertIn("  a on dq: not read: sudo: a password is required", rows)
+        self.assertIn("  not a placed agent's: not read on dq: sudo: a password is required", rows)
+        plain = text(rr.prs_lines([vr.Agent("a", "dq", "agent", {"prs": bad("pr-gate", "down")})], None, status(),
+                                  0, 120, None)[0])
+        self.assertIn("  a: not read: down", plain, "a cause no hostexec carried names no host")
 
 
 if __name__ == "__main__":
