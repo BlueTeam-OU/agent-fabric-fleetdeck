@@ -792,15 +792,15 @@ account tabs as before.
   points and the `? also not read` line are drawn whole even past the
   footer's limit: a line of one cause never takes their place, which
   would leave a section named nowhere. A banner blocking one section
-  always names it. At most two banners are drawn, the cause blocking
-  most sections first; a third cause or more gets one line,
-  `not read: <n> more causes also block …`, saying where each is said
-  whole (under its first section in the agent view, Enter on an agent
-  from the board, each host's block on Hosts). Wherever a why is drawn, the layer names are stripped the
-  same way; the non-operator cause drops fabric-ctl's transport text and
-  carries its remedy in place. A section whose source failed always has a
-  line under its heading, and working jobs never read `none` when they
-  were not read.
+  always names it. At most two banners are drawn, the cause blocking most
+  sections first; a third cause or more gets one line, `not read: <n> more
+  causes also block …`, saying where each is said whole (under its first
+  section in the agent view, Enter on an agent from the board, each host's
+  block on Hosts). Wherever a why is drawn, the layer names are stripped
+  the same way; the non-operator cause drops fabric-ctl's transport text
+  and carries its remedy in place. A section whose source failed always
+  has a line under its heading, and working jobs never read `none` when
+  they were not read.
 - **A cause's host.** `hostexec: <program> on <host>[ as <login>]: ` is
   a layer name too: the program and the login go, and the host stays
   part of the cause, so the same words from two hosts are two causes and
