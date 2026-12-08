@@ -781,8 +781,13 @@ account tabs as before.
   then wraps at its spaces, and the `? also not read` line naming what the
   footer has no room for does the same. A host line keeps its host whole
   and wraps at its spaces; a board short of room draws all of a host's
-  lines or none. A short board gives up its `?` lines, the pointer last,
-  before its rows or its keys. A banner blocking one section always names
+  lines or none. A board too short for all of that and one row gives
+  way, each part whole, in this order: the notice; the `?` lines of one
+  cause, to the `? also not read` line; the host lines past the first;
+  that line; the first host line; the header; and last the `?` line that
+  points. A second row is drawn only once all that stays fits, so while
+  any line past line 1, the selected row and the keys is drawn, a `?`
+  cell on screen has a line saying where its cause is. A banner blocking one section always names
   it. At most two banners are drawn, the cause blocking most sections
   first; a third cause or more gets one line, `not read: <n> more causes
   also block …`, saying where each is said whole (under its first section

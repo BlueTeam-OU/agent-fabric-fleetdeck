@@ -1393,25 +1393,14 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
     # cause of two sections or more is never cut into a footer line.
     causes = shared_causes(failed_pairs(agents, BOARD_SECTIONS))
 
-    def footer_lines(pointer: str, limit: int, room: int | None = None) -> list[Line]:
-        """The footer; with `room`, the host lines and the notice held to
-        that many lines (the pane's last resort, below)."""
-        entries = [host_lines(h, r, causes, pointer, width) for h, r in sorted(hosts.items())]
-        notes = [[(fit(notice, width), BOLD)]] if notice else []
-        if room is not None:
-            # Each host whole or not at all (review F8): a wrapped host
-            # line kept in part is a cut pointer. A shorter form would
-            # drop the pointer, leaving a `not read` that says nowhere
-            # why (R1.2), so a host that does not fit is left out, and a
-            # later, shorter one may still be drawn. The notice gives way
-            # first, as it did before the hosts were kept whole.
-            kept, used = [], 0
-            for entry in entries:
-                if used + len(entry) <= room:
-                    kept.append(entry)
-                    used += len(entry)
-            entries = kept
-            notes = notes[:max(0, room - used)]
+    def footer_lines(pointer: str, limit: int, host_count: int | None = None,
+                     with_notice: bool = True) -> list[Line]:
+        """The footer: the first `host_count` host lines (all with None),
+        each whole, the `?` lines held to `limit`, the notice, the keys."""
+        # Each host whole or not at all (review F8): a wrapped host line
+        # kept in part is a cut pointer.
+        entries = [host_lines(h, r, causes, pointer, width) for h, r in sorted(hosts.items())][:host_count]
+        notes = [[(fit(notice, width), BOLD)]] if notice and with_notice else []
         lines = [line for entry in entries for line in entry]
         lines += failure_lines(agents, BOARD_SECTIONS, width, limit=limit, now=st.now, see_top=causes,
                                pointer=pointer, words=BOARD_WORDS)
@@ -1435,19 +1424,33 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
         if body_left(lines, footer_lines(SEE_TOP, FOOTER_LIMIT)) >= BODY_LEAST:
             above, pointer = lines, SEE_TOP
             break
-    # A short pane gives up the `?` lines, the pointer line last
-    # (failure_lines), before it gives up a row or the keys (review F3).
-    limit = FOOTER_LIMIT
-    footer = footer_lines(pointer, limit)
-    while limit > 0 and body_left(above, footer) < 1:
-        limit -= 1
-        footer = footer_lines(pointer, limit)
-    if height is not None and body_left(above, footer) < 1:
-        # Host lines past what the pane holds: the keys stay, and one row;
-        # the hosts and the notice get what is left (footer_lines' room).
-        # With the limit at 0 the footer holds no `?` line.
-        footer = footer_lines(pointer, 0, room=height - 3 - len(above) - 1)
-    top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above, board_header(cols)]
+    # A pane too short for all of it and one row gives way in spec 10's
+    # order ("What gives way on a short board", revised: #76 review), each
+    # part whole, until what stays fits beside one row: every line kept
+    # outranks a second row (ux-designer-01's answer to Q1). The `?` line
+    # that points goes last, after the header, so while any line is drawn
+    # past those that stay to the last, a `?` cell on screen has a line
+    # saying where its cause is. Steps 4-6 (A1's hosts summary and title
+    # lines) are not built here: the first host line simply goes. The
+    # notice, which the spec does not order, goes first, as it did.
+    #   (`?` limit, host lines kept, notice, header)
+    point = next((n for n in range(1, FOOTER_LIMIT + 3)
+                  if failure_lines(agents, BOARD_SECTIONS, width, limit=n, see_top=causes,
+                                   pointer=pointer, words=BOARD_WORDS)), 0)
+    steps = [(FOOTER_LIMIT, None, True, True), (FOOTER_LIMIT, None, False, True)]
+    steps += [(limit, None, False, True) for limit in range(FOOTER_LIMIT - 1, point, -1)]  # 1: to the tail
+    steps += [(max(point, min(FOOTER_LIMIT, point + 1)), 1, False, True),  # 2: hosts past the first
+              (point, 1, False, True),  # 3: the tail
+              (point, 0, False, True),  # 4: the first host line
+              (point, 0, False, False),  # 7: the header
+              (0, 0, False, False)]  # 8: the line that points
+    for limit, host_count, with_notice, header in steps:
+        footer = footer_lines(pointer, limit, host_count, with_notice)
+        if body_left(above, footer) + (0 if header else 1) >= 1:
+            break
+    top = [status_line(board_title(agents, st.now, ascii_only), st, width, ascii_only), *above]
+    if header:
+        top.append(board_header(cols))
     body = [board_row(a, cols, i == selected, st.now) for i, a in enumerate(agents)]
     if not agents:
         body = [[("  no placed agents in the hosts registry", DIM)]]

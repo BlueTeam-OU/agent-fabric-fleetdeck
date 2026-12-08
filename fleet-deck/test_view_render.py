@@ -1289,7 +1289,8 @@ CUT_POINTER = re.compile(r"\([^)]*…")
 def footer_entries(rows: list[str], hosts) -> list[str]:
     """A board's footer above its keys, each `?`, `~` and host line with
     the lines it wrapped onto joined back to it."""
-    i = next(i for i, r in enumerate(rows) if r.startswith("  agent")) + 1
+    # The header is the last line before the pointer to give way (spec 10).
+    i = next((i for i, r in enumerate(rows) if r.startswith("  agent")), 0) + 1
     while i < len(rows) - 1 and (rows[i] == "" or rows[i].startswith(("> ", "  "))):
         i += 1
     starts = ("? ", "~ ") + tuple(f"{h}: " for h in hosts)
@@ -1361,15 +1362,43 @@ class ShortBoard(unittest.TestCase):
 
     def test_the_question_lines_give_way_before_the_keys(self):
         agents, hosts = self.single_causes()
-        hosts_lines = ["g: memory …", "h: memory not read (Enter on an agent says why)"]
+        header = vr.line_text(vr.board_header(vr.board_columns(agents, 80, False)))
+        g, h = "g: memory …", "h: memory not read (Enter on an agent says why)"
         pointer = "? 7 sections: not read (Enter on an agent says why)"
+        usage = "? usage not read for 1 agent on h: delta down"
         tail = "? also not read: 2 sections; why in each agent's view (Enter)"
-        # The footer below the one row each height leaves: at 9 the limit
-        # holds, at 8 and 7 it steps down, the pointer giving way last.
-        for height, questions in ((9, [pointer, "? usage not read for 1 agent on h: delta down", tail]),
-                                  (8, [pointer, tail]), (7, [pointer]), (6, [])):
+        # Below line 1, spec 10's order on a short board, one step per line
+        # taken away: the other `?` lines to the tail, the hosts past the
+        # first, the tail, the first host, the header, and last the line
+        # that points (ux-designer-01's answer to Q1). One row stays.
+        for height, above, below in ((9, [header], [g, h, pointer, usage, tail]),
+                                     (8, [header], [g, h, pointer, tail]),
+                                     (7, [header], [g, pointer, tail]),
+                                     (6, [header], [g, pointer]),
+                                     (5, [header], [pointer]),
+                                     (4, [], [pointer]),
+                                     (3, [], [])):
             rows = texts(vr.board_lines(agents, hosts, status(), 0, 80, height))
-            self.assertEqual(rows[3:], hosts_lines + questions + [vr.BOARD_KEYS], height)
+            self.assertEqual(rows[1:], above + [rows[1 + len(above)]] + below + [vr.BOARD_KEYS], height)
+            self.assertTrue(rows[1 + len(above)].startswith("> a "), height)
+
+    def test_a_line_that_points_outranks_a_second_row(self):
+        # E.3's last clause: past line 1, the selected row and the keys,
+        # the first line a board keeps is a `?` line that points, so a `?`
+        # cell on screen always has one (Q1; at 40 columns from 5 lines).
+        for agents, hosts in self.boards():
+            for width in range(20, 201, 10):
+                least = 3 + len(vr.pointer_lines([], vr.SEE_AGENT, width))
+                for height in range(least, 21):
+                    for selected in (0, len(agents) // 2, len(agents) - 1):
+                        rows = texts(vr.board_lines(agents, hosts, status(), selected, width, height))
+                        at = (width, height, selected, rows)
+                        entries = footer_entries(rows, hosts)
+                        self.assertTrue(any(e.startswith("? ") and e.endswith((vr.SEE_AGENT, vr.SEE_TOP))
+                                            for e in entries), at)
+        agents, hosts = self.boards()[0]
+        rows = texts(vr.board_lines(agents, hosts, status(), 0, 40, 5))
+        self.assertEqual(rows[3], "? not read (Enter on an agent says why)")
 
     def test_a_tail_is_never_cut(self):
         labels = ["usage (another cause)", "tokens (another cause)"]
