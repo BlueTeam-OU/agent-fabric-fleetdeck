@@ -794,9 +794,9 @@ account tabs as before.
   would leave a section named nowhere. A banner blocking one section
   always names it. At most two banners are drawn, the cause blocking
   most sections first; a third cause or more gets one line,
-  `not read: <n> more causes also block …`, saying where each is said whole (under its first section
-  in the agent view, Enter on an agent from the board, each host's block
-  on Hosts). Wherever a why is drawn, the layer names are stripped the
+  `not read: <n> more causes also block …`, saying where each is said
+  whole (under its first section in the agent view, Enter on an agent
+  from the board, each host's block on Hosts). Wherever a why is drawn, the layer names are stripped the
   same way; the non-operator cause drops fabric-ctl's transport text and
   carries its remedy in place. A section whose source failed always has a
   line under its heading, and working jobs never read `none` when they
