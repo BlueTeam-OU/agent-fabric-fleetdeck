@@ -56,6 +56,15 @@ so, a shell that ends in error holds its pane until Enter, D.1-D.12
 check it, and F17-F19 put D's pane in the focus table. Each change is marked `(revised: rule 4 of
 2026-12-14)`.
 
+Revised an eighth time because the jobs op now sends each job's
+`branch`, `worktree` and `working_copy`, `null` where the record has
+none, and a new `worktree` op reads one job's worktree state (agent-fabric
+1a247be6b, ADR-029 A 2026-12-13). C2's Branch and Worktree sections
+now show these values. They read `none on record` for `null`, and
+`not sent yet` only for an account whose jobs op predates the change.
+Section 9's table says what is sent. `created` and the job-to-PR join
+are still not sent. Each change is marked `(revised: jobs op fields)`.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -118,7 +127,7 @@ Severity: **blocks** the task, **slows** it, **cosmetic**.
 | 2 | At 80 columns the host line is cut mid-word with no `…`: `develop-qzapp: memory not read: … fabric-ctl: develop-qz` | visibility; error recognition | snapshot `board --width 80`, last body lines | slows | A1 (heading drop order), E |
 | 3 | Host resources: only memory and pressure are drawn. CPU, load, CPU slots and disk are read but never shown. | match with the person's question | `host_line` :680-710; `control/ops/host.py` :36-106 returns `cpus`, `loadavg`, `disk`, `leases`, `top_rss` | blocks ("sum up each host resources") | B |
 | 4 | The agent view names the host only in its second line, after role and project. | visibility | `agent_where` :1145-1149 | slows | A2 |
-| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
+| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186 as it stood then; sent since agent-fabric 1a247be6b at :184-186, section 9, revised: jobs op fields) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
 | 6 | Nothing in the agent view can be selected or opened; it scrolls as one block. | user control; flexibility | `fabric_view.py` :672-674 (every other key scrolls) | blocks | C1 |
 | 7 | No PR can be read in the deck: not its body, reviews or commits. | match; minimise switching context | no reader exists (fleet.py reads gate rows only) | blocks ("PR … showed as formatted text") | C3 |
 | 8 | The PRs view reads agent-fabric's repository only, so InterWeave's and fleetdeck's PRs never appear. It says so, which is honest, but the task fails. | visibility; match | `report_render.py` :485-488 | blocks for every non-agent-fabric agent | C5 |
@@ -559,8 +568,25 @@ Each job row gains a DIM second line:
         branch develop-qzapp/ux-designer-01/for/… · worktree clean · PR fleetdeck#<n>
 ```
 
-- Its terms are `branch <name>`, `worktree <clean|dirty N files|missing|?>`
+- Its terms are `branch <name>`, `worktree <clean|dirty N changed|missing|?>`
+  (revised: jobs op fields; was `dirty N files`, see C2 item 7)
   and `PR <repo>#<n>` (or `PRs <n>`, when several).
+- (revised: jobs op fields) The `worktree` term's state comes from the
+  `worktree` op, one job per ask. Until one ask can answer every job
+  (section 9, Q-P9), the deck asks only for rows in sight, and a row
+  reads `worktree …` until its answer arrives. A snapshot asks for every
+  row it prints. In both cases the deck asks only for a row whose job
+  records a worktree (a non-empty string, as in C2 item 7); every other
+  row reads `worktree -` with no ask. The op's answer maps as in C2:
+  `clean`, `dirty N changed`, `missing`, and `?` for a failed or
+  refused one. A snapshot's asks run within its existing wait: a
+  section still being read after 120 s is drawn `…`
+  (`fleet-deck/README.md` :896). So a row still unanswered then reads
+  `worktree …`, never `clean`. Checked by C.1a. How many rows one
+  account can answer within that wait is not promised: its control
+  agent answers `worktree` asks in turn (agent-fabric
+  `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`), which is
+  Q-P9's to settle.
 - An unknown term reads `-`, and an unread one `…`. A job with no
   recorded branch or worktree reads `branch -` and `worktree -`: unknown,
   never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
@@ -585,18 +611,60 @@ order:
    with its state (`pr:BlueTeam-OU/interweave#859 merged`,
    `job:rust-ui-dev-02/j238 waiting`), cleared ones marked `cleared`.
 5. Artifacts, one per line, as written.
-6. Branch: name, commits ahead of the default branch, and whether it is
-   pushed, always with the time it was known: `pushed as of 17:20Z`,
-   `not pushed as of …`, `local ahead 2 as of …`. The time is the
+6. Branch: name, commits ahead, and whether it is pushed, always with
+   the time it was known: `pushed as of 17:20Z`, `not pushed, ahead 2
+   of the default branch as of …` (revised: jobs op fields; the forms
+   are listed below). The time is the
    account's last fetch: the deck never fetches (ADR-046 rules 3-4), so
    "pushed" without its time would claim more than is known.
+   (revised: jobs op fields) The name comes from the jobs op's `branch`.
+   Ahead and pushed come from the account's `worktree` op (`ahead`,
+   `pushed`), read on the same terms as item 7's state. The op counts
+   `ahead` from two different bases. When `pushed` is true, it counts
+   commits beyond the branch's pushed ref. Otherwise it counts commits
+   beyond the remote's default branch. So the line names the base. The
+   line reads, one case each:
+   - `pushed` true: `pushed, ahead N of the pushed branch`, or just
+     `pushed` when N is 0;
+   - `pushed` false: `not pushed, ahead N of the default branch`;
+   - `pushed` null (the op could not look the branch up): `push state
+     unknown`, then `, ahead N of the default branch` when `ahead` is a
+     number;
+   - `ahead` null (no remote ref to count from): the push words alone,
+     then `, ahead unknown`;
+   - `state` `missing`: the op sends neither value, so Branch shows the
+     name alone, and item 7 says the worktree is missing;
+   - the op fails or refuses, for a job with a branch name: Branch
+     shows the name, then `not read: <why>`, and Worktree points at it,
+     `not read (see Branch)`, under the said-once rule below;
+   - the job's `branch` is `null` or empty while its `worktree` is a
+     path: Branch reads `none on record`, and the op's `ahead` and
+     `pushed` are not shown, since they would describe no recorded
+     branch. The op is still asked, for item 7's state. If it fails or
+     refuses, Worktree reads `not read: <why>` whole and Branch stays
+     `none on record`.
+
+   An unknown value is never shown as `not pushed` or `ahead 0`. That
+   op sends no fetch time, so until it does each line ends `as of
+   <login>'s last fetch` with no time, never the time of the read. The
+   fetch time is open with python-dev (section 9, Q-P8).
 7. Worktree: the path on its own line, with nothing else on it, so it can
    be selected and copied whole; then its state (`clean`,
-   `dirty: 3 files`, `missing`, which means the path does not exist).
+   `dirty: 3 changed` (revised: jobs op fields; the op counts changed
+   paths, and an untracked folder is one), `missing`, which means the
+   path does not exist).
    The state is read by the account's own control agent as its own
    login, only while a screen that shows it is open (fabric-coordinator
    ruling Q-C3, REPLY 01a25199-637e). The deck never reads another
    account's checkout itself.
+   (revised: jobs op fields) The path is the jobs op's `worktree`. The
+   state is the `worktree` op's answer for that job: `clean`, `dirty`
+   with its `changed` count, or `missing`. The deck shows `…` until the
+   answer arrives, and `not read: <why>` when the op fails or refuses.
+   A failed read is never shown as `clean`. The op is asked only for a
+   job whose `worktree` is a non-empty string. With the key absent (an
+   account whose agent-fabric predates the op) or `null` or empty, it
+   is not asked, and the section reads as the next paragraphs say.
 8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
    Enter opens C3.
 9. Created and updated, as times.
@@ -618,11 +686,25 @@ That is neither `…` nor a failure, and each reason is said once
   artifacts, branch, worktree, PR, creation time or priority. Example:
   `not kept: the closed jobs list does not keep it`.
 - `not sent yet: <why>` when the value exists on the account, or can be
-  derived there, and the ops do not send it yet: an open job's branch,
-  worktree, working copy and creation time (section 9, Q-P2), and its
-  PRs, whose job ↔ PR join the ops do not make yet (Q-P4). Example:
-  `not sent yet: the jobs op does not send it`; for PRs, `not sent yet:
-  jobs and PRs are not joined yet`.
+  derived there, and the ops do not send it yet. This covers an open
+  job's creation time (section 9) and its PRs, whose job ↔ PR join the
+  ops do not make yet (Q-P4). Example: `not sent yet: the jobs op does
+  not send it`; for PRs, `not sent yet: jobs and PRs are not joined
+  yet`. (revised: jobs op fields) An open job's branch and worktree are
+  sent now (section 9, Q-P2). They take this word only when the key is
+  absent from the job, which happens on an account whose jobs op
+  predates the change. That is the case D.6 checks.
+
+(revised: jobs op fields) An open job whose `branch` or `worktree` is
+present and `null` or empty has none on record (a queued job, for one). That is
+a value, neither `not kept` nor `not sent yet`, and the section reads
+`none on record` in DIM. It is said in each section where it holds and
+is never pointed at, since it is not a reason. C1's second line shows
+the same state as `branch -` and `worktree -`, and D's line reads `job
+<id> has no worktree on record` (section 6). With no worktree on
+record, Branch shows the name alone: the `worktree` op answers only for
+a job that records a worktree, so it is not asked. Proposed words;
+language-culture's to settle.
 
 A section both words fit (a closed job's branch) reads `not kept`: the
 value would be missing even once the op sends it. The first section
@@ -725,7 +807,7 @@ begins `ux-designer-01 · delivered · ` (step 7). Paused at 40, line 1
 is `PAUSED · 3 min ago · j273 · active` and line 2 begins
 `ux-designer-01 · `. These were walked over the same grid as A2's.
 
-**Left out:** the job's state log. `control/jobs.py` :178 keeps it on
+**Left out:** the job's state log. `tools/fabric/control/jobs.py` :178 keeps it on
 the account on purpose. fabric-coordinator calls that the one
 deliberate omission, and python-dev-01 advises against sending it (Q-P2).
 
@@ -835,8 +917,53 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 - C.1 `snapshot agent <login> --width 120` as `user`: each working and
   delivered job has its second line, with branch, worktree and PR terms
   or `-`.
+- C.1a (revised: jobs op fields) `snapshot agent` on fixtures: seven
+  open jobs, six recording a worktree and one with `worktree` `null`,
+  with canned `worktree` replies `clean`, dirty with `changed` 3,
+  `missing`, `failed`, `refused`, and one held back past 120 s. The rows
+  print `worktree clean`, `worktree dirty 3 changed`, `worktree
+  missing`, `worktree ?`, `worktree ?`, `worktree …` and `worktree -`.
+  The op is asked six times, never for the null row, and the snapshot
+  exits 0 when the wait ends. The held row never prints `clean` or `-`.
+  In the running view, with ten such rows and a pane
+  that shows five, the op is asked only for the rows in sight. With one
+  reply held back, that row reads `worktree …`, never `clean`, until it
+  is released.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
+- C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
+  job's jobs-op record, and a canned `worktree` op reply in place of the
+  account's, so no live account decides the outcome. For each, the
+  Branch and Worktree sections print:
+
+  | jobs op `branch` / `worktree` | `worktree` op reply | Branch | Worktree |
+  |---|---|---|---|
+  | strings | ok, clean, `pushed` true, `ahead` 0 | name; `pushed as of <login>'s last fetch` | path alone on its line; `clean` |
+  | strings | ok, dirty, `changed` 3, `pushed` true, `ahead` 2 | name; `pushed, ahead 2 of the pushed branch as of …` | path; `dirty: 3 changed` |
+  | strings | ok, clean, `pushed` false, `ahead` 4 | name; `not pushed, ahead 4 of the default branch as of …` | path; `clean` |
+  | strings | ok, clean, `pushed` null, `ahead` 1 | name; `push state unknown, ahead 1 of the default branch as of …` | path; `clean` |
+  | strings | ok, clean, `pushed` false, `ahead` null | name; `not pushed, ahead unknown as of …` | path; `clean` |
+  | strings | ok, `missing` | name alone | path; `missing` |
+  | strings | failed | name; `not read: <error>` | path; `not read (see Branch)`, never `clean` |
+  | strings | refused | name; `not read: <reason>` | path; `not read (see Branch)` |
+  | branch `null`, worktree string | ok, clean, `pushed` null, `ahead` 3 | `none on record`, no ahead or push words | path; `clean` |
+  | branch `null`, worktree string | failed | `none on record` | path; `not read: <error>` |
+  | branch string, worktree `null` | none: the op is not asked | name alone | `none on record` |
+  | branch string, worktree `""` | none: the op is not asked | name alone | `none on record` |
+  | both `null` | none: the op is not asked | `none on record` | `none on record` |
+  | both keys absent | none: the op is not asked | `not sent yet: the jobs op does not send it` | `not sent yet (see Branch)` |
+
+  The check fails if any row shows `clean`, `not pushed` or `ahead 0`
+  for a value the reply did not carry, or if the op is asked in the
+  last four rows. In every row, PR reads `not sent yet: jobs and PRs
+  are not joined yet`. Created's line reads `created: not sent yet`,
+  with the reason whole except in the last row, where it reads
+  `created: not sent yet (see Branch)`. A snapshot waits for the
+  op's answer, so the `…` shown before it is checked in the running
+  view instead, with the first fixture's canned reply held back until
+  the reviewer releases it. Until then Branch shows the name and `…`,
+  and Worktree the path and `…`, never `clean` or `not pushed`. On
+  release, both show the first row's values.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
   ESC, U+202E and an OSC 8 link prints them neutralised.
 - C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
@@ -1183,13 +1310,14 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | need | for | today | asked of |
 |---|---|---|---|
 | per-host collapse of the `host` section (one record per host, not per agent) and the slot total from `policies/host-load.json` | A1, B | per agent; slot total not read (`lease.py` :525) | python-dev (Q-P1) |
-| `branch`, `worktree`, `working_copy`, and `created` (revised: phase 1), in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186); the account keeps `created` (`jobsparts/render.py` :58) | python-dev (Q-P2), ruling Q-C2; `created` was added after both answers and is not asked yet |
-| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | not read | python-dev (Q-P3), ruling Q-C3 |
-| branch ahead / pushed | C2 | not read for a job | python-dev (Q-P3) |
+| `branch`, `worktree`, `working_copy` in the jobs op | C1, C2, D | sent, `null` where the record has none (`tools/fabric/control/jobs.py` :184-186, agent-fabric 1a247be6b, ADR-029 A 2026-12-13); the key is absent on an account whose jobs op predates it; the deck does not read them yet (revised: jobs op fields) | python-dev (Q-P2), ruling Q-C2; done |
+| `created` in the jobs op (revised: phase 1) | C2 | not sent; the account keeps it (`tools/fabric/jobsparts/render.py` :69) | python-dev; added after Q-P2 was answered, not asked yet |
+| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | the `worktree` op, one open job per ask, operator only, read by the account's own control agent (`tools/fabric/control/worktree.py`, 1a247be6b); the deck does not call it yet (revised: jobs op fields) | python-dev (Q-P3), ruling Q-C3; done |
+| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; it sends no fetch time, and `ahead` counts from the pushed ref when pushed, else from the remote's default branch (C2 item 6) (revised: jobs op fields) | python-dev (Q-P3); the fetch time is open (Q-P8) |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
 | PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
 | PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
-| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`control/jobs.py` :179); phase 1 reads it | python-dev (Q-P7), done |
+| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`tools/fabric/control/jobs.py` :180); phase 1 reads it | python-dev (Q-P7), done |
 
 **Questions for rulings (fabric-coordinator).**
 - Q-C1: D's shell action, against ADR-046's "a view only reads".
@@ -1221,6 +1349,22 @@ REPLY 01a25198-4728), before `created` joined Q-P2. Their proposed order is Q-P7
 Q-P3, then Q-P5 and Q-P6 with devex-tooling. Q-P7 is done (phase 1
 reads it). The costs of Q-P3 and Q-P5
 are to be timed on the fleet before a build.
+
+(revised: jobs op fields) Q-P2 (without `created`) and Q-P3 are built
+(agent-fabric 1a247be6b). Two questions are new:
+- Q-P8: can the `worktree` op send the time of the working copy's last
+  fetch (for one, the mtime of `FETCH_HEAD`, `null` where it has never
+  fetched)? C2 item 6 says `pushed` and `ahead` with that time. Without
+  it, the line can only say "as of the last fetch" with no time. It is
+  an optional reply field, like Q-P2's.
+- Q-P9: C1's second line shows a worktree state on every job row, but
+  the `worktree` op answers one job per ask, within a 105 s budget. Can
+  one ask answer every open job of an account? The account's control
+  agent answers `worktree` asks in turn, not beside its loop
+  (`agentd.py` :306), so two slow rows can already outlast a snapshot's
+  120 s wait. Until one ask can answer every job, C1's
+  `worktree` term reads `…` until its row's answer arrives, and the deck
+  asks only for rows in sight.
 
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
