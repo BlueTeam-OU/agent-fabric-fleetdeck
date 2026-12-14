@@ -287,8 +287,9 @@ class NewViews(unittest.TestCase):
 class OneClock(unittest.TestCase):
     """Every wall-clock read of the views goes through fv.utc_now: a site
     that read the clock itself would pass every age assertion until the
-    fixtures aged past it, as test_c6's "59 d ago" once did. The source
-    check holds the rule; the screen tests prove each site's reader."""
+    fixtures aged past it, as test_c6's "59 d ago" once did. The screen
+    tests prove each site's reader; the source check catches a direct call
+    of the usual clock names outside utc_now."""
 
     def setUp(self):
         self.callers = []
@@ -300,9 +301,11 @@ class OneClock(unittest.TestCase):
         fv.utc_now = pinned
 
     def test_no_other_wall_clock_read_in_the_views(self):
-        # The source check: a site that calls utc_now and also reads the
-        # clock itself, or a new site that never calls it, is caught here
-        # and by nothing that runs the screens.
+        # A call of one of `wall`'s names (time.time, datetime.now, ...)
+        # anywhere in fabric_view outside utc_now fails here, which no
+        # screen test catches. It is a lint over those spellings, not a
+        # proof: an uncalled reference (clock=time.time), time.localtime
+        # or a from-import alias passes it.
         wall = {("time", "time"), ("time", "time_ns"), ("datetime", "now"), ("datetime", "utcnow"),
                 ("datetime", "today"), ("date", "today")}
         tree = ast.parse(inspect.getsource(fv))
