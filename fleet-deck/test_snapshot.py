@@ -302,10 +302,11 @@ class OneClock(unittest.TestCase):
 
     def test_no_other_wall_clock_read_in_the_views(self):
         # A call of one of `wall`'s names (time.time, datetime.now, ...)
-        # anywhere in fabric_view outside utc_now fails here, which no
-        # screen test catches. It is a lint over those spellings, not a
-        # proof: an uncalled reference (clock=time.time), time.localtime
-        # or a from-import alias passes it.
+        # anywhere in fabric_view outside utc_now fails here, including a
+        # second read beside a utc_now() call, which the screen tests miss.
+        # It is a lint over those spellings, not a proof: an uncalled
+        # reference (clock=time.time), time.localtime or a from-import
+        # alias passes it.
         wall = {("time", "time"), ("time", "time_ns"), ("datetime", "now"), ("datetime", "utcnow"),
                 ("datetime", "today"), ("date", "today")}
         tree = ast.parse(inspect.getsource(fv))
