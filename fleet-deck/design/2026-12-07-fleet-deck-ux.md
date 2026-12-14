@@ -898,14 +898,14 @@ ratified).
     meaning is below; the words are proposals, and the wording is
     language-culture's (revised: D ratified).
     - The login or job in the file is no longer listed in the jobs
-      data (rule 4). A closed job the view still shows (C1) never
-      gets this notice, whatever the action's read lists: it gets the
-      no-worktree notice below, since picking it again cannot help.
-      Why: the agent or the job has left the account's list since the
-      view drew it. What to do: go back to the agent view, whose list
-      is current after `r`. Proposed:
-      `<login> <id> is no longer listed: not opened; back to the
-      agent view`.
+      data (rule 4). The hand-over carries only the job's id, so a
+      closed job the action's read does not list also lands here;
+      the agent view then shows it as closed, and the person stops
+      there. Why: the agent or the job is not in the account's list
+      the action read. What to do: go back to the agent view, whose
+      list is current after `r`, or to the board if the login itself
+      is gone. Proposed: `<login> <id> is no longer listed: not
+      opened; back to the agent view`.
     - The file has another owner or other permissions than the view
       writes (rule 4). Why: the action did not find the hand-over the
       view keeps. What to do: open the job's detail again (Esc, then
@@ -917,9 +917,9 @@ ratified).
       the account answers, or meanwhile use the worktree path if job
       detail shows it (below). Proposed: `jobs of <account> not read
       (<cause>): not opened; try again later`.
-    - No worktree is on record for the job: the
-      account does not send the field yet (C2's `not sent yet`), or
-      the job is closed and its worktree is not kept (C2's `not
+    - No worktree is on record for a job the action's read lists:
+      the account does not send the field yet (C2's `not sent yet`),
+      or the job is closed and its worktree is not kept (C2's `not
       kept`). Why: no worktree is on record, which is not the same as
       a worktree that is gone. What to do: open a shell in the
       account's tab instead; a closed job has no worktree to open, so
@@ -929,9 +929,9 @@ ratified).
     - The worktree on record does not exist on disk. Why: it was
       removed after the jobs data recorded it. What to do: open a
       shell in the account's tab instead. Proposed: `no worktree at
-      <path>: not opened; use <account>'s tab`. Before this
-      revision the view's footer said it; the key never reaches the
-      view, so the notice is herdr's.
+      <path>: not opened; use <account>'s tab`. The notice is
+      herdr's, not the view's footer, since the key never reaches
+      the view.
 - It never types into a running pane, the account tab's shell pane
   included.
 - The pane is the account's own shell (`moveto <account>`, over ssh for
