@@ -579,11 +579,14 @@ Each job row gains a DIM second line:
   records a worktree (a non-empty string, as in C2 item 7); every other
   row reads `worktree -` with no ask. The op's answer maps as in C2:
   `clean`, `dirty N changed`, `missing`, and `?` for a failed or
-  refused one. A snapshot's asks run at once, side by side, within its
-  existing wait: a
-  section still being read after 120 s is drawn `…` (`fleet-deck/README.md`
-  :896). So a row still unanswered then reads `worktree …`, never
-  `clean`. Checked by C.1a.
+  refused one. A snapshot's asks run within its existing wait: a
+  section still being read after 120 s is drawn `…`
+  (`fleet-deck/README.md` :896). So a row still unanswered then reads
+  `worktree …`, never `clean`. Checked by C.1a. How many rows one
+  account can answer within that wait is not promised: its control
+  agent answers `worktree` asks in turn (agent-fabric
+  `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`), which is
+  Q-P9's to settle.
 - An unknown term reads `-`, and an unread one `…`. A job with no
   recorded branch or worktree reads `branch -` and `worktree -`: unknown,
   never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
@@ -921,7 +924,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   print `worktree clean`, `worktree dirty 3 changed`, `worktree
   missing`, `worktree ?`, `worktree ?`, `worktree …` and `worktree -`.
   The op is asked six times, never for the null row, and the snapshot
-  exits 0 within the wait. The held row never prints `clean` or `-`. In the running view, with ten such rows and a pane
+  exits 0 when the wait ends. The held row never prints `clean` or `-`.
+  In the running view, with ten such rows and a pane
   that shows five, the op is asked only for the rows in sight. With one
   reply held back, that row reads `worktree …`, never `clean`, until it
   is released.
@@ -1355,7 +1359,10 @@ are to be timed on the fleet before a build.
   an optional reply field, like Q-P2's.
 - Q-P9: C1's second line shows a worktree state on every job row, but
   the `worktree` op answers one job per ask, within a 105 s budget. Can
-  one ask answer every open job of an account? Until one can, C1's
+  one ask answer every open job of an account? The account's control
+  agent answers `worktree` asks in turn, not beside its loop
+  (`agentd.py` :306), so two slow rows can already outlast a snapshot's
+  120 s wait. Until one ask can answer every job, C1's
   `worktree` term reads `…` until its row's answer arrives, and the deck
   asks only for rows in sight.
 
