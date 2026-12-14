@@ -931,10 +931,11 @@ ratified).
     `ui.toast.delivery` is already `"herdr"`. It never changes that
     setting, which is the operator's for every agent's notices; where
     it finds another value it binds nothing and says which setting the
-    key needs. While another toast shows, or within a second of the
-    last notice, herdr may queue the notice or, in a single process,
-    drop it; that is herdr's and no check here claims otherwise
-    (revised: rule 4 of 2026-12-14).
+    key needs. While another toast shows, herdr queues the notice
+    (server and client) or drops it (a single process); within a
+    second of the last notice it drops it in either mode. That is
+    herdr's, and no check here claims otherwise (revised: rule 4 of
+    2026-12-14).
     - No selection file for the focused pane. Why: no job is open in
       this pane. What to do: open a job, then press the key again.
       Proposed: `no job open in this pane: not opened` / `open a
@@ -1067,8 +1068,8 @@ F17 run in each of C4's contexts (a), (b) and (c).
   of 300 characters; the remedy is still shown whole. A screen reader reads the
   notice as herdr reads its notices (a precondition: where herdr
   exposes no accessible notice, D.8's reader half is blocked, not
-  passed). Precondition: `ui.toast.delivery = "herdr"` and no other
-  toast on screen. And where the setup finds any other value, it
+  passed). Precondition: `ui.toast.delivery = "herdr"`, no other
+  toast on screen, and none in the last second. And where the setup finds any other value, it
   leaves the setting as it was, does not bind `prefix+t`, and says
   which setting the key needs (section 6).
 - D.9 Fixture: the focused pane's selection file with a written time
