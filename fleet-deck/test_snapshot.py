@@ -7,6 +7,7 @@ own Fetcher, Store and renderers exactly as a pane does.
 
 import datetime
 import io
+import sys
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -279,6 +280,38 @@ class NewViews(unittest.TestCase):
                 for t in snap(FakeFleet(), screen, login, width=40, **kw):
                     self.assertLessEqual(vr.cells(t), 40, (screen, t))
         assert_cuts_marked(self, seen)
+
+
+class OneClock(unittest.TestCase):
+    """Every wall-clock read of the views goes through fv.utc_now: a site
+    that read the clock itself would pass every age assertion until the
+    fixtures aged past it, as test_c6's "59 d ago" once did."""
+
+    def setUp(self):
+        self.callers = []
+
+        def pinned():
+            self.callers.append(sys._getframe(1).f_code.co_name)
+            return NOW
+        fv.utc_now = pinned
+        self.addCleanup(setattr, fv, "utc_now", lambda: NOW)
+
+    def test_each_screen_reads_the_one_clock(self):
+        for screen, kw, readers in (("board", {}, {"agents_of", "screen_lines", "status"}),
+                                    ("plan", {}, {"fleet_status"}),
+                                    ("pr", {"pr": ("agent-fabric-fleetdeck", 70)}, {"_snapshot_lines"})):
+            self.callers.clear()
+            snap(FakeFleet(), screen, **kw)
+            self.assertLessEqual(readers, set(self.callers), screen)
+
+    def test_attention_is_derived_at_the_one_clock(self):
+        fleet = FakeFleet()
+        told = []
+        fleet.attention_record = lambda states, jobs, now: told.append(now) or FakeFleet.attention_record(
+            states, jobs, now)
+        snap(fleet, "board")
+        self.assertTrue(told)
+        self.assertEqual(set(told), {NOW.timestamp()})
 
 
 class Command(unittest.TestCase):
