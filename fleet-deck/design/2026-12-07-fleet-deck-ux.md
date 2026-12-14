@@ -575,7 +575,14 @@ Each job row gains a DIM second line:
   `worktree` op, one job per ask. Until one ask can answer every job
   (section 9, Q-P9), the deck asks only for rows in sight, and a row
   reads `worktree …` until its answer arrives. A snapshot asks for every
-  row it prints.
+  row it prints. In both cases the deck asks only for a row whose job
+  records a worktree (a non-empty string, as in C2 item 7); every other
+  row reads `worktree -` with no ask. The op's answer maps as in C2:
+  `clean`, `dirty N changed`, `missing`, and `?` for a failed or
+  refused one. A snapshot's asks run within its existing wait: a
+  section still being read after 120 s is drawn `…` (`fleet-deck/README.md`
+  :896). So a row still unanswered then reads `worktree …`, never
+  `clean`. Checked by C.1a.
 - An unknown term reads `-`, and an unread one `…`. A job with no
   recorded branch or worktree reads `branch -` and `worktree -`: unknown,
   never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
@@ -906,6 +913,15 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 - C.1 `snapshot agent <login> --width 120` as `user`: each working and
   delivered job has its second line, with branch, worktree and PR terms
   or `-`.
+- C.1a (revised: jobs op fields) `snapshot agent` on fixtures: four
+  open jobs, three recording a worktree and one with `worktree` `null`,
+  with canned `worktree` replies `clean`, dirty with `changed` 3, and
+  `failed`. The rows print `worktree clean`, `worktree dirty 3 changed`,
+  `worktree ?` and `worktree -`, and the op is asked three times, never
+  for the null row. In the running view, with ten such rows and a pane
+  that shows five, the op is asked only for the rows in sight. With one
+  reply held back, that row reads `worktree …`, never `clean`, until it
+  is released.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
