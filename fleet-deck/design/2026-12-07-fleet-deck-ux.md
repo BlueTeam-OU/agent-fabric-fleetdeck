@@ -923,12 +923,14 @@ ratified).
     most 80 characters, and its body what to do, so herdr's cut at 80
     never takes the remedy away; a title is fixed text with the login
     or id at most, and anything of unbounded length (a cause, herdr's
-    error) goes in the body. herdr's toast delivery is off by default
+    error) goes in the body after the remedy, since herdr keeps the
+    first 240 characters of a body and cuts the rest. herdr's toast delivery is off by default
     (`ui.toast.delivery`), and with it off every notice here is dropped
-    without a trace, so the press would end in silence. So `prefix+t`
-    is bound only together with `ui.toast.delivery = "herdr"`: the
-    setup that binds the key sets both, or binds neither and says
-    which setting it lacks. While another toast shows, herdr may queue
+    without a trace, so the press would end in silence. So the setup
+    binds `prefix+t` only where `ui.toast.delivery` is already
+    `"herdr"`. It never changes that setting, which is the operator's
+    for every agent's notices; where it finds another value it binds
+    nothing and says which setting the key needs. While another toast shows, herdr may queue
     the notice or, in a single process, drop it; that is herdr's and
     no check here claims otherwise (revised: rule 4 of 2026-12-14).
     - No selection file for the focused pane. Why: no job is open in
@@ -956,7 +958,7 @@ ratified).
       cause, in section 10's words for it. What to do: try again once
       the account answers, or meanwhile use the worktree path if job
       detail shows it (below). Proposed: `jobs of <account> not read:
-      not opened` / `<cause>; try again later`.
+      not opened` / `try again later: <cause>`.
     - The login or job in the file is no longer listed in the jobs
       data (rule 4). The action reads the account's open jobs only,
       through its control agent, never rule 5's closed-jobs bridge, so
@@ -970,10 +972,10 @@ ratified).
       Proposed: `<login> <id> is not an open job: not opened` / `back
       to the agent view`.
     - Every check passed but herdr could not open the pane (the split
-      failed). Why: herdr's error, as herdr gives it. What to do: try
-      again; a pane too small to split needs room first. Proposed:
-      `pane not opened` / `<herdr's error>; make room, then press
-      again`.
+      failed). Why: herdr could not split, with herdr's error as the
+      detail. What to do: try again; a pane too small to split needs
+      room first. Proposed: `herdr could not split this pane: not
+      opened` / `make room, then press again: <herdr's error>`.
   - The file's age is never a reason to refuse (rule 4: the process
     check, not the age, keeps a left-behind file from opening a pane;
     revised: rule 4 of 2026-12-14).
@@ -1002,9 +1004,9 @@ ratified).
       sent yet`). The worktree may well exist; the deck only lacks its
       path, which the account's own job list gives. Proposed:
       ``job <id>: worktree path not sent yet; `fabric-jobs show <id>` gives it``.
-    - The field is present and empty: the job has no worktree yet (a
-      queued job; C1's `worktree -`). Proposed: `job <id> has no
-      worktree yet`.
+    - The field is present and null (or empty), as the jobs op sends
+      it for a job whose record has none: the job has no worktree yet
+      (a queued job). Proposed: `job <id> has no worktree yet`.
 
     A worktree on record that is gone from disk is not told
     apart: the action reads only the jobs data, which carries the path
@@ -1050,20 +1052,22 @@ F17 run in each of C4's contexts (a), (b) and (c).
   was opened, and a login no longer placed: the not-open-job notice.
 - D.6 A job whose account does not send its worktree field: the pane
   opens, and the line above the prompt says the path is not sent. A
-  queued job with an empty worktree field: the pane opens, and the
+  queued job whose worktree field is `null`: the pane opens, and the
   line says the job has no worktree yet.
 - D.7 An account on another host with no pinned sshd: the pane shows
   moveto's refusal and the held line; Enter closes it. Then in a pane
   that opened, `cd /nonexistent; exit`: the held line with the
   status; Enter closes it. Then `true; exit`: the pane closes at once.
 - D.8 Each notice of D.2-D.5 and of a failed split has a title that
-  says why and a body that says what to do, and the title fits 80
-  characters with a 25-character login. A screen reader reads the
+  says why and a body that starts with what to do, and the title fits
+  80 characters with a 25-character login. Fixture: a not-read cause
+  of 300 characters; the remedy is still shown whole. A screen reader reads the
   notice as herdr reads its notices (a precondition: where herdr
   exposes no accessible notice, D.8's reader half is blocked, not
   passed). Precondition: `ui.toast.delivery = "herdr"` and no other
-  toast on screen. And where the setup finds delivery off, it does
-  not bind `prefix+t` and says so (section 6).
+  toast on screen. And where the setup finds any other value, it
+  leaves the setting as it was, does not bind `prefix+t`, and says
+  which setting the key needs (section 6).
 - D.9 Fixture: the focused pane's selection file with a written time
   a day old, naming the running view's process and its start time:
   `ctrl+6 t` opens the pane (no age refusal).
@@ -1108,7 +1112,7 @@ cannot be checked by snapshot.
 | F15 | PR detail | the PR merges, closes or disappears while shown | no move; header updates; scroll kept | fixture |
 | F16 | help (K) | any key closes it | the screen and selection as they were | `?` then Esc |
 | F17 | job detail → D's pane | `prefix+t` opens the pane (section 6) | focus to the new pane; the view keeps its job, scroll and selection, and draws as F13 says for its context while unfocused | on a job detail press `ctrl+6 t` without touching the mouse; type `pwd`: it runs in the new pane; focus the view: same job, same scroll |
-| F18 | D's pane closes | `exit` with status 0, or Enter on a held pane (section 6) | focus where herdr returns it; the view, if focused again, shows the same job and selection | in D's pane type `exit`; before touching anything, note which pane has focus: the one herdr returns it to, never none; then focus the view: same job and selection. Again after a held pane closed with Enter (D.7) |
+| F18 | D's pane closes | `exit` with status 0, Enter on a held pane (section 6), herdr's own close-pane key, or its tab closed | focus where herdr returns it; the view, if focused again, shows the same job and selection | in D's pane type `exit`; before touching anything, note which pane has focus: the one herdr returns it to, never none; then focus the view: same job and selection. Again after a held pane closed with Enter (D.7), and after herdr's close-pane key on D's pane |
 | F19 | D's notice | `prefix+t` opens nothing (section 6's no-open cases) | focus stays on the pane it was on; the notice takes none | press `ctrl+6 t` on the board; focus and selection unchanged |
 
 ## 8. Keys, help, width and snapshots
