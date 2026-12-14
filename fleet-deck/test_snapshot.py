@@ -5,6 +5,7 @@ fixture records (fleet.py's shape), so a snapshot goes through the views'
 own Fetcher, Store and renderers exactly as a pane does.
 """
 
+import datetime
 import io
 import threading
 import unittest
@@ -63,6 +64,20 @@ class FakeFleet:
     @staticmethod
     def attention_record(states, jobs, now):
         return ok("derived:states+jobs", states.get("at"), {"level": "none", "reason": None, "since": None})
+
+
+# The fixtures are dated 2026-10; every age a test asserts is measured
+# from this instant, never the real clock.
+NOW = datetime.datetime(2026, 12, 7, 12, 0, tzinfo=datetime.timezone.utc)
+_real_utc_now = fv.utc_now
+
+
+def setUpModule():
+    fv.utc_now = lambda: NOW
+
+
+def tearDownModule():
+    fv.utc_now = _real_utc_now
 
 
 def snap(fleet, screen, login=None, width=140, metric=0, wait_s=10.0, **kw):
