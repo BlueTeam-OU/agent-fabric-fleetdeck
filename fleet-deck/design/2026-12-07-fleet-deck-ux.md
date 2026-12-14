@@ -50,9 +50,9 @@ Revised a seventh time for ADR-046's two amendments of 2026-12-14
 view's process, so a file a killed view left opens nothing, which is a
 no-open case of its own; and the action opens the account's shell in
 its `~/projects` and prints the worktree's path, no longer a shell in
-the worktree. Section 6's checks now have an order, a missing worktree
-opens the account's shell with a line saying so, and F17-F19 put D's
-pane in the focus table. Each change is marked `(revised: rule 4 of
+the worktree. Section 6's checks now have an order, a job with no
+worktree on record opens the account's shell with a line saying so,
+D.1-D.8 check it, and F17-F19 put D's pane in the focus table. Each change is marked `(revised: rule 4 of
 2026-12-14)`.
 
 ## 0. What the owner asked
@@ -917,8 +917,9 @@ ratified).
     language-culture's (revised: D ratified). The action checks in
     the order listed, and the first case that holds is the one the
     person is told, so a pane whose view is gone is never sent "back
-    to the agent view" it no longer has (revised: rule 4 of
-    2026-12-14).
+    to the agent view" it no longer has. Each notice is herdr's, not
+    the view's footer, since the key never reaches the view (revised:
+    rule 4 of 2026-12-14).
     - No selection file for the focused pane: the `open a job first`
       notice above.
     - The file has another owner or other permissions than the view
@@ -946,9 +947,8 @@ ratified).
       data (rule 4). A login that is no longer placed has no jobs
       read: the action attempts no read for it and gives this notice,
       not the not-read one above (revised: rule 4 of 2026-12-14). The
-      action trusts only the job's id
-      in the hand-over, which does not say whether the view showed the
-      job as closed, so a closed job the action's read does not list
+      action trusts only the job's id in the hand-over, which does not
+      say whether the view showed the job as closed, so a closed job the action's read does not list
       also lands here; the agent view then shows it as closed when its
       closed list is read, and the person stops there. Why: the agent
       or the job is not in the account's list the action read. What to
