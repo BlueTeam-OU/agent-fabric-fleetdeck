@@ -583,10 +583,14 @@ Each job row gains a DIM second line:
   section still being read after 120 s is drawn `…`
   (`fleet-deck/README.md` :896). So a row still unanswered then reads
   `worktree …`, never `clean`. Checked by C.1a. How many rows one
-  account can answer within that wait is not promised: its control
-  agent answers `worktree` asks in turn (agent-fabric
-  `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`), which is
-  Q-P9's to settle.
+  account can answer within that wait is not promised. Today its
+  control agent answers `worktree` asks in turn (agent-fabric
+  `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`). (revised:
+  Q-P9 answered) The first step is the op beside the loop, so one
+  account answers the rows' asks side by side; one ask for every job
+  comes only if the rows in sight still do not fit the wait (section 9,
+  Q-P9; H6). The first step changes nothing in what the deck asks or
+  shows.
 - An unknown term reads `-`, and an unread one `…`. A job with no
   recorded branch or worktree reads `branch -` and `worktree -`: unknown,
   never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
@@ -644,10 +648,27 @@ order:
      refuses, Worktree reads `not read: <why>` whole and Branch stays
      `none on record`.
 
-   An unknown value is never shown as `not pushed` or `ahead 0`. That
-   op sends no fetch time, so until it does each line ends `as of
-   <login>'s last fetch` with no time, never the time of the read. The
-   fetch time is open with python-dev (section 9, Q-P8).
+   An unknown value is never shown as `not pushed` or `ahead 0`.
+   (revised: Q-P8 answered) Each line then ends with the time of the
+   account's last fetch, from the op's optional `fetched`: the newer of
+   the worktree's and the repository's last `FETCH_HEAD` write
+   (python-dev-01, REPLY 01a2760d-28a0). It is never the time of the
+   read. The ending reads, one case each:
+   - `fetched` a time: `as of 17:20Z`, the hour and minute in UTC, with
+     the date first (`as of 2026-12-12 17:20Z`) when it is not today's
+     UTC date;
+   - `fetched` null (no fetch recorded since the clone): `, no fetch on
+     record` in place of `as of …`, so `pushed, no fetch on record`;
+   - the key absent (an account whose op predates it): `as of
+     <login>'s last fetch`, with no time.
+
+   The ending follows push or ahead words only: where Branch shows
+   neither (`missing`, `not read`, `none on record`) it has none.
+   The time can be older than the refs really are (a fetch run with
+   `--no-write-fetch-head`, or a push, moves them without it), never
+   newer, so `as of` never claims more than is known. A fetch time the
+   op cannot read fails the op, and Branch reads `not read: <why>` as
+   above; it is never shown as `no fetch on record`.
 7. Worktree: the path on its own line, with nothing else on it, so it can
    be selected and copied whole; then its state (`clean`,
    `dirty: 3 changed` (revised: jobs op fields; the op counts changed
@@ -952,6 +973,23 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   | branch string, worktree `""` | none: the op is not asked | name alone | `none on record` |
   | both `null` | none: the op is not asked | `none on record` | `none on record` |
   | both keys absent | none: the op is not asked | `not sent yet: the jobs op does not send it` | `not sent yet (see Branch)` |
+
+  (revised: Q-P8 answered) The replies above carry no `fetched` key, as
+  an op from before Q-P8's build sends them. The same fixtures are run
+  again with `fetched` in the reply and the fixture's clock at
+  2026-12-14T18:00Z. Branch then prints:
+
+  | `worktree` op reply | Branch |
+  |---|---|
+  | ok, clean, `pushed` true, `ahead` 0, `fetched` 2026-12-14T17:20:05Z | name; `pushed as of 17:20Z` |
+  | the same, `fetched` 2026-12-12T17:20:05Z | name; `pushed as of 2026-12-12 17:20Z` |
+  | the same, `fetched` null | name; `pushed, no fetch on record` |
+  | ok, clean, `pushed` false, `ahead` 4, `fetched` 2026-12-14T17:20:05Z | name; `not pushed, ahead 4 of the default branch as of 17:20Z` |
+  | ok, `missing`, `fetched` 2026-12-14T17:20:05Z | name alone |
+
+  This part fails if any Branch line shows 18:00Z (the read's time),
+  shows a time where `fetched` is null, or shows `as of` after a name
+  alone.
 
   The check fails if any row shows `clean`, `not pushed` or `ahead 0`
   for a value the reply did not carry, or if the op is asked in the
@@ -1313,7 +1351,7 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | `branch`, `worktree`, `working_copy` in the jobs op | C1, C2, D | sent, `null` where the record has none (`tools/fabric/control/jobs.py` :184-186, agent-fabric 1a247be6b, ADR-029 A 2026-12-13); the key is absent on an account whose jobs op predates it; the deck does not read them yet (revised: jobs op fields) | python-dev (Q-P2), ruling Q-C2; done |
 | `created` in the jobs op (revised: phase 1) | C2 | not sent; the account keeps it (`tools/fabric/jobsparts/render.py` :69) | python-dev; added after Q-P2 was answered, not asked yet |
 | worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | the `worktree` op, one open job per ask, operator only, read by the account's own control agent (`tools/fabric/control/worktree.py`, 1a247be6b); the deck does not call it yet (revised: jobs op fields) | python-dev (Q-P3), ruling Q-C3; done |
-| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; it sends no fetch time, and `ahead` counts from the pushed ref when pushed, else from the remote's default branch (C2 item 6) (revised: jobs op fields) | python-dev (Q-P3); the fetch time is open (Q-P8) |
+| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; it sends no fetch time, and `ahead` counts from the pushed ref when pushed, else from the remote's default branch (C2 item 6) (revised: jobs op fields); the fetch time is feasible as an optional `fetched` and not built yet (revised: Q-P8 answered) | python-dev (Q-P3, Q-P8) |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
 | PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
 | PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
@@ -1365,6 +1403,36 @@ are to be timed on the fleet before a build.
   120 s wait. Until one ask can answer every job, C1's
   `worktree` term reads `…` until its row's answer arrives, and the deck
   asks only for rows in sight.
+
+(revised: Q-P8 answered) **Answers to Q-P8 and Q-P9.** From
+python-dev-01, REPLY 01a2760d-28a0, read from agent-fabric's
+`tools/fabric/control/worktree.py` and `agentd.py`, not measured on a
+live account:
+- Q-P8: feasible, one stat, no git call and no fetch. `FETCH_HEAD` is
+  per worktree, but the remote-tracking refs that `ahead` and `pushed`
+  read are shared by the whole repository, so a fetch from the main
+  checkout or a sibling worktree moves them without touching this
+  worktree's `FETCH_HEAD`. The field is therefore the newer of the
+  worktree's and the common directory's `FETCH_HEAD` times. A fetch run
+  with `--no-write-fetch-head` leaves both old, so the time can be
+  older than the refs, never newer. Never fetched is `null`; a stat that
+  fails for any other reason fails the op. It is an optional reply field,
+  `fetched`, and nothing else in the op changes. C2 item 6 and C.2a now
+  say how each shape reads.
+- Q-P9: two separate changes, both feasible. First, the `worktree` op
+  runs beside the loop (`BESIDE_LOOP_OPS`): it is read only
+  (`--no-optional-locks`, no fetch, no write), so it does not race the
+  loop, and one slow row no longer holds the account's other reads.
+  Second, one ask for every open job, each with its own state and
+  failure; its budget is no longer one job's, and agent-fabric ADR-029
+  section 5 rule 12 sets each op's budget, so its total is
+  fabric-coordinator's rule to set, not python-dev's. python-dev-01
+  proposes the first, then a measure from the deck, and the second only
+  if the rows in sight still do not fit the 120 s wait. This text takes
+  that order (H6). The second is not asked yet.
+
+`fetched` and the op beside the loop are asked of python-dev-01 in
+REQUEST 01a2766b-b8a7; neither is built yet.
 
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
@@ -1742,6 +1810,16 @@ None is specified further until picked.
   the owner trusts a number the long form would have shown as old, or
   asks how old the view is. Checked at the post-build review on a
   narrow pane.
+- H6. With the `worktree` op beside the account's loop, the rows in
+  sight of one agent view are answered within a snapshot's 120 s wait,
+  so one ask for every job is not needed (revised: Q-P9 answered). It
+  would be falsified if, once that build is on the fleet, `snapshot
+  agent` of the account with the most open jobs recording a worktree
+  still prints a `worktree …` row, or the running view shows one past
+  120 s. Checked after python-dev's build, on the operator's deck, with
+  the count of such jobs and the time of the slowest answer recorded;
+  if it fails, the one ask goes to fabric-coordinator for its budget
+  (section 9, Q-P9).
 
 ## 14. Review of phase 1 (#71)
 
