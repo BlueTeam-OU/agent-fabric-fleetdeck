@@ -39,6 +39,12 @@ section 17 reviews it. Section 10's short board and count form, the
 board's status line (A1) and A2's where-piece change. Each change is
 marked `(revised: #76 review)`.
 
+Revised a sixth time when the owner ratified item D: agent-fabric
+ADR-046's two amendments of 2026-12-13 (merged on agent-fabric #881)
+allow its action and name the hand-over. Section 6 now cites them in
+place of the plan, and its behaviour is no longer waiting. Each change
+is marked `(revised: D ratified)`.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -849,53 +855,96 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   together reach 23 cells or more: `j1351 · delivered` with an age of
   9 cells or more, `j273 · delivered` with 10).
 
-## 6. Item D: a shell in the worktree (required; **waits on the owner ratifying an ADR-046 amendment**)
+## 6. Item D: a shell in the worktree (required; ratified as agent-fabric ADR-046 A 2026-12-13)
 
 > Owner: "a shell in the worktree".
 
-**Why it waits.** A view only reads (agent-fabric ADR-046 section 5 rule
-4): it calls no herdr socket and takes no action. Opening a shell is an
-action. fabric-coordinator ruled (REPLY 01a25199-637e) that it is not
-allowed under ADR-046 as written. An amendment is to be drafted, and
-the owner must ratify it. The amendment's conditions are:
+**The ruling.** A view acts on nothing (agent-fabric ADR-046 section 5
+rule 4): it calls no herdr socket and takes no action. Opening a shell
+is an action, so fabric-coordinator ruled (REPLY 01a25199-637e) that it
+needed an amendment. The owner ratified it on 2026-12-13 ("Ratify as
+written"), and its hand-over on 2026-12-14; both are ADR-046's
+amendments of 2026-12-13, merged on agent-fabric #881 and relayed in
+REPLY 01a26e11-e2b0. Rule 4 now allows one action beside the views, on
+these conditions (revised: D ratified):
 - a person's key fires the action, never the view;
 - it is a herdr `[[actions]]` entry that opens a NEW pane running moveto;
 - the action takes the job id from the view, never a path, and looks up
   the worktree path again from the jobs data;
 - no signed action, and nothing is sent to an agent's session.
 
-How the view hands the job id to the action is rust-ui-dev's
-feasibility question.
+How the view hands the job id over is rule 4's per-pane selection
+file; this text does not restate its path or modes (revised: D
+ratified).
 
-**Behaviour a person gets, once ratified.**
+**Behaviour a person gets, once built (revised: D ratified).**
 - From job detail, `prefix+t` (`ctrl+6 t`), a herdr key binding, opens
   a **new** pane, a split beside the view. A key pressed inside the view
   reaches only the view, which may not fire an action (ADR-046 rule 4),
   so the key is herdr's, not the view's (revised: plan R1). The footer
   names `prefix+t` only when the operator's configuration binds it.
 - The view hands over the job id, never a path, through a per-pane
-  selection file the action reads (plan section 5, in
-  `fleet-deck/plans/`). What the person
-  sees of it:
+  selection file the action reads (agent-fabric ADR-046 section 5
+  rule 4; revised: D ratified). What the person sees of it:
   - `prefix+t` anywhere but on a job detail gives a herdr notice
     `open a job first`, and nothing opens.
   - A person who has stayed on job detail any length of time, or who
     has just focused a paused job-detail pane, is never refused as
     stale: the view keeps the hand-over current while it shows the job
-    and renews it on focus.
+    and renews it on focus. Rule 4 names no age at which the action
+    refuses a hand-over, so the action has none (revised: D ratified).
+  - Every case where the action opens nothing gives a herdr notice
+    that says why and what to do; none ends in silence. Each case's
+    meaning is below; the words are proposals, and the wording is
+    language-culture's (revised: D ratified).
+    - The login or job in the file is no longer listed in the jobs
+      data (rule 4). The action trusts only the job's id in the
+      hand-over, which does not say whether the view showed the job
+      as closed, so a closed job the action's read does not list also
+      lands here; the agent view then shows it as closed when its
+      closed list is read, and the person stops there. Why: the agent or the job is not in the account's list
+      the action read. What to do: go back to the agent view, whose
+      list is current after `r`, or to the board if the login itself
+      is gone. Proposed: `<login> <id> is no longer listed: not
+      opened; back to the agent view`.
+    - The file has another owner or other permissions than the view
+      writes (rule 4). Why: the action did not find the hand-over the
+      view keeps. What to do: open the job's detail again (Esc, then
+      Enter), which writes it again. Proposed: `this pane's job could
+      not be read: not opened; open the job again`.
+    - The jobs data cannot be read at that moment (the account's
+      control agent does not answer, or its jobs read fails). Why: the
+      cause, in section 10's words for it. What to do: try again once
+      the account answers, or meanwhile use the worktree path if job
+      detail shows it (below). Proposed: `jobs of <account> not read
+      (<cause>): not opened; try again later`.
+    - No worktree is on record for a job the action's read lists:
+      the account does not send the field yet (C2's `not sent yet`),
+      or the job is closed and its worktree is not kept (C2's `not
+      kept`). Why: no worktree is on record, which is not the same as
+      a worktree that is gone. What to do: open a shell in the
+      account's tab instead; a closed job has no worktree to open, so
+      going back and picking it again gives the same notice.
+      Proposed: `job <id> has no worktree on record: not opened; use
+      <account>'s tab`.
+    - The worktree on record does not exist on disk. Why: it was
+      removed after the jobs data recorded it. What to do: open a
+      shell in the account's tab instead. Proposed: `no worktree at
+      <path>: not opened; use <account>'s tab`. The notice is
+      herdr's, not the view's footer, since the key never reaches
+      the view.
 - It never types into a running pane, the account tab's shell pane
   included.
 - The pane is the account's own shell (`moveto <account>`, over ssh for
   another host's account), started in the job's worktree.
-- A missing worktree: nothing opens, and the footer says
-  `no worktree at <path>: not opened`.
 - The pane closes like any shell (`exit`). Focus then returns where herdr
   returns it, and the view keeps its selection.
 - No undo is needed: opening a shell changes nothing.
 
-**Until then (required now).** Job detail shows the worktree path alone
-on its line (C2 section 7). A person can copy it with the mouse or with
-`ctrl+6 [`, and `cd` there in the account's shell pane.
+**Until it is built (required now; revised: D ratified).** Job detail
+shows the worktree path alone on its line (C2 section 7). A person can
+copy it with the mouse or with `ctrl+6 [`, and `cd` there in the
+account's shell pane.
 
 ## 7. Focus and selection: one table
 
@@ -940,7 +989,7 @@ free on every screen.
 | Enter | board heading / agent row; Hosts block; job row; PR line or row | opens it |
 | Esc, Backspace | every new screen | back one level (C4) |
 | `[` `]` | job detail, PR detail | previous / next section |
-| `prefix+t` | herdr binding, focus on a job detail | shell in the worktree (D), once ratified and bound |
+| `prefix+t` | herdr binding, focus on a job detail | shell in the worktree (D), once built and bound (revised: D ratified) |
 | `?` | every screen | key help |
 | `o`, `w`, `R` | fleet tab | reserved for V1-V3, if the owner picks them |
 
@@ -1007,8 +1056,9 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 
 **Answers so far.** From fabric-coordinator (operator-fabric-h2), REPLY
 01a25199-637e:
-- Q-C1: not allowed as ADR-046 stands. An amendment is to be drafted,
-  and it waits on the owner's ratification (section 6).
+- Q-C1: not allowed as ADR-046 stood. The amendment was drafted and
+  the owner ratified it: ADR-046 A 2026-12-13, merged on agent-fabric
+  #881 (section 6; revised: D ratified).
 - Q-C2: no amendment needed. The fields are optional reply fields,
   python-dev's change.
 - Q-C3: allowed only as a read by the account's own control agent, as
@@ -1028,7 +1078,8 @@ are to be timed on the fleet before a build.
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
   section 0.
-- D's hand-over (Q-C1 aside).
+- D's hand-over (Q-C1 aside): answered by agent-fabric ADR-046
+  section 5 rule 4, the per-pane selection file (revised: D ratified).
 - Whether `[[link_handlers]]` fits C3.
 - Any key above that collides with something I did not see.
 
@@ -1368,7 +1419,8 @@ None is specified further until picked.
 
 - Colour and brand values: style roles only (section 2).
 - Tabs and workspaces (A3): options only.
-- Any write to the fleet from a view, other than D after its ruling.
+- Any write to the fleet from a view. D is herdr's action, not a
+  view's (agent-fabric ADR-046 section 5 rule 4; revised: D ratified).
 - Mouse selection in the views (click a row to select it,
   double-click to open). herdr is mouse-first, so this is a likely next
   step, but every path above already works without it.
