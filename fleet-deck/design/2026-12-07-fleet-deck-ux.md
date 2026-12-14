@@ -595,9 +595,10 @@ order:
    with its state (`pr:BlueTeam-OU/interweave#859 merged`,
    `job:rust-ui-dev-02/j238 waiting`), cleared ones marked `cleared`.
 5. Artifacts, one per line, as written.
-6. Branch: name, commits ahead of the default branch, and whether it is
-   pushed, always with the time it was known: `pushed as of 17:20Z`,
-   `not pushed as of …`, `local ahead 2 as of …`. The time is the
+6. Branch: name, commits ahead, and whether it is pushed, always with
+   the time it was known: `pushed as of 17:20Z`, `not pushed, ahead 2
+   of the default branch as of …` (revised: jobs op fields; the forms
+   are listed below). The time is the
    account's last fetch: the deck never fetches (ADR-046 rules 3-4), so
    "pushed" without its time would claim more than is known.
    (revised: jobs op fields) The name comes from the jobs op's `branch`.
@@ -605,9 +606,8 @@ order:
    `pushed`), read on the same terms as item 7's state. The op counts
    `ahead` from two different bases. When `pushed` is true, it counts
    commits beyond the branch's pushed ref. Otherwise it counts commits
-   beyond the remote's default branch. So the line names the base, and
-   the first sentence's "ahead of the default branch" holds only for a
-   branch not pushed. The line reads, one case each:
+   beyond the remote's default branch. So the line names the base. The
+   line reads, one case each:
    - `pushed` true: `pushed, ahead N of the pushed branch`, or just
      `pushed` when N is 0;
    - `pushed` false: `not pushed, ahead N of the default branch`;
@@ -617,7 +617,14 @@ order:
    - `ahead` null (no remote ref to count from): the push words alone,
      then `, ahead unknown`;
    - `state` `missing`: the op sends neither value, so Branch shows the
-     name alone, and item 7 says the worktree is missing.
+     name alone, and item 7 says the worktree is missing;
+   - the op fails or refuses: Branch shows the name, then `not read:
+     <why>`, and Worktree points at it, `not read (see Branch)`, under
+     the said-once rule below;
+   - the job's `branch` is `null` or empty while its `worktree` is a
+     path: Branch reads `none on record`, and the op's `ahead` and
+     `pushed` are not shown, since they would describe no recorded
+     branch. The op is still asked, for item 7's state.
 
    An unknown value is never shown as `not pushed` or `ahead 0`. That
    op sends no fetch time, so until it does each line ends `as of
@@ -907,8 +914,9 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   | strings | ok, clean, `pushed` null, `ahead` 1 | name; `push state unknown, ahead 1 of the default branch as of …` | path; `clean` |
   | strings | ok, clean, `pushed` false, `ahead` null | name; `not pushed, ahead unknown as of …` | path; `clean` |
   | strings | ok, `missing` | name alone | path; `missing` |
-  | strings | failed | name alone | path; `not read: <error>`, never `clean` |
-  | strings | refused | name alone | path; `not read: <reason>` |
+  | strings | failed | name; `not read: <error>` | path; `not read (see Branch)`, never `clean` |
+  | strings | refused | name; `not read: <reason>` | path; `not read (see Branch)` |
+  | branch `null`, worktree string | ok, clean, `pushed` null, `ahead` 3 | `none on record`, no ahead or push words | path; `clean` |
   | branch string, worktree `null` | none: the op is not asked | name alone | `none on record` |
   | branch string, worktree `""` | none: the op is not asked | name alone | `none on record` |
   | both `null` | none: the op is not asked | `none on record` | `none on record` |
@@ -1309,7 +1317,7 @@ reads it). The costs of Q-P3 and Q-P5
 are to be timed on the fleet before a build.
 
 (revised: jobs op fields) Q-P2 (without `created`) and Q-P3 are built
-(agent-fabric 1a247be6b). One question is new:
+(agent-fabric 1a247be6b). Two questions are new:
 - Q-P8: can the `worktree` op send the time of the working copy's last
   fetch (for one, the mtime of `FETCH_HEAD`, `null` where it has never
   fetched)? C2 item 6 says `pushed` and `ahead` with that time. Without
