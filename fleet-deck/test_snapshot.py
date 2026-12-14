@@ -5,7 +5,9 @@ fixture records (fleet.py's shape), so a snapshot goes through the views'
 own Fetcher, Store and renderers exactly as a pane does.
 """
 
+import ast
 import datetime
+import inspect
 import io
 import sys
 import threading
@@ -285,7 +287,8 @@ class NewViews(unittest.TestCase):
 class OneClock(unittest.TestCase):
     """Every wall-clock read of the views goes through fv.utc_now: a site
     that read the clock itself would pass every age assertion until the
-    fixtures aged past it, as test_c6's "59 d ago" once did."""
+    fixtures aged past it, as test_c6's "59 d ago" once did. The source
+    check holds the rule; the screen tests prove each site's reader."""
 
     def setUp(self):
         self.callers = []
@@ -293,8 +296,22 @@ class OneClock(unittest.TestCase):
         def pinned():
             self.callers.append(sys._getframe(1).f_code.co_name)
             return NOW
+        self.addCleanup(setattr, fv, "utc_now", fv.utc_now)
         fv.utc_now = pinned
-        self.addCleanup(setattr, fv, "utc_now", lambda: NOW)
+
+    def test_no_other_wall_clock_read_in_the_views(self):
+        # The source check: a site that calls utc_now and also reads the
+        # clock itself, or a new site that never calls it, is caught here
+        # and by nothing that runs the screens.
+        wall = {("time", "time"), ("time", "time_ns"), ("datetime", "now"), ("datetime", "utcnow"),
+                ("datetime", "today"), ("date", "today")}
+        tree = ast.parse(inspect.getsource(fv))
+        utc = next(f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "utc_now")
+        inside = {id(n) for n in ast.walk(utc)}
+        reads = [c.lineno for c in ast.walk(tree)
+                 if isinstance(c, ast.Call) and id(c) not in inside and isinstance(c.func, ast.Attribute)
+                 and (getattr(c.func.value, "attr", None) or getattr(c.func.value, "id", None), c.func.attr) in wall]
+        self.assertEqual(reads, [], "fabric_view reads the wall clock outside utc_now")
 
     def test_each_screen_reads_the_one_clock(self):
         for screen, kw, readers in (("board", {}, {"agents_of", "screen_lines", "status"}),
