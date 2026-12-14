@@ -56,6 +56,15 @@ so, a shell that ends in error holds its pane until Enter, D.1-D.12
 check it, and F17-F19 put D's pane in the focus table. Each change is marked `(revised: rule 4 of
 2026-12-14)`.
 
+Revised an eighth time because the jobs op now sends each job's
+`branch`, `worktree` and `working_copy`, `null` where the record has
+none, and a new `worktree` op reads one job's worktree state (agent-fabric
+1a247be6b, ADR-029 A 2026-12-13). C2's Branch and Worktree sections
+now show these values. They read `none on record` for `null`, and
+`not sent yet` only for an account whose jobs op predates the change.
+Section 9's table says what is sent. `created` and the job-to-PR join
+are still not sent. Each change is marked `(revised: jobs op fields)`.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -118,7 +127,7 @@ Severity: **blocks** the task, **slows** it, **cosmetic**.
 | 2 | At 80 columns the host line is cut mid-word with no `…`: `develop-qzapp: memory not read: … fabric-ctl: develop-qz` | visibility; error recognition | snapshot `board --width 80`, last body lines | slows | A1 (heading drop order), E |
 | 3 | Host resources: only memory and pressure are drawn. CPU, load, CPU slots and disk are read but never shown. | match with the person's question | `host_line` :680-710; `control/ops/host.py` :36-106 returns `cpus`, `loadavg`, `disk`, `leases`, `top_rss` | blocks ("sum up each host resources") | B |
 | 4 | The agent view names the host only in its second line, after role and project. | visibility | `agent_where` :1145-1149 | slows | A2 |
-| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
+| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186; sent since agent-fabric 1a247be6b, section 9, revised: jobs op fields) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
 | 6 | Nothing in the agent view can be selected or opened; it scrolls as one block. | user control; flexibility | `fabric_view.py` :672-674 (every other key scrolls) | blocks | C1 |
 | 7 | No PR can be read in the deck: not its body, reviews or commits. | match; minimise switching context | no reader exists (fleet.py reads gate rows only) | blocks ("PR … showed as formatted text") | C3 |
 | 8 | The PRs view reads agent-fabric's repository only, so InterWeave's and fleetdeck's PRs never appear. It says so, which is honest, but the task fails. | visibility; match | `report_render.py` :485-488 | blocks for every non-agent-fabric agent | C5 |
@@ -590,6 +599,15 @@ order:
    `not pushed as of …`, `local ahead 2 as of …`. The time is the
    account's last fetch: the deck never fetches (ADR-046 rules 3-4), so
    "pushed" without its time would claim more than is known.
+   (revised: jobs op fields) The name comes from the jobs op's `branch`.
+   Ahead and pushed come from the account's `worktree` op (`ahead`,
+   `pushed`), read on the same terms as item 7's state. That op sends
+   no fetch time, so until it does the line ends `as of <login>'s last
+   fetch` with no time, never the time of the read. Its `ahead` counts
+   commits beyond the branch's pushed ref, and beyond the default
+   branch only when there is no pushed ref. `local ahead N` therefore
+   means ahead of what was pushed. Both gaps are open with python-dev
+   (section 9).
 7. Worktree: the path on its own line, with nothing else on it, so it can
    be selected and copied whole; then its state (`clean`,
    `dirty: 3 files`, `missing`, which means the path does not exist).
@@ -597,6 +615,11 @@ order:
    login, only while a screen that shows it is open (fabric-coordinator
    ruling Q-C3, REPLY 01a25199-637e). The deck never reads another
    account's checkout itself.
+   (revised: jobs op fields) The path is the jobs op's `worktree`. The
+   state is the `worktree` op's answer for that job: `clean`, `dirty`
+   with its `changed` count, or `missing`. The deck shows `…` until the
+   answer arrives, and `not read: <why>` when the op fails or refuses.
+   A failed read is never shown as `clean`.
 8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
    Enter opens C3.
 9. Created and updated, as times.
@@ -618,11 +641,25 @@ That is neither `…` nor a failure, and each reason is said once
   artifacts, branch, worktree, PR, creation time or priority. Example:
   `not kept: the closed jobs list does not keep it`.
 - `not sent yet: <why>` when the value exists on the account, or can be
-  derived there, and the ops do not send it yet: an open job's branch,
-  worktree, working copy and creation time (section 9, Q-P2), and its
-  PRs, whose job ↔ PR join the ops do not make yet (Q-P4). Example:
-  `not sent yet: the jobs op does not send it`; for PRs, `not sent yet:
-  jobs and PRs are not joined yet`.
+  derived there, and the ops do not send it yet. This covers an open
+  job's creation time (section 9) and its PRs, whose job ↔ PR join the
+  ops do not make yet (Q-P4). Example: `not sent yet: the jobs op does
+  not send it`; for PRs, `not sent yet: jobs and PRs are not joined
+  yet`. (revised: jobs op fields) An open job's branch and worktree are
+  sent now (section 9, Q-P2). They take this word only when the key is
+  absent from the job, which happens on an account whose jobs op
+  predates the change. That is the case D.6 checks.
+
+(revised: jobs op fields) An open job whose `branch` or `worktree` is
+present and `null` has none on record (a queued job, for one). That is
+a value, neither `not kept` nor `not sent yet`, and the section reads
+`none on record` in DIM. It is said in each section where it holds and
+is never pointed at, since it is not a reason. C1's second line shows
+the same state as `branch -` and `worktree -`, and D's line reads `job
+<id> has no worktree on record` (section 6). With no worktree on
+record, Branch shows the name alone: the `worktree` op answers only for
+a job that records a worktree, so it is not asked. Proposed words;
+language-culture's to settle.
 
 A section both words fit (a closed job's branch) reads `not kept`: the
 value would be missing even once the op sends it. The first section
@@ -725,7 +762,7 @@ begins `ux-designer-01 · delivered · ` (step 7). Paused at 40, line 1
 is `PAUSED · 3 min ago · j273 · active` and line 2 begins
 `ux-designer-01 · `. These were walked over the same grid as A2's.
 
-**Left out:** the job's state log. `control/jobs.py` :178 keeps it on
+**Left out:** the job's state log. `tools/fabric/control/jobs.py` :178 keeps it on
 the account on purpose. fabric-coordinator calls that the one
 deliberate omission, and python-dev-01 advises against sending it (Q-P2).
 
@@ -837,6 +874,19 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   or `-`.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
+- C.2a (revised: jobs op fields) Three fixtures of an open job are each
+  run through `snapshot job`:
+  - With string `branch` and `worktree`: Branch prints the name, and
+    Worktree prints the path alone on its line, followed by `…` until
+    the `worktree` op answers. Neither section says `not sent yet`.
+  - With both keys `null`: both sections read `none on record`, and the
+    `worktree` op is not asked.
+  - With both keys absent: both read `not sent yet`, the reason whole
+    in Branch and `(see Branch)` in Worktree.
+  In all three, PR reads `not sent yet: jobs and PRs are not joined
+  yet` and Created's line reads `created: not sent yet`. In the first
+  two it gives the reason whole. In the third it reads `created: not
+  sent yet (see Branch)`.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
   ESC, U+202E and an OSC 8 link prints them neutralised.
 - C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
@@ -1183,13 +1233,14 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | need | for | today | asked of |
 |---|---|---|---|
 | per-host collapse of the `host` section (one record per host, not per agent) and the slot total from `policies/host-load.json` | A1, B | per agent; slot total not read (`lease.py` :525) | python-dev (Q-P1) |
-| `branch`, `worktree`, `working_copy`, and `created` (revised: phase 1), in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186); the account keeps `created` (`jobsparts/render.py` :58) | python-dev (Q-P2), ruling Q-C2; `created` was added after both answers and is not asked yet |
-| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | not read | python-dev (Q-P3), ruling Q-C3 |
-| branch ahead / pushed | C2 | not read for a job | python-dev (Q-P3) |
+| `branch`, `worktree`, `working_copy` in the jobs op | C1, C2, D | sent, `null` where the record has none (`tools/fabric/control/jobs.py` :184-186, agent-fabric 1a247be6b, ADR-029 A 2026-12-13); the key is absent on an account whose jobs op predates it; the deck does not read them yet (revised: jobs op fields) | python-dev (Q-P2), ruling Q-C2; done |
+| `created` in the jobs op (revised: phase 1) | C2 | not sent; the account keeps it (`jobsparts/render.py` :58) | python-dev; added after Q-P2 was answered, not asked yet |
+| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | the `worktree` op, one open job per ask, operator only, read by the account's own control agent (`tools/fabric/control/worktree.py`, 1a247be6b); the deck does not call it yet (revised: jobs op fields) | python-dev (Q-P3), ruling Q-C3; done |
+| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; it sends no fetch time, and `ahead` counts from the pushed ref, not the default branch (C2 item 6) (revised: jobs op fields) | python-dev (Q-P3); the fetch time is open (Q-P8) |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
 | PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
 | PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
-| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`control/jobs.py` :179); phase 1 reads it | python-dev (Q-P7), done |
+| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`tools/fabric/control/jobs.py` :180); phase 1 reads it | python-dev (Q-P7), done |
 
 **Questions for rulings (fabric-coordinator).**
 - Q-C1: D's shell action, against ADR-046's "a view only reads".
@@ -1221,6 +1272,14 @@ REPLY 01a25198-4728), before `created` joined Q-P2. Their proposed order is Q-P7
 Q-P3, then Q-P5 and Q-P6 with devex-tooling. Q-P7 is done (phase 1
 reads it). The costs of Q-P3 and Q-P5
 are to be timed on the fleet before a build.
+
+(revised: jobs op fields) Q-P2 (without `created`) and Q-P3 are built
+(agent-fabric 1a247be6b). One question is new:
+- Q-P8: can the `worktree` op send the time of the working copy's last
+  fetch (for one, the mtime of `FETCH_HEAD`, `null` where it has never
+  fetched)? C2 item 6 says `pushed` and `ahead` with that time. Without
+  it, the line can only say "as of the last fetch" with no time. It is
+  an optional reply field, like Q-P2's.
 
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
