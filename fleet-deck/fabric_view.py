@@ -75,6 +75,13 @@ PLUGIN_ID = "fabric.fleet"
 
 # ── where agent-fabric is ───────────────────────────────────────────
 
+def utc_now() -> datetime.datetime:
+    """The wall clock every age on screen is measured against, in one place
+    so a test pins it: an age asserted against the real clock ("59 d ago")
+    breaks a day after it is written."""
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
 def fabric_root(env: dict[str, str], which: Callable[[str], str | None] = shutil.which) -> str | None:
     """AGENT_FABRIC_ROOT, else the checkout the installed `fabric-ctl`
     belongs to (bin/ is a link into it): the same tree whose fleet.py the
@@ -393,7 +400,7 @@ DERIVE: dict[str, Callable] = {"attention": attention_of}
 def agents_of(placements, store: Store, sections: tuple[str, ...], whys: dict[str, str],
               fleet=None) -> list[vr.Agent]:
     out = []
-    now = time.time()
+    now = utc_now().timestamp()
     for login, a in placements.items():
         recs = {}
         for s in sections:
@@ -415,7 +422,7 @@ def agents_of(placements, store: Store, sections: tuple[str, ...], whys: dict[st
 def status(view: View, agents: list[vr.Agent], focused: bool, store: Store) -> vr.Status:
     records = [r for a in agents for s, r in a.sections.items() if s in view.sections]
     return vr.Status(focused=focused, fetching=tuple(s for s in view.sections if s in view.refresher.running),
-                     now=datetime.datetime.now(datetime.timezone.utc), oldest=vr.oldest_at(records),
+                     now=utc_now(), oldest=vr.oldest_at(records),
                      from_cache=not store.fetched, snapshot=view.snapshot)
 
 
@@ -767,7 +774,7 @@ def screen_lines(nav: Nav, view: View, placements, store: Store, focused: bool |
         return vr.help_lines(SCREEN_TITLES[nav.screen], screen_help(nav), width, height, ascii_only)
     agents = agents_of(placements, store, view.sections, view.whys, view.fleet)
     if nav.screen == BOARD:
-        nav.place(vr.board_order(agents, nav.needs_first, datetime.datetime.now(datetime.timezone.utc)))
+        nav.place(vr.board_order(agents, nav.needs_first, utc_now()))
         return vr.board_lines(nav.rows, host_records(agents), status(view, agents, focused, store),
                               None if view.snapshot else nav.selected, width, height, nav.needs_first,
                               nav.compact, nav.notice, ascii_only)
@@ -809,7 +816,7 @@ def fleet_record(store: Store, section: str, whys: dict[str, str]) -> dict | Non
 
 def fleet_status(view: View, records: list, focused: bool | None, store: Store) -> vr.Status:
     return vr.Status(focused=focused, fetching=tuple(s for s in view.sections if s in view.refresher.running),
-                     now=datetime.datetime.now(datetime.timezone.utc), oldest=vr.oldest_at(records),
+                     now=utc_now(), oldest=vr.oldest_at(records),
                      from_cache=not store.fetched, snapshot=view.snapshot)
 
 
@@ -928,7 +935,7 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
     if screen == "pr":
         # No reader of a PR's detail exists yet: nothing is fetched, and
         # the screen says so in each section.
-        st = vr.Status(focused=None, fetching=(), now=datetime.datetime.now(datetime.timezone.utc), oldest=None,
+        st = vr.Status(focused=None, fetching=(), now=utc_now(), oldest=None,
                        from_cache=False, snapshot=True)
         return rr.pr_detail_lines(pr[0], pr[1], st, width, ascii_only)
     try:
