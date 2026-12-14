@@ -876,7 +876,15 @@ needed an amendment. The owner ratified it on 2026-12-13 ("Ratify as
 written"), and its hand-over on 2026-12-14; both are ADR-046's
 amendments of 2026-12-13, merged on agent-fabric #881 and relayed in
 REPLY 01a26e11-e2b0. Rule 4 now allows one action beside the views, on
-these conditions (revised: D ratified):
+these conditions (revised: D ratified). Two amendments of 2026-12-14
+narrow it: the selection file names the view's process, and the action
+opens the account's shell, not a shell in the worktree, and prints the
+worktree's path. The owner chose the second in the coordinator's
+session ("as you recommend, 2 than 3 later low priority"; ADR-046
+amendment history), since a shell started in the worktree would need
+a clone over ssh or sudo. So the owner's "a shell in the worktree" is
+met for now by the account's shell with the worktree's path in front
+of the person (revised: rule 4 of 2026-12-14).
 - a person's key fires the action, never the view;
 - it is a herdr `[[actions]]` entry that opens a NEW pane running moveto;
 - the action takes the job id from the view, never a path, and looks up
@@ -936,7 +944,9 @@ ratified).
       (<cause>): not opened; try again later`.
     - The login or job in the file is no longer listed in the jobs
       data (rule 4). A login that is no longer placed has no jobs
-      read, so it lands here too (revised: rule 4 of 2026-12-14). The action trusts only the job's id
+      read: the action attempts no read for it and gives this notice,
+      not the not-read one above (revised: rule 4 of 2026-12-14). The
+      action trusts only the job's id
       in the hand-over, which does not say whether the view showed the
       job as closed, so a closed job the action's read does not list
       also lands here; the agent view then shows it as closed when its
@@ -963,16 +973,15 @@ ratified).
     be copied with the mouse or `ctrl+6 [` and pasted after `cd`.
     Proposed: `job <id> worktree:` then the path on the next line.
   - No worktree is on record for the job (C2's `not sent yet` or
-    `not kept`), or the jobs data the action read marks the worktree
-    `missing` (where it carries that state; the action reads nothing
-    more for it): the pane still opens, since the account's shell is what
+    `not kept`): the pane still opens, since the account's shell is what
     the person would be sent to anyway, and the line above the prompt
     says which instead of a path. Why: no worktree to change into,
     which is not the same as a worktree that is gone. Proposed: `job
-    <id> has no worktree on record` or `job <id>: no worktree at
-    <path> any more`. Where the state was not read, the path is
-    printed and `cd` itself says it is missing (revised: rule 4 of
-    2026-12-14).
+    <id> has no worktree on record`. A worktree on record that is gone
+    from disk is not told apart: the action reads only the jobs data,
+    which carries the path and not its state (section 9, Q-P3), so the
+    path is printed and `cd` itself says it is missing (revised: rule
+    4 of 2026-12-14).
   - moveto refuses the account (another host's account with no pinned
     sshd, rule 4): the pane shows moveto's refusal and stays open
     until the person closes it, so the refusal can be read; a pane
@@ -984,6 +993,33 @@ ratified).
   any shell (`exit`). Focus then returns where herdr returns it, and
   the view keeps its job and selection (F17, F18).
 - No undo is needed: opening a shell changes nothing.
+
+**Acceptance for D (revised: rule 4 of 2026-12-14).** On a running
+deck as `user`, each a key sequence; focus is F17-F19.
+- D.1 On a job detail with a worktree on record, `ctrl+6 t` opens a
+  new pane: the account's shell in its `~/projects`, and above the
+  prompt the job and its worktree path alone on a line; `cd` to the
+  pasted path lands in the worktree.
+- D.2 `ctrl+6 t` on the board, Hosts or the agent view gives `open a
+  job first` and opens nothing.
+- D.3 On a job detail, kill the view (`kill -9` its process from
+  another pane), focus its pane, press `ctrl+6 t`: the killed-view
+  notice, nothing opens. Fixture: a selection file for the focused
+  pane id naming a process that is not running, or one running with
+  another start time; same notice.
+- D.4 Fixture: the focused pane's file with mode 0644, or owned by
+  another login: the could-not-be-read notice.
+- D.5 Fixture: the account's control agent not answering: the
+  not-read notice with its cause; then a job the jobs data no longer
+  lists, and a login no longer placed: the no-longer-listed notice.
+- D.6 A job whose worktree is not on record: the pane opens, and the
+  line above the prompt says so in place of a path.
+- D.7 An account on another host with no pinned sshd: the pane shows
+  moveto's refusal and it stays readable until the person closes it.
+- D.8 Every notice of D.2-D.5 says why and what to do, and none ends
+  in silence; a screen reader reads the notice as herdr reads its
+  notices (a precondition: where herdr exposes no accessible notice,
+  D.8's reader half is blocked, not passed).
 
 **Until it is built (required now; revised: D ratified).** Job detail
 shows the worktree path alone on its line (C2 section 7). A person can
@@ -1015,7 +1051,7 @@ cannot be checked by snapshot.
 | F14 | PR detail → back | Esc | the screen it came from, the opened PR row selected (job detail, agent view PRs section, or PRs view) | key sequence from each of the three |
 | F15 | PR detail | the PR merges, closes or disappears while shown | no move; header updates; scroll kept | fixture |
 | F16 | help (K) | any key closes it | the screen and selection as they were | `?` then Esc |
-| F17 | job detail → D's pane | `prefix+t` opens the pane (section 6) | focus to the new pane; the view keeps its job, scroll and selection, and draws as F13 (c) while unfocused | on a job detail press `ctrl+6 t`; type `pwd` in the new pane; focus the view: same job, same scroll |
+| F17 | job detail → D's pane | `prefix+t` opens the pane (section 6) | focus to the new pane; the view keeps its job, scroll and selection, and draws as F13 says for its context while unfocused | on a job detail press `ctrl+6 t`; type `pwd` in the new pane; focus the view: same job, same scroll |
 | F18 | D's pane closes | `exit`, or the pane is closed after moveto refused | focus where herdr returns it; the view, if focused again, shows the same job and selection | in D's pane type `exit`; focus the view. Fixture for the refusal: an account on another host with no pinned sshd |
 | F19 | D's notice | `prefix+t` opens nothing (section 6's no-open cases) | focus stays on the pane it was on; the notice takes none | press `ctrl+6 t` on the board; focus and selection unchanged |
 
@@ -1036,7 +1072,7 @@ free on every screen.
 | Enter | board heading / agent row; Hosts block; job row; PR line or row | opens it |
 | Esc, Backspace | every new screen | back one level (C4) |
 | `[` `]` | job detail, PR detail | previous / next section |
-| `prefix+t` | herdr binding, focus on a job detail | shell in the worktree (D), once built and bound (revised: D ratified) |
+| `prefix+t` | herdr binding, focus on a job detail | the account's shell with the job's worktree path above its prompt (D), once built and bound (revised: rule 4 of 2026-12-14) |
 | `?` | every screen | key help |
 | `o`, `w`, `R` | fleet tab | reserved for V1-V3, if the owner picks them |
 
