@@ -874,7 +874,8 @@ these conditions (revised: D ratified):
 - no signed action, and nothing is sent to an agent's session.
 
 How the view hands the job id over is rule 4's per-pane selection
-file; this text does not restate its path or modes.
+file; this text does not restate its path or modes (revised: D
+ratified).
 
 **Behaviour a person gets, once built (revised: D ratified).**
 - From job detail, `prefix+t` (`ctrl+6 t`), a herdr key binding, opens
@@ -890,25 +891,44 @@ file; this text does not restate its path or modes.
   - A person who has stayed on job detail any length of time, or who
     has just focused a paused job-detail pane, is never refused as
     stale: the view keeps the hand-over current while it shows the job
-    and renews it on focus.
-  - The action opens nothing for a file it did not expect (rule 4:
-    another owner, other permissions, a job no longer listed). The
-    person then gets a herdr notice saying why and what to do, never
-    silence; for a job no longer listed, `job <id> is no longer
-    listed: not opened` (proposed words; the wording is
-    language-culture's) (revised: D ratified).
+    and renews it on focus. Rule 4 names no age at which the action
+    refuses a hand-over, so the action has none (revised: D ratified).
+  - Every case where the action opens nothing gives a herdr notice
+    that says why and what to do; none ends in silence. Each case's
+    meaning is below; the words are proposals, and the wording is
+    language-culture's (revised: D ratified).
+    - The login or job in the file is no longer listed in the jobs
+      data (rule 4). Why: the job has been closed or removed since the
+      view drew it. What to do: go back to the agent view and pick
+      again from the current list. Proposed: `job <id> is no longer
+      listed: not opened; pick it again from the agent view`.
+    - The file has another owner or other permissions than the view
+      writes (rule 4). Why: the action did not find the hand-over the
+      view keeps. What to do: open the job's detail again (Esc, then
+      Enter), which writes it again. Proposed: `this pane's job could
+      not be read: not opened; open the job again`.
+    - The jobs data cannot be read at that moment (the account's
+      control agent does not answer, or its jobs read fails). Why: the
+      cause, in section 10's words for it. What to do: try again once
+      the account answers, or meanwhile use the worktree path job
+      detail shows (below). Proposed: `jobs of <account> not read
+      (<cause>): not opened; try again later`.
 - It never types into a running pane, the account tab's shell pane
   included.
 - The pane is the account's own shell (`moveto <account>`, over ssh for
   another host's account), started in the job's worktree.
-- A missing worktree: nothing opens, and the footer says
-  `no worktree at <path>: not opened`.
+- A missing worktree: nothing opens, and a herdr notice says so; the
+  view's footer cannot, since the key never reaches the view. Why: the
+  job's worktree no longer exists on disk. What to do: open a shell in
+  the account's tab, where the working copy still is. Proposed:
+  `no worktree at <path>: not opened; the job's worktree is gone`
+  (revised: D ratified).
 - The pane closes like any shell (`exit`). Focus then returns where herdr
   returns it, and the view keeps its selection.
 - No undo is needed: opening a shell changes nothing.
 
-**Until it is built (required now).** Job detail shows the worktree path alone
-on its line (C2 section 7). A person can copy it with the mouse or with
+**Until it is built (required now; revised: D ratified).** Job detail
+shows the worktree path alone on its line (C2 section 7). A person can copy it with the mouse or with
 `ctrl+6 [`, and `cd` there in the account's shell pane.
 
 ## 7. Focus and selection: one table
@@ -1043,7 +1063,8 @@ are to be timed on the fleet before a build.
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
   section 0.
-- D's hand-over (Q-C1 aside).
+- D's hand-over (Q-C1 aside): answered by agent-fabric ADR-046
+  section 5 rule 4, the per-pane selection file (revised: D ratified).
 - Whether `[[link_handlers]]` fits C3.
 - Any key above that collides with something I did not see.
 
@@ -1383,7 +1404,8 @@ None is specified further until picked.
 
 - Colour and brand values: style roles only (section 2).
 - Tabs and workspaces (A3): options only.
-- Any write to the fleet from a view, other than D after its ruling.
+- Any write to the fleet from a view. D is herdr's action, not a
+  view's (agent-fabric ADR-046 section 5 rule 4; revised: D ratified).
 - Mouse selection in the views (click a row to select it,
   double-click to open). herdr is mouse-first, so this is a likely next
   step, but every path above already works without it.
