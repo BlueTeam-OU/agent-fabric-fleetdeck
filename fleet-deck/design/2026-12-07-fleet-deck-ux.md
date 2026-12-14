@@ -571,6 +571,11 @@ Each job row gains a DIM second line:
 - Its terms are `branch <name>`, `worktree <clean|dirty N changed|missing|?>`
   (revised: jobs op fields; was `dirty N files`, see C2 item 7)
   and `PR <repo>#<n>` (or `PRs <n>`, when several).
+- (revised: jobs op fields) The `worktree` term's state comes from the
+  `worktree` op, one job per ask. Until one ask can answer every job
+  (section 9, Q-P9), the deck asks only for rows in sight, and a row
+  reads `worktree …` until its answer arrives. A snapshot asks for every
+  row it prints.
 - An unknown term reads `-`, and an unread one `…`. A job with no
   recorded branch or worktree reads `branch -` and `worktree -`: unknown,
   never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
@@ -618,13 +623,15 @@ order:
      then `, ahead unknown`;
    - `state` `missing`: the op sends neither value, so Branch shows the
      name alone, and item 7 says the worktree is missing;
-   - the op fails or refuses: Branch shows the name, then `not read:
-     <why>`, and Worktree points at it, `not read (see Branch)`, under
-     the said-once rule below;
+   - the op fails or refuses, for a job with a branch name: Branch
+     shows the name, then `not read: <why>`, and Worktree points at it,
+     `not read (see Branch)`, under the said-once rule below;
    - the job's `branch` is `null` or empty while its `worktree` is a
      path: Branch reads `none on record`, and the op's `ahead` and
      `pushed` are not shown, since they would describe no recorded
-     branch. The op is still asked, for item 7's state.
+     branch. The op is still asked, for item 7's state. If it fails or
+     refuses, Worktree reads `not read: <why>` whole and Branch stays
+     `none on record`.
 
    An unknown value is never shown as `not pushed` or `ahead 0`. That
    op sends no fetch time, so until it does each line ends `as of
@@ -917,6 +924,7 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   | strings | failed | name; `not read: <error>` | path; `not read (see Branch)`, never `clean` |
   | strings | refused | name; `not read: <reason>` | path; `not read (see Branch)` |
   | branch `null`, worktree string | ok, clean, `pushed` null, `ahead` 3 | `none on record`, no ahead or push words | path; `clean` |
+  | branch `null`, worktree string | failed | `none on record` | path; `not read: <error>` |
   | branch string, worktree `null` | none: the op is not asked | name alone | `none on record` |
   | branch string, worktree `""` | none: the op is not asked | name alone | `none on record` |
   | both `null` | none: the op is not asked | `none on record` | `none on record` |
@@ -928,8 +936,11 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   are not joined yet`. Created's line reads `created: not sent yet`,
   with the reason whole except in the last row, where it reads
   `created: not sent yet (see Branch)`. A snapshot waits for the
-  op's answer, so it cannot check the `…` shown before the answer. That
-  is checked in the running view, on a job whose account answers slowly.
+  op's answer, so the `…` shown before it is checked in the running
+  view instead, with the first fixture's canned reply held back until
+  the reviewer releases it. Until then Branch shows the name and `…`,
+  and Worktree the path and `…`, never `clean` or `not pushed`. On
+  release, both show the first row's values.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
   ESC, U+202E and an OSC 8 link prints them neutralised.
 - C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
