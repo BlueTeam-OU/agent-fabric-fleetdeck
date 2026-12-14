@@ -921,13 +921,16 @@ ratified).
     longer has. Each notice is herdr's, not the view's footer, since
     the key never reaches the view. A notice's title says why, in at
     most 80 characters, and its body what to do, so herdr's cut at 80
-    never takes the remedy away. herdr shows no notice while another
-    toast is on screen, within a second of the last one, or with
-    notices turned off (`notification.show` answers `shown: false`);
-    then the press gives nothing visible, and pressing again once the
-    toast is gone gives the notice. That limit is herdr's and is said
-    here so that no check claims otherwise (revised: rule 4 of
-    2026-12-14).
+    never takes the remedy away; a title is fixed text with the login
+    or id at most, and anything of unbounded length (a cause, herdr's
+    error) goes in the body. herdr's toast delivery is off by default
+    (`ui.toast.delivery`), and with it off every notice here is dropped
+    without a trace, so the press would end in silence. So `prefix+t`
+    is bound only together with `ui.toast.delivery = "herdr"`: the
+    setup that binds the key sets both, or binds neither and says
+    which setting it lacks. While another toast shows, herdr may queue
+    the notice or, in a single process, drop it; that is herdr's and
+    no check here claims otherwise (revised: rule 4 of 2026-12-14).
     - No selection file for the focused pane. Why: no job is open in
       this pane. What to do: open a job, then press the key again.
       Proposed: `no job open in this pane: not opened` / `open a
@@ -952,8 +955,8 @@ ratified).
       control agent does not answer, or its jobs read fails). Why: the
       cause, in section 10's words for it. What to do: try again once
       the account answers, or meanwhile use the worktree path if job
-      detail shows it (below). Proposed: `jobs of <account> not read
-      (<cause>): not opened` / `try again later`.
+      detail shows it (below). Proposed: `jobs of <account> not read:
+      not opened` / `<cause>; try again later`.
     - The login or job in the file is no longer listed in the jobs
       data (rule 4). The action reads the account's open jobs only,
       through its control agent, never rule 5's closed-jobs bridge, so
@@ -969,7 +972,7 @@ ratified).
     - Every check passed but herdr could not open the pane (the split
       failed). Why: herdr's error, as herdr gives it. What to do: try
       again; a pane too small to split needs room first. Proposed:
-      `pane not opened (<herdr's error>)` / `make room, then press
+      `pane not opened` / `<herdr's error>; make room, then press
       again`.
   - The file's age is never a reason to refuse (rule 4: the process
     check, not the age, keeps a left-behind file from opening a pane;
@@ -991,13 +994,19 @@ ratified).
     shell string: it is outside text, and nothing in it is run
     (section 2). Proposed: `job <id> worktree:` then the path on the
     next line.
-  - The account does not send the job's worktree path (C2's `not sent
-    yet`): the pane still opens, since the account's shell is what the
-    person would use anyway, and the line above the prompt says so in
-    place of a path. The worktree may well exist; the deck only lacks
-    its path, which the account's own job list gives. Proposed: `job
-    <id>: worktree path not sent yet; \`fabric-jobs show <id>\` gives
-    it`. A worktree on record that is gone from disk is not told
+  - No path to print: the pane still opens, since the account's shell
+    is what the person would use anyway, and the line above the prompt
+    says why in place of a path. Two cases, told apart by the jobs
+    data's worktree field:
+    - The field is absent: the account does not send it (C2's `not
+      sent yet`). The worktree may well exist; the deck only lacks its
+      path, which the account's own job list gives. Proposed:
+      ``job <id>: worktree path not sent yet; `fabric-jobs show <id>` gives it``.
+    - The field is present and empty: the job has no worktree yet (a
+      queued job; C1's `worktree -`). Proposed: `job <id> has no
+      worktree yet`.
+
+    A worktree on record that is gone from disk is not told
     apart: the action reads only the jobs data, which carries the path
     and not its state (section 9, Q-P3), so the path is printed and
     `cd` itself says it is missing (revised: rule 4 of 2026-12-14).
@@ -1039,8 +1048,10 @@ F17 run in each of C4's contexts (a), (b) and (c).
 - D.5 Fixture: the account's control agent not answering: the
   not-read notice with its cause; then a job closed since its detail
   was opened, and a login no longer placed: the not-open-job notice.
-- D.6 A job whose account does not send its worktree path: the pane
-  opens, and the line above the prompt says so in place of a path.
+- D.6 A job whose account does not send its worktree field: the pane
+  opens, and the line above the prompt says the path is not sent. A
+  queued job with an empty worktree field: the pane opens, and the
+  line says the job has no worktree yet.
 - D.7 An account on another host with no pinned sshd: the pane shows
   moveto's refusal and the held line; Enter closes it. Then in a pane
   that opened, `cd /nonexistent; exit`: the held line with the
@@ -1050,9 +1061,12 @@ F17 run in each of C4's contexts (a), (b) and (c).
   characters with a 25-character login. A screen reader reads the
   notice as herdr reads its notices (a precondition: where herdr
   exposes no accessible notice, D.8's reader half is blocked, not
-  passed). Run with no other toast on screen (herdr's limit above).
-- D.9 Stay on a job detail for longer than the view's refresh bound,
-  then press `ctrl+6 t`: the pane opens (no age refusal).
+  passed). Precondition: `ui.toast.delivery = "herdr"` and no other
+  toast on screen. And where the setup finds delivery off, it does
+  not bind `prefix+t` and says so (section 6).
+- D.9 Fixture: the focused pane's selection file with a written time
+  a day old, naming the running view's process and its start time:
+  `ctrl+6 t` opens the pane (no age refusal).
 - D.10 Fixture: a worktree path holding ESC, a C0 control and U+202E
   (C.3's fixture): the line above the prompt shows them neutralised,
   and the terminal's state is unchanged after it.
