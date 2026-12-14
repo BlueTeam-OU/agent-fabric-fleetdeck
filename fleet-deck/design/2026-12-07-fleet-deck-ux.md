@@ -898,10 +898,11 @@ ratified).
     meaning is below; the words are proposals, and the wording is
     language-culture's (revised: D ratified).
     - The login or job in the file is no longer listed in the jobs
-      data (rule 4). The hand-over carries only the job's id, so a
-      closed job the action's read does not list also lands here;
-      the agent view then shows it as closed, and the person stops
-      there. Why: the agent or the job is not in the account's list
+      data (rule 4). The action trusts only the job's id in the
+      hand-over, which does not say whether the view showed the job
+      as closed, so a closed job the action's read does not list also
+      lands here; the agent view then shows it as closed when its
+      closed list is read, and the person stops there. Why: the agent or the job is not in the account's list
       the action read. What to do: go back to the agent view, whose
       list is current after `r`, or to the board if the login itself
       is gone. Proposed: `<login> <id> is no longer listed: not
