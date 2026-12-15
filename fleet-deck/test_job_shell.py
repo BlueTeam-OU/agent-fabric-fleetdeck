@@ -395,8 +395,26 @@ class KeySetup(unittest.TestCase):
     def test_an_uppercase_letter_is_shift_as_herdr_reads_it(self):
         """#83 r2 F9: prefix+T is shift+t to herdr, never prefix+t."""
         self.assertEqual(js.key_combo("prefix+T"), "prefix+shift+t")
-        self.assertEqual(js.key_combo("Prefix+t"), js.key_combo("prefix+t"))
         self.assertEqual(js.key_combo("ctrl+alt+Tab"), js.key_combo("alt+ctrl+tab"))
+
+    def test_keys_herdr_rejects_or_aliases(self):
+        """#83 r2b F11: herdr takes `prefix+` only lowercase, and reads its
+        modifier and key aliases as one key."""
+        self.assertEqual(js.key_combo("Prefix+t"), "")
+        self.assertEqual(js.key_combo("prefix+x+t"), "")
+        self.assertEqual(js.key_combo("control+t"), js.key_combo("ctrl+t"))
+        self.assertEqual(js.key_combo("option+t"), js.key_combo("alt+t"))
+        self.assertEqual(js.key_combo("cmd+t"), js.key_combo("super+t"))
+        self.assertEqual(js.key_combo("prefix+Return"), js.key_combo("prefix+enter"))
+        self.assertNotEqual(js.key_combo("prefix+t"), js.key_combo("t"))
+        bad = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "Prefix+t"\n'
+               'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        self.setup(bad)
+        self.assertIsNone(js.bound_key(self.env), "a binding herdr disables is never named")
+        for named in ('new_tab = "Prefix+t"', 'navigate_left = "prefix+t"'):
+            with self.subTest(named=named):
+                rc, said, _ = self.setup(f'[ui.toast]\ndelivery = "herdr"\n[keys]\n{named}\n', "--write")
+                self.assertEqual(rc, 0, said)
         mine = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+T"\n'
                 'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
         self.setup(mine)

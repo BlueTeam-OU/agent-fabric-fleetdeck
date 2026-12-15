@@ -541,7 +541,9 @@ def key_state(text: str) -> tuple[str, str]:
     # (src/config/keybinds.rs). A key is a string or a list of them.
     holder: dict[str, str] = {}
     for name, value in (cfg.get("keys") or {}).items() if isinstance(cfg.get("keys"), dict) else ():
-        if name != "command":
+        # navigate_* keys live in a registry of their own in herdr, never
+        # holding a key a command could take.
+        if name != "command" and not name.startswith("navigate"):
             for k, _ in key_list(value):
                 holder.setdefault(k, f"keys.{name}")
     mine = None
@@ -570,22 +572,56 @@ def key_list(value) -> list[tuple[str, str]]:
     return [(combo, v.strip()) for v in values if isinstance(v, str) and (combo := key_combo(v))]
 
 
+# herdr's modifier tokens and their aliases (parse_modifier_token), and the
+# named keys whose spellings it reads as one (parse_key_combo).
+MODIFIERS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "option": "alt", "meta": "alt",
+             "cmd": "super", "command": "super", "super": "super", "hyper": "hyper"}
+NAMED_KEYS = {"space": " ", " ": " ", "enter": "enter", "return": "enter", "esc": "esc", "escape": "esc",
+              "tab": "tab", "backspace": "backspace", "bs": "backspace", "left": "left", "right": "right",
+              "up": "up", "down": "down", "minus": "-", "comma": ",", "period": ".", "slash": "/",
+              "backslash": "\\", "quote": "'", "double_quote": '"', "double-quote": '"', "semicolon": ";",
+              "colon": ":", "percent": "%", "ampersand": "&", "backtick": "`", "plus": "+"}
+
+
 def key_combo(spelled: str) -> str:
-    """A key as herdr's parse_key_combo (src/config/keybinds.rs) tells keys
-    apart: modifiers in any order and case, a named key in any case, and a
-    single uppercase letter read as shift plus that letter, so `prefix+T`
-    is not `prefix+t`."""
-    parts = [p.strip() for p in spelled.strip().split("+")]
-    if not parts or not all(parts):
+    """A key as herdr's parse_binding_string and parse_key_combo
+    (src/config/keybinds.rs) tell keys apart, or "" for one herdr rejects
+    and disables: `prefix+` only as that exact lowercase leading literal;
+    modifiers by herdr's aliases, in any order and case; a named key by its
+    aliases, in any case; a single uppercase letter read as shift plus that
+    letter, so `prefix+T` is not `prefix+t`, and `Prefix+t` is no key."""
+    s = spelled.strip()
+    prefix = s.startswith("prefix+")
+    body = s[len("prefix+"):] if prefix else s
+    if body == "+":
+        mods, key = [], "+"
+    elif body.endswith("++"):
+        mods, key = body[:-2].split("+"), "+"
+    else:
+        *mods, key = body.split("+")
+    modifiers = set()
+    for m in mods:
+        canon = MODIFIERS.get(m.strip().lower())
+        if canon is None:
+            return ""       # two keys, an empty token, or a misspelt `prefix`
+        modifiers.add(canon)
+    key = key.strip()
+    if not key:
         return ""
-    *mods, key = parts
-    modifiers = {m.lower() for m in mods}
-    if len(key) == 1 and key.isascii() and key.isupper():
-        modifiers.add("shift")
+    if len(key) == 1:
+        if key.isascii() and key.isupper():
+            modifiers.add("shift")
+            key = key.lower()
+    elif key.lower() in NAMED_KEYS:
+        key = NAMED_KEYS[key.lower()]
+        if key == "tab" and "shift" in modifiers:
+            modifiers.discard("shift")
+            key = "backtab"
+    elif key.lower().startswith("f") and key[1:].isdigit():
         key = key.lower()
-    elif len(key) > 1:
-        key = key.lower()
-    return "+".join([*sorted(modifiers), key])
+    else:
+        return ""
+    return ("prefix+" if prefix else "") + "+".join([*sorted(modifiers), key])
 
 
 def bound_key(env: dict[str, str]) -> str | None:
