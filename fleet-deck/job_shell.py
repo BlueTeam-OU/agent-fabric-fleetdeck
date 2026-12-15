@@ -346,7 +346,9 @@ def split_argv(herdr: str, plugin: str, pane: str, env: dict[str, str]) -> list[
 
 
 def notice_argv(herdr: str, title: str, body: str) -> list[str]:
-    return [herdr, "notification", "show", "--title", title, "--body", body]
+    # The title is herdr's positional argument; every title here is fixed
+    # text starting with a word or a login, never with `-`.
+    return [herdr, "notification", "show", "--body", body, title]
 
 
 # ── the action ───────────────────────────────────────────────────
@@ -374,9 +376,13 @@ def action(env: dict[str, str], placed: Callable[[str], bool], read_jobs: Callab
     return o
 
 
-def action_main(env: dict[str, str], fleet) -> int:
-    """`fabric-view shell`: the action as herdr runs it."""
+def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None) -> int:
+    """`fabric-view shell`: the action as herdr runs it. Without fleet.py
+    the file is still checked first; past it, the jobs are not read, with
+    why_no_fleet as the cause."""
     def placed(login: str) -> bool:
+        if fleet is None:
+            return True     # unknown: the read below says why it cannot be made
         try:
             return login in fleet.load_placements(fleet.roots.engine_root())
         except Exception:  # noqa: BLE001 — an unreadable registry places no one
@@ -385,6 +391,8 @@ def action_main(env: dict[str, str], fleet) -> int:
     def read_jobs(login: str) -> dict | None:
         # The open jobs only, through the account's control agent, read now
         # (max age 0): never the closed-jobs bridge (rule 5).
+        if fleet is None:
+            return {"status": "failed", "why": why_no_fleet or "agent-fabric's fleet.py not found"}
         try:
             doc = fleet.fetch(["jobs"], login, 0)
             return next((a["sections"]["jobs"] for a in doc.get("agents", []) if a.get("login") == login), None)
@@ -459,3 +467,100 @@ def pane_main(env: dict[str, str], out=None, inp=None,
     except (KeyboardInterrupt, OSError):
         pass
     return status
+
+
+# ── the key: bound only where its notices can be seen ─────────────
+# herdr's toast delivery is off by default, and with it off every notice
+# above is dropped without a trace: a press would end in silence. So the key
+# is bound only where `ui.toast.delivery` is already "herdr". That setting is
+# the operator's, for every agent's notices, and is never changed here.
+
+SHELL_ACTION = "fabric.fleet.shell"
+SHELL_KEY = "prefix+t"
+KEY_BLOCK = f'''
+[[keys.command]]
+key = "{SHELL_KEY}"
+type = "plugin_action"
+command = "{SHELL_ACTION}"
+description = "account shell for this job"
+'''
+BOUND, FREE, TAKEN, NO_TOAST, UNREADABLE_CONFIG = "bound", "free", "taken", "no-toast", "unreadable"
+
+
+def config_path(env: dict[str, str]) -> str:
+    """FleetDeck's config.toml, found as herdr finds it (src/config/io.rs)."""
+    if env.get("HERDR_CONFIG_PATH"):
+        return env["HERDR_CONFIG_PATH"]
+    base = env.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "agent-fabric-fleetdeck", "config.toml")
+
+
+def key_state(text: str) -> tuple[str, str]:
+    """(state, detail) of the shell key in a config's text."""
+    import tomllib  # noqa: PLC0415 — only the key's setup and footer read the config
+    try:
+        cfg = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        return UNREADABLE_CONFIG, str(e)
+    keys = (cfg.get("keys") or {}).get("command") if isinstance(cfg.get("keys"), dict) else None
+    entries = [k for k in keys if isinstance(k, dict)] if isinstance(keys, list) else []
+    toast = ((cfg.get("ui") or {}).get("toast") or {}) if isinstance(cfg.get("ui"), dict) else {}
+    delivery = toast.get("delivery") if isinstance(toast, dict) else None
+    if delivery != "herdr":
+        return NO_TOAST, str(delivery or "off (the default)")
+    mine = next((k for k in entries if k.get("command") == SHELL_ACTION), None)
+    if mine is not None:
+        return BOUND, str(mine.get("key"))
+    other = next((k for k in entries if k.get("key") == SHELL_KEY), None)
+    if other is not None:
+        return TAKEN, str(other.get("command"))
+    return FREE, ""
+
+
+def bound_key(env: dict[str, str]) -> str | None:
+    """The key a footer may name: only one the operator's config binds to
+    the action, with notices that can be seen."""
+    try:
+        with open(config_path(env), encoding="utf-8") as f:
+            state, detail = key_state(f.read())
+    except OSError:
+        return None
+    return detail if state == BOUND else None
+
+
+def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
+    """`fabric-view bind-shell-key [--write]`: say whether prefix+t can be
+    bound here, and with --write bind it. It binds only where toast
+    delivery is already "herdr", and never touches that setting."""
+    out = out or sys.stdout
+    path = config_path(env)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = ""
+    except OSError as e:
+        out.write(f"{path}: {e.strerror or e}: nothing bound\n")
+        return 1
+    state, detail = key_state(text)
+    if state == NO_TOAST:
+        out.write(f"{SHELL_KEY} not bound: its notices need ui.toast.delivery = \"herdr\" in {path} "
+                  f"(now {detail}), which is yours to set; then run this again\n")
+        return 1
+    if state == UNREADABLE_CONFIG:
+        out.write(f"{path} could not be read as TOML ({detail}): nothing bound\n")
+        return 1
+    if state == BOUND:
+        out.write(f"{SHELL_ACTION} is already bound to {detail}\n")
+        return 0
+    if state == TAKEN:
+        out.write(f"{SHELL_KEY} is bound to {detail} in {path}: nothing bound; bind {SHELL_ACTION} to a free key\n")
+        return 1
+    if args != ["--write"]:
+        out.write(f"{SHELL_KEY} is free and notices are delivered: add this to {path}, "
+                  f"or run again with --write:\n{KEY_BLOCK}")
+        return 0
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(KEY_BLOCK)
+    out.write(f"{SHELL_KEY} bound in {path}; run `agent-fabric-fleetdeck server reload-config`\n")
+    return 0

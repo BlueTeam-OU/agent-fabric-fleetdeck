@@ -13,6 +13,13 @@
     fabric-view snapshot VIEW …       a view printed as text, read once
                                       (also `fleet-deck snapshot`)
     fabric-view open board|agent|prs  for a plugin action: open that pane
+    fabric-view shell                 for a plugin action (prefix+t): the
+                                      account's shell for the job shown in
+                                      the focused pane (job_shell.py)
+    fabric-view shell-pane            that shell's split pane
+    fabric-view bind-shell-key [--write]
+                                      bind prefix+t to it, only where herdr
+                                      shows notices (ui.toast.delivery)
 
 The data is agent-fabric's tools/fabric/fleet.py, imported from the
 agent-fabric checkout, never copied (agent-fabric ADR-046). A view reads on
@@ -1054,7 +1061,7 @@ def snapshot_main(args: list[str], env: dict[str, str] | None = None) -> int:
 # ── the commands ────────────────────────────────────────────────────
 
 USAGE = ("usage: fabric-view board | agent [--agent LOGIN [--in-tab]] | prs | snapshot VIEW … "
-         "| open board|agent|prs|stop | toggle")
+         "| open board|agent|prs|stop | toggle | shell | shell-pane | bind-shell-key [--write]")
 
 
 def plugin_context(env: dict[str, str]) -> dict:
@@ -1266,6 +1273,23 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # noqa: BLE001 — herdr's refusal, said in the plugin's log
             print(f"fabric-view toggle: {e}", file=sys.stderr)
             return 1
+    if mode == "bind-shell-key":
+        import job_shell  # noqa: PLC0415
+        return job_shell.setup_main(rest, dict(os.environ))
+    if mode in ("shell", "shell-pane") and not rest:
+        # Item D: the action prefix+t fires, and the split it opens.
+        import job_shell  # noqa: PLC0415 — only these two commands need it
+        env = dict(os.environ)
+        if mode == "shell-pane":
+            return job_shell.pane_main(env)
+        root = fabric_root(env)
+        fleet, why = None, "agent-fabric not found: set AGENT_FABRIC_ROOT, or put fabric-ctl on PATH"
+        if root is not None:
+            try:
+                fleet, why = import_fleet(root), None
+            except ImportError as e:
+                why = str(e)
+        return job_shell.action_main(env, fleet, why)
     if mode not in ("board", "agent", "prs"):
         print(USAGE, file=sys.stderr)
         return 2

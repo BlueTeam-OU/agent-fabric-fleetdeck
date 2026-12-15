@@ -62,7 +62,7 @@ class Fixture(unittest.TestCase):
     def notice_shown(self):
         shown = [c for c in self.calls if c[1:3] == ["notification", "show"]]
         self.assertEqual(len(shown), 1, self.calls)
-        return shown[0][shown[0].index("--title") + 1], shown[0][shown[0].index("--body") + 1]
+        return shown[0][-1], shown[0][shown[0].index("--body") + 1]
 
     def assert_nothing_opened(self):
         self.assertFalse([c for c in self.calls if c[1:4] == ["plugin", "pane", "open"]])
@@ -274,6 +274,54 @@ class Pane(unittest.TestCase):
         rc, lines, called = self.run_pane({"FABRIC_SHELL_ACCOUNT": "-x; rm", "FABRIC_SHELL_JOB": "j7"}, 0)
         self.assertEqual(called, [])
         self.assertNotEqual(rc, 0)
+
+
+class KeySetup(unittest.TestCase):
+    """D.8's second half: the key is bound only where notices are shown,
+    and the toast setting is never changed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "config.toml")
+        self.env = {"HERDR_CONFIG_PATH": self.path}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def setup(self, text, *args):
+        with open(self.path, "w") as f:
+            f.write(text)
+        out = io.StringIO()
+        rc = js.setup_main(list(args), self.env, out)
+        with open(self.path) as f:
+            return rc, out.getvalue(), f.read()
+
+    def test_toast_off_binds_nothing_and_names_the_setting(self):
+        for text in ("", '[ui.toast]\ndelivery = "terminal"\n'):
+            with self.subTest(text=text):
+                rc, said, after = self.setup(text, "--write")
+                self.assertEqual((rc, after), (1, text))
+                self.assertIn('ui.toast.delivery = "herdr"', said)
+                self.assertIsNone(js.bound_key(self.env))
+
+    def test_herdr_delivery_binds_once_on_write(self):
+        text = '[ui.toast]\ndelivery = "herdr"\n'
+        rc, said, after = self.setup(text)
+        self.assertEqual((rc, after), (0, text), "without --write nothing is written")
+        rc, said, after = self.setup(text, "--write")
+        self.assertEqual(rc, 0)
+        self.assertTrue(after.startswith(text) and after.endswith(js.KEY_BLOCK))
+        self.assertEqual(js.bound_key(self.env), "prefix+t")
+        rc, said, again = self.setup(after, "--write")
+        self.assertEqual((rc, again), (0, after))
+        self.assertIn("already bound", said)
+
+    def test_a_key_taken_by_another_command_is_left_alone(self):
+        text = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+t"\n'
+                'type = "plugin_action"\ncommand = "x.y"\n')
+        rc, said, after = self.setup(text, "--write")
+        self.assertEqual((rc, after), (1, text))
+        self.assertIn("x.y", said)
 
 
 if __name__ == "__main__":
