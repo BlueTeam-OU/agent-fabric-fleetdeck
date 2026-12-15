@@ -608,6 +608,16 @@ class BranchAndWorktree(unittest.TestCase):
         dirty = {k: v for k, v in wt_ok("dirty", pushed=True, ahead=0).items() if k != "changed"}
         self.assertEqual(section_of(self.rows({}, dirty), "Worktree"), [WORKTREE, "dirty"])
 
+    def test_dirty_without_a_positive_count_reads_dirty_alone(self):
+        # The op gives `dirty` only with at least one changed path (spec C2
+        # item 7, revised j329): `dirty: 0 changed` would contradict itself.
+        for changed in (0, -1, "3", True, False, 2.0, None):
+            with self.subTest(changed=changed):
+                rows = self.rows({}, wt_ok("dirty", pushed=True, ahead=0, changed=changed))
+                self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "dirty"])
+        self.assertEqual(section_of(self.rows({}, wt_ok("dirty", pushed=True, ahead=0, changed=1)), "Worktree"),
+                         [WORKTREE, "dirty: 1 changed"])
+
     def test_a_reply_the_deck_cannot_read_is_not_read_never_clean(self):
         for reply in ({"status": "ok", "state": "tidy"}, "clean", {"status": "busy"}, {"status": "ok"}):
             with self.subTest(reply=reply):

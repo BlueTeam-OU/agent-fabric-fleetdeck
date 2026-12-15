@@ -1876,6 +1876,10 @@ class JobSelection(unittest.TestCase):
                  (vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": True}), "dirty"))
         for read, term in cases:
             self.assertEqual(vr.worktree_term(job, read), term, read)
+        for changed in (0, -1, "3", True, None):
+            read = vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": changed})
+            self.assertEqual(vr.worktree_term(job, read), "dirty", changed)
+        self.assertEqual(vr.worktree_term(job, vr.WorktreeRead({"status": "ok", "state": "dirty"})), "dirty")
         for worktree in (None, "", 3):
             self.assertEqual(vr.worktree_term({"worktree": worktree}, vr.WorktreeRead({"status": "ok", "state": "clean"})),
                              vr.NONE, "never asked: unknown")

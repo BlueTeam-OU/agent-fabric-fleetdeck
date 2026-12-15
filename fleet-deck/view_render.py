@@ -1684,8 +1684,11 @@ def worktree_answer(read: WorktreeRead) -> tuple[dict | None, str | None]:
 
 
 def changed_count(reply: dict) -> int | None:
+    """A dirty reply's count of changed paths, when it is one: the op gives
+    `dirty` only with at least one, so 0 or less contradicts the state and
+    is no count, as a string or a bool is none (spec C1, revised j329)."""
     n = reply.get("changed")
-    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 1 else None
 
 
 def worktree_term(job: dict, read: WorktreeRead | None) -> str:
