@@ -373,25 +373,50 @@ class KeyStateLogic(unittest.TestCase):
                           'command = "fabric.fleet.shell"\n')
         self.assertEqual(js.key_state(listed, lambda _: []), (js.BOUND, "prefix+t"))
 
-    def test_a_list_key_is_named_by_the_key_herdr_kept(self):
-        """#83 r6 F18: herdr names the key it disables, by its own label;
-        these are its lines, read from `config check` on this fork."""
+    def test_a_list_with_a_disabled_key_is_bound_unnamed_or_held_by_count(self):
+        """#83 r6 F18, r7 F19 F20: herdr says one line per key it disables,
+        by its own label, and its unsafe line quotes a key it keeps; so a
+        list is never named from those lines, only counted. These are its
+        lines, read from `config check` on this fork's debug build."""
         def entry(keys):
             return TOAST + (f'[[keys.command]]\nkey = {keys}\ntype = "plugin_action"\n'
                             'command = "fabric.fleet.shell"\n')
-        both = entry('["prefix+y", "prefix+t"]')
-        self.assertEqual(js.key_state(both, lambda _: ["prefix+y: kept keys.new_tab, disabled keys.command[0].key"]),
-                         (js.BOUND, "prefix+t"))
-        twice = entry('["prefix+t", "prefix+t"]')
-        self.assertEqual(js.key_state(twice, lambda _: ["prefix+t: kept keys.command[0].key, "
-                                                        "disabled keys.command[0].key"]), (js.BOUND, "prefix+t"))
-        shifted = entry('["prefix+T", "prefix+t"]')
-        self.assertEqual(js.key_state(shifted, lambda _: ["prefix+shift+t: kept keys.new_tab, "
-                                                          "disabled keys.command[0].key"])[0], js.PARTIAL)
-        gone = entry('["Prefix+q", "prefix+t"]')
-        self.assertEqual(js.key_state(gone, lambda _: [
-            'invalid keybinding: keys.command[0].key = "Prefix+q"; disabling binding',
-            "prefix+t: kept keys.new_tab, disabled keys.command[0].key"])[0], js.HELD)
+        partial = (('["prefix+y", "prefix+t"]', ["prefix+y: kept keys.new_tab, disabled keys.command[0].key"]),
+                   ('["t", "prefix+t"]', ['unsafe direct keybinding: keys.command[0].key = "t" would intercept '
+                                          'typing; use "prefix+t" to require the prefix; disabling binding']),
+                   ('["Space", "prefix+space"]', ['unsafe direct keybinding: keys.command[0].key = "space" would '
+                                                  'intercept typing; use "prefix+space" to require the prefix; '
+                                                  'disabling binding']))
+        for keys, lines in partial:
+            with self.subTest(keys=keys):
+                self.assertEqual(js.key_state(entry(keys), lambda _, l=lines: l)[0], js.PARTIAL)
+        both = "prefix+shift+y: kept keys.new_tab, disabled keys.command[0].key"
+        self.assertEqual(js.key_state(entry('["prefix+Y", "prefix+shift+y"]'), lambda _: [both, both])[0], js.HELD)
+        own = "prefix+shift+t: kept keys.command[0].key, disabled keys.command[0].key"
+        self.assertEqual(js.key_state(entry('["prefix+T", "prefix+shift+t"]'), lambda _: [own]),
+                         (js.BOUND, "prefix+T"))
+
+    def test_setup_leaves_a_partly_bound_action_as_it_is(self):
+        """#83 r7 risk: PARTIAL must not fall through to appending a second
+        binding."""
+        import contextlib  # noqa: F401
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "config.toml")
+            text = TOAST + ('[[keys.command]]\nkey = ["t", "prefix+t"]\ntype = "plugin_action"\n'
+                            'command = "fabric.fleet.shell"\n')
+            with open(path, "w") as f:
+                f.write(text)
+            real = js.herdr_check
+            js.herdr_check = lambda env, path=None: (lambda _: ["config: issues found",
+                                                                'unsafe direct keybinding: keys.command[0].key = "t"'
+                                                                ' would intercept typing; disabling binding'])
+            try:
+                out = io.StringIO()
+                rc = js.setup_main(["--write"], {"HERDR_CONFIG_PATH": path}, out)
+            finally:
+                js.herdr_check = real
+            with open(path) as f:
+                self.assertEqual((rc, f.read()), (0, text), out.getvalue())
 
     def test_only_a_plugin_action_entry_is_the_action(self):
         """#83 r5 pre-existing: with another type herdr runs a shell
@@ -536,10 +561,15 @@ class KeySetup(unittest.TestCase):
                 self.setup(TOAST + extra + shell(key))
                 self.assertEqual(js.bound_key(self.env), key)
 
-    def test_a_list_names_the_key_herdr_kept(self):
-        self.setup(TOAST + '[keys]\nnew_tab = "prefix+y"\n' + '[[keys.command]]\nkey = ["prefix+y", "prefix+t"]\n'
-                   'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
-        self.assertEqual(js.bound_key(self.env), "prefix+t")
+    def test_a_list_with_one_key_disabled_is_bound_but_not_named(self):
+        rc, said, _ = self.setup(TOAST + '[keys]\nnew_tab = "prefix+y"\n' + '[[keys.command]]\n'
+                                 'key = ["prefix+y", "prefix+t"]\ntype = "plugin_action"\n'
+                                 'command = "fabric.fleet.shell"\n')
+        self.assertEqual(rc, 0, said)
+        self.assertIsNone(js.bound_key(self.env))
+        self.setup(TOAST + '[keys]\nnew_tab = "prefix+shift+y"\n' + '[[keys.command]]\n'
+                   'key = ["prefix+Y", "prefix+shift+y"]\ntype = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        self.assertIsNone(js.bound_key(self.env))
 
     def test_a_key_held_by_another_is_left_alone_and_said(self):
         for text in (TOAST + '[keys]\nnew_tab = "prefix+t"\n',

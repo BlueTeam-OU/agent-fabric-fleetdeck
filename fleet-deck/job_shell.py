@@ -596,8 +596,10 @@ def disables(line: str, index: int) -> bool:
 
 def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool = True) -> tuple[str, str]:
     """(state, detail) of the shell key in a config's text: BOUND with the
-    key as spelled, HELD (herdr disables the action's key, with its words),
-    FREE or TAKEN for prefix+t when the action is unbound. With `unbound`
+    key as spelled, PARTIAL (bound, but which key herdr kept is not known),
+    HELD (herdr disables every key of the action, with its words), FREE or
+    TAKEN for prefix+t when the action is unbound, UNCHECKED or
+    UNREADABLE_CONFIG or NO_TOAST where it cannot be said. With `unbound`
     False an unbound action is FREE without asking herdr: the footer needs
     only whether a key is bound."""
     import tomllib  # noqa: PLC0415 — only the key's setup and footer read the config
@@ -627,19 +629,14 @@ def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool
             said = [line for line in lines if disables(line, i)]
             if not said:
                 return BOUND, keys[0]
-            # herdr checks each key of a list on its own and names the one
-            # it disables, but by its own normalised label (`prefix+T` is
-            # said `prefix+shift+t`), or quoted as written when it cannot
-            # read it. A key is named only when every such line is matched
-            # to another key of the entry; a key herdr keeps that cannot be
-            # told apart is bound but not named.
-            def names(line: str, k: str) -> bool:
-                return line.startswith(f"{k}:") or f'"{k}"' in line
-            if all(any(names(line, k) for k in keys) for line in said):
-                kept = [k for k in keys if not any(names(line, k) for line in said)]
-                if kept:
-                    return BOUND, kept[0]
-            elif len(said) < len(set(keys)):
+            # herdr checks each key of a list on its own and says one line
+            # per key it disables. Which key a line is about cannot be read
+            # back to the operator's spelling: herdr says its own normalised
+            # label (`prefix+T` is `prefix+shift+t`), and its unsafe-key
+            # line also quotes a key it did not disable (the `prefix+`
+            # form it suggests). So only the count is used: fewer lines than
+            # keys leaves at least one key bound, which is not named.
+            if len(said) < len(keys):
                 return PARTIAL, "; ".join(said)
         return HELD, "; ".join(line for i in mine for line in lines if disables(line, i)) or "no key"
     if not unbound:
