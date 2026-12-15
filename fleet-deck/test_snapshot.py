@@ -221,6 +221,16 @@ class WorktreeSnapshots(unittest.TestCase):
                 self.assertIn(want, rows)
                 self.assertFalse([r for r in rows if "PR -" in r])
 
+    def test_c2a_snapshot_job_breaks_the_path_after_a_slash_never_at_a_space(self):
+        import test_report_render as t
+        path = "/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x"
+        self.op = CannedWorktreeOp({"j403": t.wt_ok(pushed=True, ahead=0)})
+        fleet = FakeFleet(records={"jobs": t.c2a_jobs(worktree=path)}, worktree_wait=2.0)
+        rows = snap(fleet, "job", t.C2A_LOGIN, width=30, job="j403", ask=self.op)
+        i = rows.index("Worktree")
+        self.assertEqual(rows[i + 1:i + 5],
+                         ["  /home/u/my projects/", "  averyveryverylongsegmentwith", "  outanyslashes/x", "  clean"])
+
     def test_a_row_still_out_when_the_snapshot_wait_ends_reads_unread(self):
         jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
         self.op = CannedWorktreeOp({})

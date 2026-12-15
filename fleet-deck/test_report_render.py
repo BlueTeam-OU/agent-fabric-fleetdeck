@@ -643,6 +643,40 @@ class BranchAndWorktree(unittest.TestCase):
         self.assertEqual("".join(under[:-1]), WORKTREE, "every part of the path, nothing else")
         self.assertFalse(any("…" in r for r in under))
 
+    def worktree_lines(self, path, width, reply=None):
+        """Worktree's lines as drawn, not stripped: the indent and every
+        space are what is checked."""
+        rows = self.rows({"worktree": path}, reply or wt_ok(pushed=True, ahead=0), width=width)
+        i = rows.index("Worktree")
+        return rows[i + 1:rows.index("", i)]
+
+    def test_c2a_the_path_is_broken_after_a_slash_or_at_the_edge_never_at_a_space(self):
+        path = "/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x"
+        self.assertEqual(self.worktree_lines(path, 30),
+                         ["  /home/u/my projects/", "  averyveryverylongsegmentwith", "  outanyslashes/x", "  clean"])
+
+    def test_the_path_keeps_every_space_and_joins_back_whole(self):
+        for path in ("/home/u/My  Projects/x", " /lead/space/x", "/a/b c/d e f/" + "g" * 40 + "/h i"):
+            for width in (12, 20, 30, 120):
+                with self.subTest(path=path, width=width):
+                    parts = self.worktree_lines(path, width)[:-1]
+                    self.assertTrue(all(p.startswith("  ") for p in parts), parts)
+                    self.assertEqual("".join(p[2:] for p in parts), vr.clean(path), "byte for byte")
+                    self.assertTrue(all(vr.cells(p) <= width for p in parts), parts)
+                    # Each break is after a `/` or at the line's edge.
+                    for p in parts[:-1]:
+                        self.assertTrue(p.endswith("/") or vr.cells(p) == width, (p, parts))
+
+    def test_a_wide_character_never_overflows_the_path_line(self):
+        parts = rr.wrap_path("/界界界/x", 3)
+        self.assertEqual("".join(parts), "/界界界/x")
+        self.assertTrue(all(vr.cells(p) <= 3 for p in parts), parts)
+        self.assertEqual(rr.wrap_path("界", 1), ["界"], "a character wider than the line still goes")
+
+    def test_dirty_with_changed_zero_reads_dirty_under_the_path(self):
+        lines = self.worktree_lines("/w", 30, wt_ok("dirty", pushed=True, ahead=0, changed=0))
+        self.assertEqual(lines, ["  /w", "  dirty"])
+
     def test_none_on_record_is_dim(self):
         st = status(snapshot=True, now=C2A_NOW)
         lines = rr.job_lines(C2A_LOGIN, "h", "j403", c2a_jobs(branch=None, worktree=None), None, st, 100)

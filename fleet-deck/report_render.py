@@ -21,7 +21,7 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          status_line, tokens_total, wrap_cells, sep, said_whole, cause_key, MORE_IN_SECTIONS,
                          SECTION_WORDS, failure_groups, failure_text, not_read_why, on_host,
                          Step, cut_name, flow, leading_steps, line_cells, ordered_line_one,
-                         WorktreeRead, changed_count, recorded, worktree_answer)
+                         WorktreeRead, changed_count, recorded, worktree_answer, take)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -594,6 +594,42 @@ def push_words(reply: dict) -> str:
     return f"{words_}, ahead unknown" if ahead is None else f"{words_}, ahead {ahead} of the default branch"
 
 
+def wrap_path(path: str, width: int) -> list[str]:
+    """A path in lines of at most `width` cells, broken only after a `/`,
+    and a part wider than a line on its own at the line's edge. Walked by
+    cells and never split on whitespace: a space is part of the path, and
+    wrap_cells would break at it, collapse a run of them and drop a leading
+    one, so the lines would no longer join into the path (spec C2 item 7,
+    revised j329)."""
+    width = max(1, width)
+    parts = []
+    start = 0
+    for i, c in enumerate(path):
+        if c == "/":
+            parts.append(path[start:i + 1])
+            start = i + 1
+    if start < len(path):
+        parts.append(path[start:])
+    lines: list[str] = []
+    line = ""
+    for part in parts:
+        if cells(line + part) <= width:
+            line += part
+            continue
+        if line:
+            lines.append(line)
+        while cells(part) > width:
+            # One character wider than the line still goes, on its own line:
+            # every character of the path is drawn.
+            head = take(part, width) or part[0]
+            lines.append(head)
+            part = part[len(head):]
+        line = part
+    if line or not lines:
+        lines.append(line)
+    return lines
+
+
 def branch_and_worktree(j: dict, read: WorktreeRead | None, login: str, now: datetime.datetime, width: int,
                         unsent: Callable[[str], list[Line]]) -> tuple[list[Line], list[Line]]:
     """C2's Branch and Worktree sections of an open job: the name and the
@@ -633,7 +669,7 @@ def branch_and_worktree(j: dict, read: WorktreeRead | None, login: str, now: dat
     else:
         # Alone on its line, broken after a `/` where it is wider than the
         # pane, never cut: it is there to be copied whole (spec C2 item 7).
-        tree = [[("  " + part, NORMAL)] for part in wrap_cells(clean(j["worktree"]), max(1, width - 2))]
+        tree = [[("  " + part, NORMAL)] for part in wrap_path(clean(j["worktree"]), max(1, width - 2))]
         if read is None:
             tree += [[(f"  {UNREAD}", DIM)]]
         elif why is not None:
