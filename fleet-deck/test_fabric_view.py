@@ -1117,6 +1117,26 @@ class AgentScreen(unittest.TestCase):
         self.nav.key(fv.ESCAPE, 10)
         self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j40 ")
 
+    def test_a_job_both_lists_stop_holding_keeps_its_last_values_under_a_line(self):
+        """Spec C2 (#83 r1 F1): read lists that no longer hold the job say
+        so; nothing claims a read that was made was not."""
+        import copy
+        self.draw()
+        self.nav.key(fv.DOWN, 10)
+        self.nav.key(fv.ENTER, 10)
+        before = self.draw()
+        jobs = copy.deepcopy(self.store.records["jobs"]["alice"])
+        jobs["data"]["jobs"]["jobs"] = [j for j in jobs["data"]["jobs"]["jobs"] if j.get("id") != "j40"]
+        self.store.put("jobs", {"alice": jobs})
+        rows = self.draw()
+        self.assertTrue(any(r.strip().startswith("j40 is no longer listed by alice's jobs (as of ") for r in rows), rows)
+        self.assertTrue(rows[0].startswith("alice @ h · j40 · active"), rows[0])
+        self.assertFalse(any("not read yet" in r for r in rows), rows)
+        self.assertIn("Project and topic", rows)
+        self.nav.key(fv.ESCAPE, 10)
+        self.assertNotIn("Project and topic", self.draw())
+        self.assertTrue(before)
+
     def test_closed_jobs_read_first_leave_the_first_open_row_selected(self):
         from test_view_render import JOBS
         store = fv.Store()

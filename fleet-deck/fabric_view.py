@@ -607,6 +607,9 @@ class Level:
     kind: str
     ident: str
     scroll: int = 0
+    # A job level's last (jobs, closed_jobs) records that held its job:
+    # kept so a job that leaves both lists is drawn from them (spec C2).
+    last: tuple | None = None
 
 
 @dataclass
@@ -964,10 +967,18 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
         level = agent_nav.depth[-1]
         # Its age is its two lists', as `snapshot job` gives it: the agent
         # view's other sections are not on this screen.
-        lines, level.scroll = rr.job_screen(
-            a.login, a.host, level.ident, a.sections.get("jobs"), a.sections.get("closed_jobs"),
-            status(view, [a], focused, store, JOB_SECTIONS), level.scroll, width, height,
-            agent_nav.keys(), ascii_only)
+        jobs_rec, closed_rec = a.sections.get("jobs"), a.sections.get("closed_jobs")
+        found, _, absent = rr.find_job(jobs_rec, closed_rec, level.ident)
+        gone = None
+        if found is not None:
+            level.last = (jobs_rec, closed_rec)
+        elif absent:
+            # Both lists read and neither holds it: "not read" would be false.
+            gone = vr.clock((jobs_rec or {}).get("at"), utc_now())
+            jobs_rec, closed_rec = level.last or (jobs_rec, closed_rec)
+        st = status(view, [a], focused, store, JOB_SECTIONS)
+        lines, level.scroll = rr.job_screen(a.login, a.host, level.ident, jobs_rec, closed_rec, st, level.scroll,
+                                            width, height, agent_nav.keys(), ascii_only, gone=gone)
         return lines
     layout = vr.agent_layout(a, samples, status(view, [a], focused, store), width, height, ascii_only)
     # Placed before it is drawn: the row marked is the one a key acts on.

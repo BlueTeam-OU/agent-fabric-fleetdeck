@@ -638,11 +638,21 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
 
 
 def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
-               scroll: int, width: int, height: int, keys: str, ascii_only: bool = False) -> tuple[list[Line], int]:
+               scroll: int, width: int, height: int, keys: str, ascii_only: bool = False,
+               gone: str | None = None) -> tuple[list[Line], int]:
     """Job detail in a pane, and the scroll it was drawn at: the title
     lines stay at the top, as every view's status line, and the sections
-    scroll under them."""
+    scroll under them. `gone` is the time both lists, read, stopped
+    holding the job (spec C2): the records passed are then the last ones
+    that held it, drawn DIM under a line that says so."""
     top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    if gone is not None:
+        found = find_job(jobs_rec, closed_rec, job_id)[0] is not None
+        top = [*top, *([(part, WARN)] for part in wrap_cells(
+            clean(f"{job_id} is no longer listed by {login}'s jobs (as of {gone})"), width, indent="  "))]
+        # Without a last value there is nothing to keep: no section claims
+        # a read that did happen was not made.
+        body = [[(text, DIM) for text, _ in line] for line in body] if found else []
     return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
 
 
