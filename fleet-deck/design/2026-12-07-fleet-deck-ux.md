@@ -1129,8 +1129,9 @@ ratified).
   spelled as the operator's configuration spells it (`prefix+t` as the
   setup writes it); herdr's own `config check` is what says it is kept.
   A binding that lists several keys, of which herdr disables some, is
-  bound but named nowhere, since which key herdr kept cannot be read
-  back; `?` and the README still say what the action does. The setup
+  bound but named nowhere on screen, footer and `?` alike, since which
+  key herdr kept cannot be read back; the README says what the action
+  does. The setup
   is `fabric-view bind-shell-key` (says whether the key can be bound)
   and `--write` (binds it). A view reads the binding when it opens, so
   a key bound later is named by views opened after it: the setup's
@@ -1283,15 +1284,15 @@ F17 run in each of C4's contexts (a), (b) and (c).
   path lands in the worktree.
 - D.2 `ctrl+6 t` on the board, Hosts or the agent view gives the
   no-job notice and opens nothing.
-- D.3 Fixture: a selection file for the focused pane id naming a
-  process that is not running, or one running with another start
-  time: the killed-view notice, nothing opens. A live kill does not
-  reach this case where the view is its pane's own program: `kill -9`
-  of the view closes its pane with it and leaves its file behind
-  (#83 review, live), so the live half is a reused pane id: kill the
-  view, then, if herdr gives a new pane that id, press `ctrl+6 t`
-  there (revised: #83 review; the earlier "focus its pane" named a
-  pane that no longer exists).
+- D.3 In context (c), on a job detail, kill the view (`kill -9` its
+  process from another pane), focus its pane, press `ctrl+6 t`: the
+  killed-view notice, nothing opens. There the view is typed into the
+  pane's shell, which outlives it. In (a) and (b) the view is its
+  pane's own program, and `kill -9` closes the pane with it, leaving
+  its file behind (#83 review, live), so there D.3 is a fixture only: a
+  selection file for the focused pane id naming a process that is not
+  running, or one running with another start time; same notice
+  (revised: #83 review).
 - D.4 Fixture: the focused pane's file with mode 0644, owned by
   another login, not parseable, or without the process fields: the
   could-not-be-read notice.
@@ -1327,9 +1328,10 @@ F17 run in each of C4's contexts (a), (b) and (c).
 - D.11 With the account's tab shell pane holding a half-typed line,
   press `ctrl+6 t` on a job of that account: the half-typed line is
   unchanged and nothing was sent to that pane.
-- D.12 Order: kill the view of a job that has since closed, then press
-  `ctrl+6 t` in its pane: the killed-view notice, not the
-  not-open-job one.
+- D.12 Order: in context (c), kill the view of a job that has since
+  closed, then press `ctrl+6 t` in its pane; in (a) and (b), D.3's
+  fixture naming a job that has since closed: the killed-view notice,
+  not the not-open-job one (revised: #83 review, as D.3).
 
 **Until it is built (required now; revised: D ratified).** Job detail
 shows the worktree path alone on its line (C2 section 7). A person can
@@ -1403,23 +1405,39 @@ pane is too short to list them` (built in phase 1, kept): any key still
 closes it, and a taller pane shows the rest.
 
 **Every footer, not the board's alone (required; revised: #83
-review).** The rule above holds for every screen's footer: on a pane
-narrower than the line it stays one line, gives up keys whole from its
-right, and never gives up `? keys`, the only way to the rest. At
-a3931725 no footer does: the board's too is cut from its end
-(`view_render.py` `footer_lines`, `fit(BOARD_KEYS, width)`), as are job
-detail's, the agent view's, the PRs view's and the plans', so `? keys`
-goes first on each. Item D made job detail
-the widest: `↑↓ scroll  prefix+t shell  Esc back  q close  ? keys` is
-52 cells (47 before D) and the account tab's (C4 (c)) `↑↓ scroll  Esc back
-prefix+a harness  prefix+t shell  ? keys` 61 (45 before), and
-`prefix+t` itself halves the view's pane, so the cut is met on the
-press that D exists for. Job detail drops `q close` (overlay) or
-`prefix+a harness` (account tab) first, then `Esc back`, then `↑↓ scroll`,
-then D's key; D's key outlasts the arrows, since the arrows are any
-pane's habit and the footer is the only place outside `?` that says D
-exists. Check: at 40 columns each footer ends in `? keys` and holds no
-key cut short.
+review).** Every screen's footer stays one line on a pane narrower than
+its line and gives up keys whole, never cut short, in its stated order;
+where no order is stated, from its right. Two keys are never given up:
+`? keys`, the only way to the rest, and, in C4's context (c),
+`prefix+a harness`, the only way out of the account tab's pane (C4).
+At a3931725 no footer does this: each is drawn with `fit(keys, width)`,
+which cuts from the end (`view_render.py` `footer_lines` for the board,
+and job detail's, the agent view's, the PRs view's and the plans'), so
+`? keys` goes first on each.
+
+Item D made job detail the widest footer, and `prefix+t` itself halves
+the view's pane, so the cut is met on the press D exists for. Job
+detail in (a) and (b), `↑↓ scroll  prefix+t shell  Esc back  q close  ? keys`
+(52 cells; 47 before D), drops `q close`, then `Esc back`, then
+`↑↓ scroll`, then D's key: D's key outlasts the arrows, since the
+arrows are any pane's habit and the footer is the only place outside
+`?` that says D exists. Job detail in (c),
+`↑↓ scroll  Esc back  prefix+a harness  prefix+t shell  ? keys`
+(61 cells; 45 before D), drops `Esc back`, then `↑↓ scroll`, then D's
+key. The agent view in (c) drops `r refetch` (or, with job rows,
+`Enter open`), then the arrows' key. In (c), under 24 columns, the
+line is `prefix+a  ? keys`: the word goes, the key stays.
+
+Checks, each footer read at the width named (the drop order walked at
+these widths with a scratch script outside the tree):
+- job detail (a) and (b): at 40 `↑↓ scroll  prefix+t shell  ? keys`; at 32
+  `prefix+t shell  ? keys`; at 20 `? keys`.
+- job detail (c): at 40 `prefix+a harness  prefix+t shell  ? keys`;
+  at 30 `prefix+a harness  ? keys`; at 20 `prefix+a  ? keys`.
+- agent view (c): at 40 `↑↓ scroll  prefix+a harness  ? keys`, with
+  job rows `↑↓ job  prefix+a harness  ? keys`.
+- every other footer at 40 and 20: it ends in `? keys`, and every key
+  on it is whole.
 
 **Width (open).** "The current one" is the operator's deck width, which
 I have not measured. Every narrow rule above is a drop order, and its
@@ -2353,8 +2371,9 @@ cause alone is no banner, as section 10's word list says.
 **What was reviewed, and how.** Section 6, D.1-D.12 and F17-F19
 against master a3931725 (#83, head 1a1cb3b6). Three kinds of evidence,
 kept apart:
-- (R) Read: `fleet-deck/job_shell.py`, `fabric_view.py` (`HandOver`,
-  `AgentNav.keys`, `bound_key`), `view_render.py` footers.
+- (R) Read: `fleet-deck/job_shell.py` (`bound_key` among it),
+  `fabric_view.py` (`HandOver`, `AgentNav.keys`), `view_render.py`
+  footers.
 - (T) The tests: `python3 -m unittest test_job_shell test_fabric_view
   test_report_render`, 198 run, OK (9 skipped).
 - (L) Live, as ux-designer-01, not `user`: a private session of the
@@ -2373,8 +2392,9 @@ kept apart:
 | setup | pass | (L) without `ui.toast.delivery` binds nothing and names the setting; with it, says the key is free, and `--write` binds it; reload applied clean |
 | D.1 | pass (stand-in), in C4 contexts (a) from the board and (b) the overlay | (L) a focused split: `job j271 worktree:`, the path alone on the next line, moveto's banner, a prompt in `~/projects`; `cd` to the path lands there. The real path (open job, as `user`) not run |
 | D.2, F19 | pass | (L) on the board and on the agent view: `no job open in this pane: not opened` / `open a job's detail, then press again`; no pane, focus unchanged |
-| D.3 | fixture pass; live half revised | (L) a killed view closes its pane, so D.3's old live step had no pane to press in (revised above); the fixture gives the killed-view notice |
-| D.4, D.9, D.10, D.12 | pass | (T), (R) in the checked order |
+| D.3 | fixture pass; live in (c) not run | (L) in (a) and (b) a killed view closes its pane, so the old live step had no pane to press in there (revised above); the fixture gives the killed-view notice. The live kill in (c), whose shell outlives the view, is owed |
+| D.4, D.9, D.10 | pass | (T), (R) in the checked order |
+| D.12 | (T), (R) | the fixture order; the live step in (c) is owed |
 | D.5 | not-read: pass; not-open: (T) | (L) a real press with jobs unread gives `jobs of ux-designer-01 not read: not opened` / `try again later: <cause>`, remedy first. The unplaced login's body is revised (section 6) |
 | D.6 | (T), and rust-ui-dev-01's (L) | not run here |
 | D.7 | pass, but moveto's refusal not run | (L) `cd /nonexistent; exit` held the pane on `ux-designer-01's shell ended (status 1); Enter closes this pane`; Enter closed it; `exit` closed at once |
@@ -2385,8 +2405,9 @@ kept apart:
 
 **Findings, to rust-ui-dev-01.**
 1. The footer loses `? keys` at the width D's own split gives (section
-   8, "Every footer", now required for every footer). Live: under 52
-   columns on job detail in the overlay, 61 in the account tab.
+   8, "Every footer", now required for every footer). Live (L): in
+   the overlay under 52 columns. Computed (R) from `job_shell_keys`:
+   61 in the account tab, not run there.
 2. The not-open-job notice sends a login no longer placed to the agent
    view; section 6 now proposes `back to the board: <login> is no
    longer placed` for that case (words to language-culture).
@@ -2411,5 +2432,5 @@ is C2's text, now with "with no last value, the line alone".
   columns. It is still alone on its line; whether a mouse copy across
   the wrap gives the path whole, without a line break, is not checked.
 - Still owed as `user` on the real deck: D.1, D.7 (another host's
-  account, moveto's refusal) and D.11, D.1 and F17 in context (c), and the
+  account, moveto's refusal) and D.11, D.1, D.3, D.12 and F17 in context (c), and the
   board snapshot with no `--width` (section 8, j1351).
