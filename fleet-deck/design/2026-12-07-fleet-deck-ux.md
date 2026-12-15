@@ -694,8 +694,8 @@ order:
    time. A fetch of the default branch alone, after the branch was
    pushed from another clone, can leave `not pushed as of <time>`
    wrong at that time; the deck cannot tell it from a true `not
-   pushed`. Likewise, on an account that turned ref logging off
-   (`core.logAllRefUpdates` false), a pushed ref made after the clone
+   pushed`. Likewise, on an account that turned ref logging off after
+   the clone (`core.logAllRefUpdates` false), a pushed ref made later
    has no log and takes the clone's time, from before the branch
    existed: older, as promised, but not a time the line was true at.
 
@@ -979,10 +979,12 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   In the running view, with ten such rows and a pane
   that shows five, the op is asked only for the rows in sight. With one
   reply held back, that row reads `worktree …`, never `clean`, until it
-  is released. (#82 r2, r3) With the third row's reply in sight held
-  back, the other four rows in sight, above and below it, show their
-  canned states before it is released: the deck has not waited on the
-  held row to ask for them, in whatever order it asks (C1).
+  is released. (#82 r2-r4) The deck's asks for the rows in sight are
+  out together, in whatever order it sends them: the canned op answers
+  none of the five until it has received all five asks, and each row
+  then shows its canned state. A deck that waits for one answer before
+  its next ask never sends the second, its rows stay `worktree …`, and
+  the check fails at the 120 s wait (C1).
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
