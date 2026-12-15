@@ -709,7 +709,8 @@ account tabs as before.
   A Working or Delivered row has a dim second line, `branch <name> ·
   worktree <state>`: the state is `clean`, `dirty N changed` (`dirty`
   alone where `changed` is absent or not a positive whole number), or `missing`; `…` while its ask is
-  out, and `?` where the ask failed, was refused or ran out its wait.
+  out, and `?` where the ask failed, was refused or ran out its wait,
+  or where the job's id is not a job id (`j<n>`), so it is never asked.
   `-` is none on record: `branch -` for a job that records no branch,
   `worktree -` for one that records no worktree, which is never asked.
   It has no PR term until jobs and PRs are joined. On a narrow pane the
@@ -718,7 +719,8 @@ account tabs as before.
   `fabric-ctl <login> worktree <jN>` per job row in sight that records a
   worktree, all at once, and asks again once an answer is older than
   fleet.py's `worktrees` TTL, only while the pane is focused. A reading
-  shown with a state counts toward the status line's oldest value.
+  shown with a state counts toward the status line's oldest value, and
+  the row it comes from is asked again with the rows in sight.
 - **Job detail.** Enter on a job row in sight opens its detail in the
   same pane, the nine sections `snapshot job` prints, its title lines
   kept at the top while the sections scroll; its age is that of the two

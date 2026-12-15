@@ -1301,8 +1301,13 @@ class RunningWorktrees(unittest.TestCase):
         self.assertEqual(worktrees.reads("alice")["j1"].reply["state"], "clean", "the last answer stays while out")
         self.take(worktrees, 1)
         self.assertEqual(asked, ["j1", "j1"])
-        # `r` makes the rows shown due again, before their TTL.
+        # `r` makes the rows shown due again, before their TTL; a pane that
+        # rests after the press still asks nothing, and keeps them due
+        # (#87 r3 F6: the focus gate is all that holds a due row back).
         worktrees.refetch("alice")
+        worktrees.want("alice", ["j1"], False)
+        self.assertEqual(asked, ["j1", "j1"], "not focused: a due row is not asked")
+        self.assertTrue(worktrees.asks[("alice", "j1")].due)
         worktrees.want("alice", ["j1"], True)
         self.take(worktrees, 1)
         self.assertEqual(asked, ["j1", "j1", "j1"])
@@ -1459,6 +1464,49 @@ class RunningWorktrees(unittest.TestCase):
                     else:
                         seen.add("out of sight, not counted")
         self.assertEqual(seen, {"in sight, counted", "no fixed point, older kept", "out of sight, not counted"})
+
+    def test_a_row_whose_reading_sets_the_age_is_asked_though_the_second_layout_hides_it(self):
+        # With no fixed point the counted row (j5) is in sight only in the
+        # first layout; it is asked anyway, so the age it sets is refreshed
+        # and the next frame shows a young age with j5 back in sight
+        # (#87 r3 F5).
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.placements["alice"].host = "develop-qzapp-a-long-host-name"
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+        asked = []
+
+        def op(login, job, wait_s):
+            asked.append(job)
+            return fv.vr.WorktreeRead(clean)
+
+        worktrees = fv.Worktrees(self.fleet, self.results, ask=op, clock=lambda: self.now[0],
+                                 wall=lambda: datetime.datetime(2026, 12, 14, 17, 59, 9, tzinfo=utc))
+        for n in range(1, 11):
+            at = "2026-12-14T17:49:10Z" if n == 5 else "2026-12-14T17:59:09Z"
+            answered = -600.0 if n == 5 else self.now[0]
+            worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(clean, at=at),
+                                                                answered, out=False)
+        worktrees.tokens = 10
+        width, height = 56, 26
+        rows = self.draw(worktrees, height=height, width=width)
+        drawn = [self.nav.rows[i][1] for i in self.nav.drawn()]
+        # The case itself: the old age is drawn and its row is not in sight.
+        self.assertIn("10 min ago", " ".join(rows[:3]))
+        self.assertNotIn("j5", drawn)
+        self.assertIn("j5", self.nav.counted)
+        self.assertIn("j5", asked, "the row that set the age is asked")
+        self.assertNotIn("j6", asked, "never a row neither drawn nor counted")
+        self.take(worktrees, len(asked))
+        rows = self.draw(worktrees, height=height, width=width)
+        self.assertNotIn("10 min ago", " ".join(rows[:3]))
+        self.assertIn("j5", [self.nav.rows[i][1] for i in self.nav.drawn()])
 
     def test_job_detail_counts_its_one_reading(self):
         import datetime

@@ -844,6 +844,11 @@ class AgentNav:
     # Going back reveals the row that was opened: it may have moved
     # section while its detail was shown (F12 with F10).
     reveal_next: bool = False
+    # The job rows whose worktree readings the status line's age was told
+    # from, as agent_screen last counted them: on a pane with no fixed
+    # point they are in sight only in the first layout, and are asked with
+    # the rows drawn, or the age they set would never be refreshed.
+    counted: list[str] = field(default_factory=list)
 
     @property
     def detail(self) -> str | None:
@@ -1232,7 +1237,12 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
     # fixed point (the younger age's shorter title shows the row again), and
     # the older age is kept: it claims less than is known, where the
     # younger one would name an age younger than a value the pane can show.
+    # The rows counted are asked as well as the rows drawn (ask_shown), so
+    # a reading that sets the age from a row the second layout hides is
+    # still refreshed: once fresh it no longer lengthens the title, and the
+    # next frame finds the fixed point (#87 r3 F5).
     in_sight = asked_jobs(a.sections.get("jobs"), [agent_nav.rows[i][1] for i in agent_nav.drawn()])
+    agent_nav.counted = in_sight
     counted = vr.with_readings(st, [reads.get(job) for job in in_sight])
     return lines if counted is st else draw(counted)
 
@@ -1240,15 +1250,17 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
 def ask_shown(agent_nav: AgentNav, view: View, store: Store, worktrees: Worktrees, focused: bool | None) -> None:
     """Ask the `worktree` op for what the agent pane shows, after it is laid
     out: an open job's detail asks for its job; the agent view for the job
-    rows in sight, all at once (C1). A row out of sight is not asked: the
-    op answers one job per ask (section 9, Q-P9)."""
+    rows in sight, all at once (C1), and the rows whose readings set the
+    status line's age. A row out of sight is not asked otherwise: the op
+    answers one job per ask (section 9, Q-P9)."""
     if agent_nav.help:
         return
     jobs_rec = store.get("jobs", view.agent)
     if agent_nav.depth:
         ids = [agent_nav.detail] if agent_nav.detail else []
     else:
-        ids = [agent_nav.rows[i][1] for i in agent_nav.drawn()]
+        drawn = [agent_nav.rows[i][1] for i in agent_nav.drawn()]
+        ids = drawn + [job for job in agent_nav.counted if job not in drawn]
     worktrees.want(view.agent, asked_jobs(jobs_rec, ids), focused)
 
 
