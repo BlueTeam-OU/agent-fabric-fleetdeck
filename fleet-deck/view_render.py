@@ -16,7 +16,7 @@ from __future__ import annotations
 import datetime
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 Seg = tuple[str, str]
 Line = list[Seg]
@@ -1646,6 +1646,9 @@ class WorktreeRead:
     None in its place is `…`."""
     reply: object = None
     why: str | None = None
+    # When the answer came, by the wall clock, as a record's `at`: a reading
+    # drawn is a value on screen, and the status line names the oldest's age.
+    at: str | None = None
 
 
 WORKTREE_STATES = ("clean", "dirty", "missing")
@@ -1694,6 +1697,15 @@ def worktree_answer(read: WorktreeRead) -> tuple[dict | None, str | None]:
     if reply.get("state") not in WORKTREE_STATES:
         return None, f"the worktree op's state {str(reply.get('state'))!r} is not one the deck knows"
     return reply, None
+
+
+def with_readings(st: Status, reads) -> Status:
+    """The status with the worktree readings drawn counted toward its
+    oldest value (spec C1, revised j329): only one that shows a state. A
+    `?`, `…` or `-` shows no value, so its time says nothing of one."""
+    stamps = [r.at for r in reads if r is not None and r.at and worktree_answer(r)[0] is not None]
+    oldest = oldest_at([{"at": st.oldest}] + [{"at": at} for at in stamps])
+    return st if oldest == st.oldest else replace(st, oldest=oldest)
 
 
 def changed_count(reply: dict) -> int | None:

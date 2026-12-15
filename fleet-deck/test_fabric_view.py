@@ -1363,6 +1363,74 @@ class RunningWorktrees(unittest.TestCase):
         self.assertIn("        branch b · worktree -", rows)
         self.assertEqual(fv.asked_jobs(self.store.get("jobs", "alice"), ["j1", "j2", "j3"]), [])
 
+    def test_c1b_oldest_value_counts_the_readings_in_sight_with_a_state(self):
+        # Spec C.1b (j329): sections read 10 s ago; in sight, j1 shows a
+        # reading answered 70 s ago (its re-ask held out) and j2 a `?` from
+        # 5 min ago; j9, out of sight, keeps one answered 10 min ago.
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 10)])
+        asked = []
+
+        def ask(login, job, wait_s):
+            asked.append(job)
+            self.release.wait(10)
+            return fv.vr.WorktreeRead(why="released")
+
+        worktrees = self.worktrees(ask)
+        clean = {"status": "ok", "state": "clean"}
+        worktrees.asks[("alice", "j1")] = fv.WorktreeAsk(1, 0.0, fv.vr.WorktreeRead(clean, at="2026-12-14T17:58:00Z"),
+                                                         -70.0, out=True)
+        worktrees.asks[("alice", "j2")] = fv.WorktreeAsk(2, -330.0, fv.vr.WorktreeRead(
+            why="no answer within 30 s", at="2026-12-14T17:54:10Z"), -300.0, out=False)
+        worktrees.asks[("alice", "j9")] = fv.WorktreeAsk(3, -600.0, fv.vr.WorktreeRead(
+            clean, at="2026-12-14T17:49:10Z"), -600.0, out=False)
+        worktrees.tokens = 3
+        rows = self.draw(worktrees, height=20)
+        self.assertNotIn("j9", [self.nav.rows[i][1] for i in self.nav.drawn()], "j9 is out of sight")
+        self.assertIn("j2", [self.nav.rows[i][1] for i in self.nav.drawn()])
+        self.assertTrue(rows[0].endswith("· live · oldest value 1 min ago"), rows[0])
+        # `r` makes the answered rows due; it does not age their readings.
+        worktrees.refetch("alice")
+        rows = self.draw(worktrees, height=20)
+        self.assertTrue(rows[0].endswith("· live · oldest value 1 min ago"), rows[0])
+        self.assertIn("j2", asked, "the due row in sight is asked again")
+        self.assertNotIn("j9", asked, "never the one out of sight")
+        self.assertTrue(worktrees.asks[("alice", "j9")].due)
+        self.assertEqual(worktrees.asks[("alice", "j9")].answered, -600.0)
+
+    def test_job_detail_counts_its_one_reading(self):
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
+                        "worktree": "/w"}])
+        worktrees = self.worktrees(lambda *a: fv.vr.WorktreeRead(why="x"))
+        worktrees.asks[("alice", "j1")] = fv.WorktreeAsk(1, -90.0, fv.vr.WorktreeRead(
+            {"status": "ok", "state": "clean"}, at="2026-12-14T17:57:40Z"), -90.0, out=False)
+        self.nav.depth.append(fv.Level(fv.JOB, "j1"))
+        rows = self.draw(worktrees)
+        self.assertIn("oldest value 1 min ago", rows[0])
+
+    def test_an_answer_carries_the_wall_clock_it_came_at(self):
+        import datetime
+        import queue
+        results = queue.Queue()
+        w = fv.Worktrees(self.fleet, results, ask=lambda *a: fv.vr.WorktreeRead({"status": "ok", "state": "clean"}),
+                         clock=lambda: 0.0,
+                         wall=lambda: datetime.datetime(2026, 12, 14, 18, 0, 5, tzinfo=datetime.timezone.utc))
+        w.want("alice", ["j1"], True)
+        w.take(results.get(timeout=5))
+        self.assertEqual(w.reads("alice")["j1"].at, "2026-12-14T18:00:05Z")
+
     def test_a_job_id_that_is_no_job_id_is_never_asked_and_reads_none(self):
         # Another account's jobs op copies `id` through unchecked: a list or
         # an object once crashed the pane, and `-x` would reach fabric-ctl's

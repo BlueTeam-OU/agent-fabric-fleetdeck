@@ -1916,6 +1916,18 @@ class JobSelection(unittest.TestCase):
             self.assertEqual(vr.worktree_term(j, None), vr.NONE)
         self.assertEqual(vr.job_id({"id": "j403"}), "j403")
 
+    def test_a_reading_with_a_state_counts_toward_the_oldest_value(self):
+        st = status(oldest="2026-12-07T12:00:00Z")
+        clean = {"status": "ok", "state": "clean"}
+        old = vr.WorktreeRead(clean, at="2026-12-07T11:58:30Z")
+        self.assertEqual(vr.with_readings(st, [old]).oldest, "2026-12-07T11:58:30Z", "90 s older than the sections")
+        self.assertIs(vr.with_readings(st, [vr.WorktreeRead(clean, at="2026-12-07T12:00:05Z")]), st)
+        for shows_none in (None, vr.WorktreeRead(why="no answer within 30 s", at="2026-12-07T11:00:00Z"),
+                           vr.WorktreeRead({"status": "ok", "state": "odd"}, at="2026-12-07T11:00:00Z"),
+                           vr.WorktreeRead(clean)):
+            self.assertIs(vr.with_readings(st, [shows_none]), st, shows_none)
+        self.assertEqual(vr.with_readings(status(oldest=None), [old]).oldest, "2026-12-07T11:58:30Z")
+
     def test_c1b_the_second_line_at_each_width_keeps_the_branchs_end(self):
         job = {"id": "j1", "branch": C1B_BRANCH, "worktree": "/w"}
         read = vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": 3})
