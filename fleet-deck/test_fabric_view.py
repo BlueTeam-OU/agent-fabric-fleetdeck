@@ -1251,19 +1251,19 @@ class RunningWorktrees(unittest.TestCase):
                          "the rows in sight, and only those, all asked by the one look")
         with cond:
             self.assertTrue(cond.wait_for(lambda: len(received) >= 5, timeout=5), received)
-        self.assertTrue(all("worktree … " in r for r in rows if r.startswith("        branch ")), rows)
+        self.assertTrue(all(r.endswith(" · worktree …") for r in rows if r.startswith("        branch ")), rows)
         self.take(worktrees, 4)
         self.now[0] = self.W - 10
         rows = self.draw(worktrees, height)
         seconds = [r for r in rows if r.startswith("        branch ")]
-        self.assertEqual(seconds, ["        branch b1 · worktree clean · PR -",
-                                   "        branch b2 · worktree dirty 2 changed · PR -",
-                                   "        branch b3 · worktree … · PR -",
-                                   "        branch b4 · worktree clean · PR -",
-                                   "        branch b5 · worktree clean · PR -"])
+        self.assertEqual(seconds, ["        branch b1 · worktree clean",
+                                   "        branch b2 · worktree dirty 2 changed",
+                                   "        branch b3 · worktree …",
+                                   "        branch b4 · worktree clean",
+                                   "        branch b5 · worktree clean"])
         self.now[0] = self.W + 30
         rows = self.draw(worktrees, height)
-        self.assertIn("        branch b3 · worktree ? · PR -", rows)
+        self.assertIn("        branch b3 · worktree ?", rows)
         self.assertFalse(any("worktree clean" in r for r in rows if r.startswith("        branch b3")))
         self.assertEqual(sorted(set(received), key=lambda j: int(j[1:])), in_sight,
                          "no row out of sight was ever asked")
@@ -1360,7 +1360,7 @@ class RunningWorktrees(unittest.TestCase):
         worktrees = self.worktrees(lambda login, job, wait_s: asked.append(job))
         rows = self.draw(worktrees)
         self.assertEqual(asked, [])
-        self.assertIn("        branch b · worktree - · PR -", rows)
+        self.assertIn("        branch b · worktree -", rows)
         self.assertEqual(fv.asked_jobs(self.store.get("jobs", "alice"), ["j1", "j2", "j3"]), [])
 
 

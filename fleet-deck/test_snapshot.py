@@ -208,13 +208,26 @@ class WorktreeSnapshots(unittest.TestCase):
         self.assertGreaterEqual(took, wait, "the unanswered row was waited for until its W")
         self.assertLess(took, 5.0, "and no longer: the snapshot's own wait was 10 s")
 
+    def test_c1b_snapshot_agent_second_line_at_each_width(self):
+        from test_view_render import C1B_BRANCH, C1B_LINES
+        jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": C1B_BRANCH,
+                 "worktree": "/w"}]
+        fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
+                                              {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=2.0)
+        for width, want in C1B_LINES.items():
+            with self.subTest(width=width):
+                self.op = CannedWorktreeOp({"j1": {"status": "ok", "state": "dirty", "changed": 3}})
+                rows = snap(fleet, "agent", "rust-ui-dev-02", width=width, ask=self.op)
+                self.assertIn(want, rows)
+                self.assertFalse([r for r in rows if "PR -" in r])
+
     def test_a_row_still_out_when_the_snapshot_wait_ends_reads_unread(self):
         jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
         self.op = CannedWorktreeOp({})
         fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
                                               {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=30.0)
         rows = snap(fleet, "agent", "rust-ui-dev-02", width=120, wait_s=0.5, ask=self.op)
-        self.assertIn("        branch b · worktree … · PR -", rows)
+        self.assertIn("        branch b · worktree …", rows)
 
     def test_no_worktrees_section_in_fleet_py_falls_back_to_c2s_wait(self):
         import queue

@@ -1705,31 +1705,57 @@ def worktree_term(job: dict, read: WorktreeRead | None) -> str:
     return reply["state"]
 
 
-# A cut branch keeps at least this much of its name before a term goes
-# whole instead: C1's own example cuts a long branch and keeps the rest.
+# A cut branch keeps at least this many cells, its `…` counted, before the
+# worktree term goes whole instead (spec C1, revised j329).
 BRANCH_LEAST = 16
 JOB_MORE_INDENT = " " * 8
 
 
+def take_end(text: str, width: int) -> str:
+    """The longest suffix of `text` that fits `width` cells."""
+    out, used = [], 0
+    for c in reversed(text):
+        w = char_cells(c)
+        if used + w > width:
+            break
+        out.append(c)
+        used += w
+    return "".join(reversed(out))
+
+
+def fit_end(text: str, width: int) -> str:
+    """Clean, then cut to `width` cells from the front, marking the cut:
+    the end is what tells apart names that share a start."""
+    text = clean(text)
+    if width <= 0:
+        return ""
+    if cells(text) <= width:
+        return text
+    return "…" + take_end(text, width - 1)
+
+
 def job_more_line(j: dict, read: WorktreeRead | None, width: int, ascii_only: bool = False) -> Line:
-    """C1's DIM second line of a Working or Delivered job row: branch,
-    worktree and PR. No job ↔ PR join is made yet (spec Q-P4), so the PR
-    term is `-` until one is. On a narrow pane the terms go whole from the
-    end, PR then worktree, and the line then ends ` · …` where they were;
-    the branch is cut first, down to BRANCH_LEAST cells, as long as that
-    keeps the others whole."""
+    """C1's DIM second line of a Working or Delivered job row: branch and
+    worktree. It has no PR term until jobs and PRs are joined (spec Q-P4):
+    on this line `-` means none on record, which a job with a PR has not.
+
+    On a narrow pane the branch is cut first, down to BRANCH_LEAST cells,
+    while the worktree term stays whole; then that term goes and the line
+    ends ` · …`. The cut keeps the branch's end: every branch of one agent
+    starts with the same `<host>/<login>/`, which the title already names,
+    so a kept start would tell no two rows apart. Narrower still, the line
+    is the branch's end alone, fitted here so fit_line never cuts it from
+    the end."""
     j_ = sep(ascii_only)
     branch = clean(recorded(j.get("branch")) or NONE)
-    rest = [f"worktree {worktree_term(j, read)}", f"PR {NONE}"]
-    for keep in range(len(rest), -1, -1):
-        tail = "".join(j_ + t for t in rest[:keep]) + ("" if keep == len(rest) else j_ + UNREAD)
-        room = width - cells(JOB_MORE_INDENT) - cells("branch ") - cells(tail)
+    head = JOB_MORE_INDENT + "branch "
+    for tail in (j_ + f"worktree {worktree_term(j, read)}", j_ + UNREAD):
+        room = width - cells(head) - cells(tail)
         if cells(branch) <= room:
-            return [(JOB_MORE_INDENT + "branch " + branch + tail, DIM)]
-        if room >= min(BRANCH_LEAST, cells(branch)):
-            return [(JOB_MORE_INDENT + "branch " + fit(branch, room) + tail, DIM)]
-    # Narrower than the branch's least: the line is cut, and fit_line marks it.
-    return [(JOB_MORE_INDENT + "branch " + branch, DIM)]
+            return [(head + branch + tail, DIM)]
+        if room >= BRANCH_LEAST:
+            return [(head + fit_end(branch, room) + tail, DIM)]
+    return [(head + fit_end(branch, width - cells(head)), DIM)]
 
 
 def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, ascii_only: bool = False,
