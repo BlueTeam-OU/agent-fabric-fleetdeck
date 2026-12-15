@@ -1,0 +1,280 @@
+"""Item D (spec section 6): the hand-over, the action's checks in order,
+the notices, and the pane's lines. Fixtures stand in for herdr, fleet.py
+and /proc; what they prove is the action's logic, not herdr's or moveto's."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+import job_shell as js
+
+PANE = "w1-3"
+MY_START = js.process_start(os.getpid())
+
+
+def jobs_rec(*jobs, status="ok"):
+    return {"status": status, "data": {"jobs": {"jobs": list(jobs)}}, "why": None}
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.chmod(self.tmp.name, 0o700)
+        self.env = {"XDG_RUNTIME_DIR": self.tmp.name, "HERDR_PANE_ID": PANE,
+                    "HERDR_BIN_PATH": "/x/herdr", "HERDR_PLUGIN_ID": "fabric.fleet",
+                    "HERDR_PLUGIN_CONTEXT_JSON": json.dumps({"focused_pane_id": PANE})}
+        self.calls: list[list[str]] = []
+        self.split_rc = 0
+        self.reads: list[str] = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def path(self):
+        return os.path.join(self.tmp.name, "fabric-fleet", "selection", f"{PANE}.json")
+
+    def load(self):
+        with open(self.path()) as f:
+            return json.load(f)
+
+    def write_raw(self, doc, mode=0o600):
+        os.makedirs(os.path.dirname(self.path()), mode=0o700, exist_ok=True)
+        with open(self.path(), "w") as f:
+            f.write(doc if isinstance(doc, str) else json.dumps(doc))
+        os.chmod(self.path(), mode)
+
+    def run_cmd(self, argv):
+        self.calls.append(argv)
+        rc = self.split_rc if "pane" in argv else 0
+        return subprocess.CompletedProcess(argv, rc, "", "pane too small" if rc else "")
+
+    def press(self, jobs=None, placed=("ab",), start_of=js.process_start):
+        def read(login):
+            self.reads.append(login)
+            return jobs
+        return js.action(self.env, lambda l: l in placed, read, self.run_cmd, start_of)
+
+    def notice_shown(self):
+        shown = [c for c in self.calls if c[1:3] == ["notification", "show"]]
+        self.assertEqual(len(shown), 1, self.calls)
+        return shown[0][shown[0].index("--title") + 1], shown[0][shown[0].index("--body") + 1]
+
+    def assert_nothing_opened(self):
+        self.assertFalse([c for c in self.calls if c[1:4] == ["plugin", "pane", "open"]])
+
+
+class HandOver(Fixture):
+    def test_the_view_writes_a_private_file_naming_itself(self):
+        self.assertTrue(js.write_selection(self.env, "ab", "j7"))
+        st = os.stat(self.path())
+        self.assertEqual(st.st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(os.path.dirname(self.path())).st_mode & 0o777, 0o700)
+        doc = self.load()
+        self.assertEqual((doc["login"], doc["job"], doc["pid"], doc["start"]), ("ab", "j7", os.getpid(), MY_START))
+        self.assertTrue(doc["written_at"].endswith("Z"))
+
+    def test_remove_takes_only_its_own_file(self):
+        js.write_selection(self.env, "ab", "j7", pid=os.getpid())
+        js.remove_selection(self.env, pid=os.getpid() + 1)
+        self.assertTrue(os.path.exists(self.path()))
+        js.remove_selection(self.env)
+        self.assertFalse(os.path.exists(self.path()))
+
+    def test_a_pane_id_that_would_leave_the_directory_names_no_file(self):
+        self.env["HERDR_PANE_ID"] = "../x"
+        self.assertFalse(js.write_selection(self.env, "ab", "j7"))
+        self.assertEqual(js.read_selection(self.env, "../x").case, js.NO_FILE)
+
+
+class Order(Fixture):
+    """Each case of section 6 and the first-that-holds order (D.2-D.5,
+    D.9, D.12)."""
+
+    def test_d2_no_file_gives_the_no_job_notice(self):
+        o = self.press()
+        self.assertEqual(o.case, js.NO_FILE)
+        self.assertEqual(self.notice_shown(), ("no job open in this pane: not opened",
+                                               "open a job's detail, then press again"))
+        self.assert_nothing_opened()
+        self.assertEqual(self.reads, [])
+
+    def test_no_focused_pane_is_no_file(self):
+        self.env["HERDR_PLUGIN_CONTEXT_JSON"] = "{}"
+        self.assertEqual(self.press().case, js.NO_FILE)
+
+    def test_d4_mode_owner_parse_and_fields_are_could_not_be_read(self):
+        good = {"login": "ab", "job": "j7", "written_at": "x", "pid": os.getpid(), "start": MY_START}
+        for doc, mode in ((good, 0o644), ("{not json", 0o600), ({**good, "pid": None}, 0o600),
+                          ({k: v for k, v in good.items() if k != "start"}, 0o600),
+                          ({**good, "pid": True}, 0o600)):
+            with self.subTest(doc=doc, mode=oct(mode)):
+                self.calls.clear()
+                self.write_raw(doc, mode)
+                self.assertEqual(self.press(jobs_rec({"id": "j7"})).case, js.UNREADABLE)
+                self.assertEqual(self.notice_shown()[0], "this pane's job could not be read: not opened")
+                self.assert_nothing_opened()
+
+    def test_d4_a_link_is_not_followed(self):
+        os.makedirs(os.path.dirname(self.path()), mode=0o700)
+        target = os.path.join(self.tmp.name, "t.json")
+        with open(target, "w") as f:
+            json.dump({"login": "ab", "job": "j7", "written_at": "x", "pid": os.getpid(), "start": MY_START}, f)
+        os.chmod(target, 0o600)
+        os.symlink(target, self.path())
+        self.assertEqual(self.press(jobs_rec({"id": "j7"})).case, js.UNREADABLE)
+
+    def test_d4_a_directory_open_to_others_is_not_as_the_view_keeps_it(self):
+        js.write_selection(self.env, "ab", "j7")
+        os.chmod(os.path.dirname(self.path()), 0o755)
+        self.assertEqual(self.press(jobs_rec({"id": "j7"})).case, js.UNREADABLE)
+
+    def test_d3_a_process_not_running_or_with_another_start_is_no_view(self):
+        js.write_selection(self.env, "ab", "j7")
+        for start_of in (lambda pid: None, lambda pid: "1"):
+            with self.subTest():
+                self.calls.clear()
+                self.assertEqual(self.press(jobs_rec({"id": "j7"}), start_of=start_of).case, js.NO_VIEW)
+                self.assertEqual(self.notice_shown(), ("no job view runs in this pane: not opened",
+                                                       "open a job's detail, then press again"))
+                self.assertEqual(self.reads, [])
+
+    def test_d12_a_killed_view_of_a_closed_job_is_no_view_first(self):
+        js.write_selection(self.env, "ab", "j7")
+        self.assertEqual(self.press(jobs_rec(), start_of=lambda pid: None).case, js.NO_VIEW)
+
+    def test_d5_jobs_not_read_says_the_cause_after_the_remedy(self):
+        js.write_selection(self.env, "ab", "j7")
+        cause = "fabric-ctl: control agent of ab did not answer " + "x" * 300
+        o = self.press({"status": "failed", "why": cause})
+        self.assertEqual(o.case, js.NOT_READ)
+        title, body = self.notice_shown()
+        self.assertEqual(title, "jobs of ab not read: not opened")
+        self.assertTrue(body.startswith("try again later: "))
+        self.assertIn("did not answer", body)
+
+    def test_d5_a_stale_answer_is_not_read_now(self):
+        js.write_selection(self.env, "ab", "j7")
+        self.assertEqual(self.press(jobs_rec({"id": "j7"}, status="stale")).case, js.NOT_READ)
+
+    def test_d5_a_closed_job_and_an_unplaced_login_are_not_open_jobs(self):
+        js.write_selection(self.env, "ab", "j7")
+        for jobs in (jobs_rec({"id": "j8"}), jobs_rec({"id": "j7", "state": "done"})):
+            with self.subTest(jobs=jobs):
+                self.calls.clear()
+                self.assertEqual(self.press(jobs).case, js.NOT_LISTED)
+                self.assertEqual(self.notice_shown(), ("ab j7 is not an open job: not opened",
+                                                       "back to the agent view"))
+        self.reads.clear()
+        self.calls.clear()
+        self.assertEqual(self.press(jobs_rec({"id": "j7"}), placed=()).case, js.NOT_LISTED)
+        self.assertEqual(self.reads, [], "no read is attempted for a login no longer placed")
+
+    def test_d9_a_day_old_file_of_a_running_view_opens(self):
+        js.write_selection(self.env, "ab", "j7")
+        doc = self.load()
+        doc["written_at"] = "2026-12-13T00:00:00Z"
+        self.write_raw(doc)
+        self.assertEqual(self.press(jobs_rec({"id": "j7", "worktree": "/w"})).case, js.OPENED)
+
+
+class Opening(Fixture):
+    def test_d1_a_split_beside_the_focused_pane_with_the_path_from_the_jobs_data(self):
+        js.write_selection(self.env, "ab", "j7")
+        self.assertEqual(self.press(jobs_rec({"id": "j7", "worktree": "/home/ab/projects/w t"})).case, js.OPENED)
+        (argv,) = self.calls
+        self.assertEqual(argv[:12], ["/x/herdr", "plugin", "pane", "open", "--plugin", "fabric.fleet",
+                                     "--entrypoint", "shell", "--placement", "split", "--target-pane", PANE])
+        self.assertIn("--focus", argv)
+        envs = [argv[i + 1] for i, a in enumerate(argv) if a == "--env"]
+        self.assertEqual(envs, ["FABRIC_SHELL_ACCOUNT=ab", "FABRIC_SHELL_JOB=j7",
+                                "FABRIC_SHELL_WORKTREE=/home/ab/projects/w t"])
+
+    def test_d6_absent_and_null_worktree_still_open(self):
+        js.write_selection(self.env, "ab", "j7")
+        for job, why in (({"id": "j7"}, "absent"), ({"id": "j7", "worktree": None}, "none"),
+                         ({"id": "j7", "worktree": " "}, "none")):
+            with self.subTest(job=job):
+                self.calls.clear()
+                o = self.press(jobs_rec(job))
+                self.assertEqual((o.case, o.no_path), (js.OPENED, why))
+                self.assertIn(f"FABRIC_SHELL_NO_WORKTREE={why}", self.calls[0])
+
+    def test_a_failed_split_has_its_own_notice_with_herdr_error_after_the_remedy(self):
+        js.write_selection(self.env, "ab", "j7")
+        self.split_rc = 1
+        self.assertEqual(self.press(jobs_rec({"id": "j7", "worktree": "/w"})).case, js.SPLIT_FAILED)
+        self.assertEqual(self.notice_shown(), ("herdr could not split this pane: not opened",
+                                               "make room, then press again: pane too small"))
+
+    def test_the_file_path_is_never_trusted(self):
+        js.write_selection(self.env, "ab", "j7")
+        doc = self.load()
+        doc["worktree"] = "/evil"
+        self.write_raw(doc)
+        self.press(jobs_rec({"id": "j7", "worktree": "/good"}))
+        self.assertIn("FABRIC_SHELL_WORKTREE=/good", self.calls[0])
+
+
+class Notices(unittest.TestCase):
+    def test_d8_titles_fit_80_with_a_25_character_login_and_the_remedy_leads(self):
+        login = "a" * 25
+        for case in (js.NO_FILE, js.UNREADABLE, js.NO_VIEW, js.NOT_READ, js.NOT_LISTED, js.SPLIT_FAILED):
+            title, body = js.notice(js.Outcome(case, login, "j123456789", detail="c" * 300))
+            self.assertLessEqual(len(title), js.TITLE_MAX, title)
+            remedy = body.split(":")[0]
+            self.assertLessEqual(len(remedy), js.BODY_MAX)
+            self.assertTrue(body.startswith(remedy))
+
+
+class Pane(unittest.TestCase):
+    def run_pane(self, env, status):
+        out, called = io.StringIO(), []
+
+        def call(argv):
+            called.append(argv)
+            return status
+        rc = js.pane_main(env, out, io.StringIO("\n"), call)
+        return rc, out.getvalue().splitlines(), called
+
+    def test_d1_the_path_alone_on_its_line_then_moveto_the_account(self):
+        rc, lines, called = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                           "FABRIC_SHELL_WORKTREE": "/home/ab/projects/x"}, 0)
+        self.assertEqual((rc, lines), (0, ["job j7 worktree:", "/home/ab/projects/x"]))
+        self.assertEqual(called[0][1:], ["ab"])
+        self.assertTrue(called[0][0].endswith("moveto"))
+
+    def test_d6_why_there_is_no_path(self):
+        _, absent, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                      "FABRIC_SHELL_NO_WORKTREE": "absent"}, 0)
+        self.assertEqual(absent, ["job j7: worktree path not sent yet; `fabric-jobs show j7` gives it"])
+        _, none, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                    "FABRIC_SHELL_NO_WORKTREE": "none"}, 0)
+        self.assertEqual(none, ["job j7 has no worktree on record"])
+
+    def test_d7_a_non_zero_end_holds_the_pane_with_its_status(self):
+        rc, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                      "FABRIC_SHELL_WORKTREE": "/w"}, 1)
+        self.assertEqual(rc, 1)
+        self.assertEqual(lines[-1], "ab's shell ended (status 1); Enter closes this pane")
+        rc, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                      "FABRIC_SHELL_WORKTREE": "/w"}, -9)
+        self.assertEqual(lines[-1], "ab's shell ended (status 137); Enter closes this pane")
+
+    def test_d10_escapes_in_the_path_are_neutralised(self):
+        _, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                     "FABRIC_SHELL_WORKTREE": "/w/\x1b]0;pwn\x07a\x01b‮c"}, 0)
+        self.assertFalse(any(ord(c) < 32 or c == "‮" for c in lines[1]), repr(lines[1]))
+
+    def test_an_account_that_is_not_a_login_runs_nothing(self):
+        rc, lines, called = self.run_pane({"FABRIC_SHELL_ACCOUNT": "-x; rm", "FABRIC_SHELL_JOB": "j7"}, 0)
+        self.assertEqual(called, [])
+        self.assertNotEqual(rc, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
