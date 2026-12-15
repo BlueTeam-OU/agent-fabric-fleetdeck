@@ -616,10 +616,11 @@ class AgentNav:
     # (F11), and one id in two lists marks one row only.
     job: str | None = None
     index: int = 0
-    # Until the person moves it, the selection is the first row whatever
-    # arrives first: closed jobs read before open ones would otherwise
-    # pin it to a closed row (F9).
-    moved: bool = False
+    # F9's first-open default holds until the open jobs list has answered
+    # or the person has moved: closed jobs read first would otherwise pin
+    # it to a closed row. Ended any earlier, it would stop F10 following
+    # a job the person never moved to.
+    settled: bool = False
     # C4's depth: the screens opened over the agent view, innermost last.
     # Each keeps its own scroll, and the agent view's stays as it was.
     depth: list[Level] = field(default_factory=list)
@@ -632,14 +633,16 @@ class AgentNav:
         """The job whose detail is shown, if that is the screen."""
         return self.depth[-1].ident if self.depth and self.depth[-1].kind == JOB else None
 
-    def place(self, rows: list[tuple[int, str]], room: int, length: int) -> None:
+    def place(self, rows: list[tuple[int, str]], room: int, length: int, open_read: bool = True) -> None:
+        """The job rows as laid out; `open_read` says the open jobs list
+        has answered, so the rows are as many as there will be."""
         self.rows, self.room, self.length = rows, max(1, room), length
         ids = [job for _, job in rows]
         if not ids:
             self.job = None
             return
-        if not self.moved:
-            self.index = 0
+        if not self.settled:
+            self.index, self.settled = 0, open_read
         elif not (self.index < len(ids) and ids[self.index] == self.job):
             self.index = ids.index(self.job) if self.job in ids else min(self.index, len(ids) - 1)
         self.job = ids[self.index]
@@ -674,14 +677,14 @@ class AgentNav:
         if self.job is not None and self.index in sight:
             nxt = self.index + d
             if 0 <= nxt < len(self.rows):
-                self.index, self.job, self.moved = nxt, self.rows[nxt][1], True
+                self.index, self.job, self.settled = nxt, self.rows[nxt][1], True
                 self.reveal()
                 return
             # Past the first or the last job row, a line: what lies above
             # and below the job sections stays a key away.
         elif sight:
             self.index = sight[0] if d > 0 else sight[-1]
-            self.job, self.moved = self.rows[self.index][1], True
+            self.job, self.settled = self.rows[self.index][1], True
             return
         self.scroll = max(0, min(self.scroll + d, self.last_scroll()))
 
@@ -714,7 +717,7 @@ class AgentNav:
             # key has scrolled away would open a job not on screen.
             if self.job is not None and self.index in self.in_sight():
                 self.depth.append(Level(JOB, self.job))
-                self.moved = True
+                self.settled = True
             return None
         # A page key scrolls and leaves the selection where it is (R3), so
         # it may leave it out of sight.
@@ -728,7 +731,7 @@ class AgentNav:
         if ev in (ESCAPE, BACK):
             level = self.depth.pop()
             if level.kind == JOB and not self.depth:
-                self.job, self.moved, self.reveal_next = level.ident, True, True
+                self.job, self.settled, self.reveal_next = level.ident, True, True
             return None
         if ev in ("q", "Q"):
             return None if self.context == IN_TAB else QUIT
@@ -949,7 +952,7 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
         return lines
     layout = vr.agent_layout(a, samples, status(view, [a], focused, store), width, height, ascii_only)
     # Placed before it is drawn: the row marked is the one a key acts on.
-    agent_nav.place(layout.jobs, layout.room, len(layout.body))
+    agent_nav.place(layout.jobs, layout.room, len(layout.body), vr.ok_data(a.sections.get("jobs")) is not None)
     lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
                                               agent_nav.keys(), width, height)
     return lines

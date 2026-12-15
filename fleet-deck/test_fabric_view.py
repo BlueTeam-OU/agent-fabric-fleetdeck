@@ -888,8 +888,13 @@ class JobRows(unittest.TestCase):
         self.assertEqual((nav.job, nav.selected_row()), ("j1", 2))
         # Closed jobs read first, open ones after: still the first row (F9).
         nav = fv.AgentNav(fv.FROM_BOARD)
-        nav.place([(30, "j9")], 10, 60)
+        nav.place([(30, "j9")], 10, 60, open_read=False)
         nav.place([(2, "j1"), (30, "j9")], 10, 60)
+        self.assertEqual(nav.job, "j1")
+        # Once the open list has answered, the first row is a selection
+        # like any: F10 follows it though the person never moved.
+        nav = placed()
+        nav.place([(2, "j2"), (3, "j3"), (7, "j1"), (12, "j4"), (30, "j9")], 10, 60)
         self.assertEqual(nav.job, "j1")
 
     def test_no_job_row_no_selection_and_the_arrows_scroll(self):
@@ -1111,6 +1116,16 @@ class AgentScreen(unittest.TestCase):
         self.nav.key("?", 10)
         self.nav.key(fv.ESCAPE, 10)
         self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j40 ")
+
+    def test_closed_jobs_read_first_leave_the_first_open_row_selected(self):
+        from test_view_render import JOBS
+        store = fv.Store()
+        store.put("closed_jobs", self.store.records["closed_jobs"])
+        self.store = store
+        self.view.store = store
+        self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j39 ")
+        store.put("jobs", {"alice": JOBS})
+        self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j34 ")
 
     def test_job_detail_scroll_is_clamped_where_it_is_drawn(self):
         self.draw()
