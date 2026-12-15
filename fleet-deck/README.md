@@ -708,7 +708,7 @@ account tabs as before.
   its place. With no job row, the arrows scroll as on every screen.
   A Working or Delivered row has a dim second line, `branch <name> ·
   worktree <state>`: the state is `clean`, `dirty N changed` (`dirty`
-  alone where the count is not one), or `missing`; `…` while its ask is
+  alone where `changed` is absent or not a positive whole number), or `missing`; `…` while its ask is
   out, and `?` where the ask failed, was refused or ran out its wait.
   `-` is none on record: `branch -` for a job that records no branch,
   `worktree -` for one that records no worktree, which is never asked.
