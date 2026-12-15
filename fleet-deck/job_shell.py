@@ -534,13 +534,37 @@ def key_state(text: str) -> tuple[str, str]:
     delivery = toast.get("delivery") if isinstance(toast, dict) else None
     if delivery != "herdr":
         return NO_TOAST, str(delivery or "off (the default)")
-    mine = next((k for k in entries if k.get("command") == SHELL_ACTION), None)
+    # Who holds each key, in herdr's order: its named `[keys]` fields are
+    # registered before any custom command, and an earlier command before a
+    # later one; a later claim on a held key is disabled
+    # (src/config/keybinds.rs). A key is a string or a list of them.
+    holder: dict[str, str] = {}
+    for name, value in (cfg.get("keys") or {}).items() if isinstance(cfg.get("keys"), dict) else ():
+        if name != "command":
+            for k in key_list(value):
+                holder.setdefault(k, f"keys.{name}")
+    mine = None
+    for entry in entries:
+        command = str(entry.get("command"))
+        for k in key_list(entry.get("key")):
+            if command == SHELL_ACTION and holder.setdefault(k, command) == command and mine is None:
+                mine = k
+            else:
+                holder.setdefault(k, command)
     if mine is not None:
-        return BOUND, str(mine.get("key"))
-    other = next((k for k in entries if k.get("key") == SHELL_KEY), None)
-    if other is not None:
-        return TAKEN, str(other.get("command"))
+        return BOUND, mine
+    if any(e.get("command") == SHELL_ACTION for e in entries):
+        held = [k for e in entries if e.get("command") == SHELL_ACTION for k in key_list(e.get("key"))]
+        return TAKEN, ", ".join(f"{k} by {holder[k]}" for k in held if k in holder) or "no key"
+    if SHELL_KEY in holder:
+        return TAKEN, holder[SHELL_KEY]
     return FREE, ""
+
+
+def key_list(value) -> list[str]:
+    """A binding's keys as herdr spells them: one string or a list."""
+    values = value if isinstance(value, list) else [value]
+    return [v.strip().lower() for v in values if isinstance(v, str) and v.strip()]
 
 
 def bound_key(env: dict[str, str]) -> str | None:
@@ -586,6 +610,12 @@ def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
         out.write(f"{SHELL_KEY} is free and notices are delivered: add this to {path}, "
                   f"or run again with --write:\n{KEY_BLOCK}")
         return 0
+    # Appended only where the whole still parses: a config holding
+    # keys.command as an inline array would not take a [[keys.command]].
+    if key_state(text + KEY_BLOCK)[0] != BOUND:
+        out.write(f"{path} would not hold the binding appended as a [[keys.command]] table: nothing bound; "
+                  f"add it by hand:\n{KEY_BLOCK}")
+        return 1
     with open(path, "a", encoding="utf-8") as f:
         f.write(KEY_BLOCK)
     out.write(f"{SHELL_KEY} bound in {path}; run `agent-fabric-fleetdeck server reload-config`\n")

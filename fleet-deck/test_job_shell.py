@@ -355,6 +355,30 @@ class KeySetup(unittest.TestCase):
         self.assertEqual((rc, again), (0, after))
         self.assertIn("already bound", said)
 
+    def test_a_named_action_on_the_key_takes_it_and_the_footer_names_nothing(self):
+        """#83 r1 F6: herdr's [keys] fields win over custom commands."""
+        base = '[ui.toast]\ndelivery = "herdr"\n[keys]\nnew_tab = "prefix+t"\n'
+        rc, said, after = self.setup(base, "--write")
+        self.assertEqual((rc, after), (1, base))
+        self.assertIn("keys.new_tab", said)
+        bound = base + js.KEY_BLOCK
+        self.setup(bound)
+        self.assertIsNone(js.bound_key(self.env), "a binding herdr disables is never named")
+
+    def test_list_valued_keys_match_and_report_a_key_not_a_list(self):
+        text = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = ["prefix+y", "prefix+t"]\n'
+                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        self.setup(text)
+        self.assertEqual(js.bound_key(self.env), "prefix+y")
+        other = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = ["prefix+t"]\n'
+                 'type = "plugin_action"\ncommand = "x.y"\n')
+        self.assertEqual(self.setup(other, "--write")[0], 1)
+
+    def test_an_inline_command_array_is_not_appended_to(self):
+        text = '[ui.toast]\ndelivery = "herdr"\n[keys]\ncommand = []\n'
+        rc, said, after = self.setup(text, "--write")
+        self.assertEqual((rc, after), (1, text))
+
     def test_a_key_taken_by_another_command_is_left_alone(self):
         text = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+t"\n'
                 'type = "plugin_action"\ncommand = "x.y"\n')
