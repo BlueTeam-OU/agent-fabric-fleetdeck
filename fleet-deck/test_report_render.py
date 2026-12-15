@@ -660,6 +660,21 @@ class BranchAndWorktree(unittest.TestCase):
         self.assertEqual(section_of(rows, "Branch"), [BRANCH, f"not read: {rr.NOT_A_JOB_ID}"])
         self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
 
+    def test_a_job_id_the_deck_never_asks_about_reads_failed_on_its_row_as_in_detail(self):
+        # The row and job detail agree: a worktree on record, never read
+        # because its id is no job id, is a failed read on both, `?` on the
+        # row and `not read: <why>` in detail, never `-` (none on record).
+        job = dict(c2a_job(), id="x1")
+        jobs = ok("op:jobs", "2026-12-14T17:59:00Z", {"jobs": {"status": "ok", "jobs": [job]}})
+        st = status(snapshot=True, now=C2A_NOW, oldest="2026-12-14T17:59:00Z")
+        a = vr.Agent(C2A_LOGIN, "h", "agent", {"jobs": jobs})
+        body = [vr.line_text(line) for line in vr.agent_layout(a, vr.Samples(), st, 200, None, worktrees={}).body]
+        seconds = [r for r in body if r.startswith("        branch ")]
+        self.assertEqual(seconds, [f"        branch {BRANCH.strip()} · worktree ?"])
+        rows = [vr.line_text(line) for line in rr.job_lines(C2A_LOGIN, "h", "x1", jobs, None, st, 120)]
+        self.assertEqual(section_of(rows, "Branch"), [BRANCH, f"not read: {rr.NOT_A_JOB_ID}"])
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
+
     def test_c2a_the_path_is_broken_after_a_slash_or_at_the_edge_never_at_a_space(self):
         path = "/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x"
         self.assertEqual(self.worktree_lines(path, 30),

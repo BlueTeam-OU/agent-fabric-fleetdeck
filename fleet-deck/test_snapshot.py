@@ -240,7 +240,7 @@ class WorktreeSnapshots(unittest.TestCase):
         rows = snap(fleet, "agent", "rust-ui-dev-02", width=120, ask=self.op)
         self.assertEqual([job for _, job, _ in self.op.asked], ["j2"])
         terms = [r.split(" · ")[1] for r in rows if r.startswith("        branch ")]
-        self.assertEqual(terms, ["worktree -"] * 5 + ["worktree clean"])
+        self.assertEqual(terms, ["worktree ?"] * 5 + ["worktree clean"])
 
     def test_a_row_still_out_when_the_snapshot_wait_ends_reads_unread(self):
         jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]

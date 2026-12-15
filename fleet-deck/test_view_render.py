@@ -1899,7 +1899,7 @@ class JobSelection(unittest.TestCase):
         order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
         self.assertEqual(order, [("branch", "worktree"), ("branch", "…"), ("branch",)])
 
-    def test_a_job_id_that_is_no_job_id_reads_none_and_never_crashes(self):
+    def test_a_job_id_that_is_no_job_id_reads_failed_and_never_crashes(self):
         bad = (["x"], {"a": 1}, None, "-x", "j1 ", "", 7)
         jobs = [{"id": i, "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}
                 for i in bad] + [{"state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
@@ -1909,11 +1909,13 @@ class JobSelection(unittest.TestCase):
                  "j1 ": vr.WorktreeRead({"status": "ok", "state": "clean"})}
         body = texts(vr.agent_layout(a, vr.Samples(), status(), 100, None, worktrees=reads).body)
         seconds = [r for r in body if r.startswith("        branch ")]
-        self.assertEqual(seconds, ["        branch b · worktree -"] * len(jobs))
+        # Its worktree is on record and never read: `?`, as job detail's
+        # `not read`, never `-` (none on record).
+        self.assertEqual(seconds, ["        branch b · worktree ?"] * len(jobs))
         for j in jobs:
             self.assertIsNone(vr.job_id(j))
             self.assertFalse(vr.worktree_asked(j))
-            self.assertEqual(vr.worktree_term(j, None), vr.NONE)
+            self.assertEqual(vr.worktree_term(j, None), vr.NOT_READ)
         self.assertEqual(vr.job_id({"id": "j403"}), "j403")
 
     def test_a_reading_with_a_state_counts_toward_the_oldest_value(self):

@@ -1717,10 +1717,15 @@ def changed_count(reply: dict) -> int | None:
 
 
 def worktree_term(job: dict, read: WorktreeRead | None) -> str:
-    """C1's `worktree` term: `-` with no ask, `…` until the answer, `?` for
-    one that failed or was refused, else the state."""
-    if not worktree_asked(job):
+    """C1's `worktree` term: `-` with no worktree on record, `…` until the
+    answer, `?` for one that failed or was refused, else the state."""
+    if recorded(job.get("worktree")) is None:
         return NONE
+    if job_id(job) is None:
+        # A worktree is on record but the id is no job id, so it is never
+        # asked: job detail calls that a failed read, and `-` here would
+        # read as "none on record" (ux-designer-01's review of #87, j415).
+        return NOT_READ
     if read is None:
         return UNREAD
     reply, _ = worktree_answer(read)

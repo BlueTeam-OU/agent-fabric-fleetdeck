@@ -1431,7 +1431,7 @@ class RunningWorktrees(unittest.TestCase):
         w.take(results.get(timeout=5))
         self.assertEqual(w.reads("alice")["j1"].at, "2026-12-14T18:00:05Z")
 
-    def test_a_job_id_that_is_no_job_id_is_never_asked_and_reads_none(self):
+    def test_a_job_id_that_is_no_job_id_is_never_asked_and_reads_failed(self):
         # Another account's jobs op copies `id` through unchecked: a list or
         # an object once crashed the pane, and `-x` would reach fabric-ctl's
         # argv as an option (#87 r1 F1).
@@ -1450,7 +1450,7 @@ class RunningWorktrees(unittest.TestCase):
         for r in seconds:
             self.assertEqual(r.endswith(" · worktree …"), r.startswith("        branch bg "), r)
             if not r.startswith("        branch bg "):
-                self.assertTrue(r.endswith(" · worktree -"), r)
+                self.assertTrue(r.endswith(" · worktree ?"), r)
         self.take(worktrees, 1)
         self.assertEqual(asked, ["j9"])
         self.assertTrue(self.results.empty(), "one ask, for the one job id")
