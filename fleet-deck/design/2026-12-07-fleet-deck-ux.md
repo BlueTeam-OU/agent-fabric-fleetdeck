@@ -579,7 +579,9 @@ PR term, both ruled out below.)
   once jobs and PRs are joined (revised: #87's choices, j329, below).
 - (revised: jobs op fields) The `worktree` term's state comes from the
   `worktree` op, one job per ask. Until one ask can answer every job
-  (section 9, Q-P9), the deck asks only for rows in sight, and a row
+  (section 9, Q-P9), the deck asks only for rows in sight (and a
+  row out of sight that the oldest value counts, "A row is in sight as
+  laid out with the sections' own age", below), and a row
   reads `worktree …` until its answer arrives. A snapshot asks for every
   row it prints. In both cases the deck asks only for a row whose job
   records a worktree (a non-empty string, as in C2 item 7); every other
@@ -694,16 +696,19 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
     is known. (revised: #89 r1 F2) **Such a row is asked as a row in
     sight is**: re-asked once its answer passes the TTL, and made due
     by `r`. Otherwise nothing refreshes the reading the line counts,
-    and its age climbs on a focused pane until the person scrolls. The
-    fresh answer gives a younger age and a shorter title, and the row
-    comes back into sight. The view still does not scroll for it,
+    and its age climbs on a focused pane until the person scrolls.
+    Where the fresh answer's younger age makes the title shorter, the
+    row comes back into sight. The view still does not scroll for it,
     except that a row selected by ↑/↓ is kept in sight as the
-    selection rules above say. (revised: #89 r1 risk 2) An older age
-    can also be shorter (`59 min ago`, then `1 h ago`) and show more
-    rows than the sections' age does. Each reading drawn then counts as
-    well. The rule in every case: the line's age is never younger than
-    a reading drawn, and never counts a row out of sight in both
-    layouts.
+    selection rules above say.
+  - **Not ruled here** (#89 r1 risk 2, r2 F6): an older age can also
+    be shorter in cells (`59 min ago`, then `1 h ago`) and so show a
+    row that the sections' age does not, whose reading may be older
+    still. Counting is decided on the layout with the sections' age
+    alone, so such a row's reading does not count, and the line can
+    then name an age younger than a value drawn. It needs the sections
+    10 to 59 min old on a narrow pane. Which layouts decide counting
+    in that case is ux-designer's open question (j330's follow-up).
   - **A row's `clean`, `dirty` or `missing` reading counts even where
     its worktree term is not drawn**: dropped behind ` · …`, or cut
     with the line down to the branch alone (Narrow width, above). The
@@ -715,6 +720,8 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
 - **For the worktree ask, a row is in sight when either of its lines
   is** (as #87 does): a row whose second line alone shows is asked, and
   so is one whose first line alone shows. This is the ask's rule only.
+  A row counted out of sight under the oldest value's first exception
+  (above) is asked too (#89 r2).
   The selection rules above (↑/↓ after a scroll) still key on a row's
   first line. In C.1a, the pane shows whole rows, so the count "the
   third row in sight" is unchanged.
@@ -1198,12 +1205,13 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
     age.
   - Term not drawn (revised: #89 r1 F1, F5): the C.1b fixture's job
     for login `alice` on host `h`, its `dirty` reading answered 3 min
-    ago, every other value younger. At widths 57, 40 and 24, where its
+    ago, the sections read 10 s ago and every other reading younger
+    than that. At widths 57, 40 and 24, where its
     worktree term is not drawn, line 1's age is `3 min ago`, in its
     long or its short form as section 2's narrow order gives it. It
     fails at any younger age. With the job's reading a `?` from a
-    failure 3 min ago instead, line 1's age is the younger one, at
-    each of the three widths.
+    failure 3 min ago instead, line 1's age is `10 s ago`, at each of
+    the three widths.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
