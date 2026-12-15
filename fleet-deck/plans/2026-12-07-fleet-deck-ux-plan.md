@@ -11,8 +11,10 @@ The outcome is the one the spec states. A person opens the fleet tab and
 sees each agent under its host's heading, with the host's load beside
 it. From a heading they open a Hosts screen. From an agent, they move
 through its jobs one row at a time, open a job, then open its PR as
-formatted text, and come back one level at a time with Esc. Once the
-ADR-046 amendment is ratified, they open a shell in the job's worktree.
+formatted text, and come back one level at a time with Esc. From a
+job's detail, `prefix+t` opens the account's own shell in a new split,
+with the job's worktree path printed above the prompt for them to `cd`
+into (ADR-046 rule 4 as amended 2026-12-14; spec section 6).
 
 | part | owner | this plan relies on |
 |---|---|---|
@@ -124,7 +126,7 @@ first PR.
   widens. F14-F15.
 - This phase needs Q-P5 and Q-P6, and Q-P5's cost timing first.
 
-**Phase 6: D, once the owner ratifies the amendment.** See section 5.
+**Phase 6: D (ratified; built on job j400 with the parts of phase 4 it needs).** See section 5.
 
 **V1-V3:** not planned until the owner picks. The keys `o`, `w` and `R`
 stay reserved.
@@ -183,38 +185,59 @@ These hold as written but need code the spec did not name:
 
 ## 5. D: how the view hands the job id to the action
 
+Built from spec section 6 at `52550cbc` and agent-fabric ADR-046
+section 5 rule 4 with its amendments of 2026-12-14 (job j400). The code
+is `job_shell.py`; where this text and the code disagree, the code is
+right.
+
 **Choice: a selection file per pane, read by the action through the
 focused pane id.**
 
-1. While job detail is shown, the view keeps a file with
-   `{"login", "job", "written_at"}`, mode 0600, under the operator's
-   runtime directory, in ADR-046 rule 2's existing cache directory
-   (`$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`), so
-   everything a view writes keeps one directory and one 0600 rule
-   (fabric-coordinator, REPLY 01a251bd-bc7d). The view removes the file
-   when it leaves job detail and when it exits. A view pane started by
-   the deck with `pane run` has no plugin environment, which is why the
-   runtime directory is used and not `HERDR_PLUGIN_STATE_DIR`.
+1. While job detail is shown, the view keeps
+   `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`, in a
+   `selection/` directory of mode 0700: `{"login", "job", "written_at",
+   "pid", "start"}`, mode 0600, the last two the view's own process id
+   and its start time (proc(5) field 22). It is written whole and renamed
+   into place, rewritten when the pane gains focus, and removed when the
+   view leaves job detail and when it exits (only the view's own file).
 2. The person presses `prefix+t`. herdr runs `fabric.fleet.shell` with
-   `focused_pane_id` in `HERDR_PLUGIN_CONTEXT_JSON`
-   (`src/api/schema/plugins.rs` :395).
-3. The action reads that pane's file. It refuses, with a herdr
-   notice, when the file is absent ("open a job first"), when it is
-   older than the view's refresh bound, or when its login is not a
-   placed agent's. It also ignores a file whose login or job the jobs
-   data does not list right now, and a file not owned by the operator
-   or not mode 0600: a stale or foreign file opens nothing.
-4. The action looks the worktree path up again from the jobs data, by
-   job id and never from the file. A missing path gives
-   `no worktree at <path>: not opened`.
-5. The action opens a **new** split pane running `moveto <account>`
-   (over ssh for another host's account, as the deck's remote tabs do),
-   started in that path. It never types into an existing pane.
+   `focused_pane_id` in `HERDR_PLUGIN_CONTEXT_JSON`. Checked live
+   (2026-12-15, debug build, a private session): `HERDR_PANE_ID` of a
+   pane's program equals the `focused_pane_id` a keybound action gets,
+   for a `pane run` pane (context c), a tab plugin pane (a) and an
+   overlay plugin pane (b).
+3. The action checks, in this order, and the first case that holds is
+   the one the person is told by one herdr notice (title why, body
+   remedy first): no file for the focused pane; a file not owned by the
+   operator, not 0600, not a regular file, in a directory open to
+   others, unparseable or missing a field; a process that is not
+   running now with the start time named; the account's open jobs not
+   read now (only a fresh answer counts, through the control agent,
+   never the closed-jobs bridge); the login not placed (no read
+   attempted) or the job not among its open jobs. The file's age is
+   never a reason to refuse.
+4. The action takes only the login and the job from the file. The
+   worktree path is the jobs data's, read at the press. An absent
+   `worktree` field and a null or empty one both still open the pane,
+   with a line saying which.
+5. The action opens a **new** split beside the focused pane with
+   `plugin pane open --placement split --target-pane <focused> --focus`
+   (entrypoint `shell`). That call has no per-call argv, so account,
+   job and path reach the pane as `--env` entries, each its own argv
+   element and never part of a shell string. The pane prints the job
+   and the path (`vr.clean`, rule 8), runs `moveto <account>` with no
+   clone and no `--via`, and on a non-zero end holds the pane with one
+   line until Enter. A failed split has its own notice. It never types
+   into an existing pane.
+6. The key is bound by `fabric-view bind-shell-key [--write]` only where
+   `ui.toast.delivery` is already `"herdr"`; elsewhere it binds nothing
+   and names that setting, which it never changes. herdr's parser takes
+   a notice's title first, before `--body` (checked live).
 
 **What the view does here.** It writes one local file and calls no
 socket. It changes nothing in the fleet and sends nothing to any agent.
-I ask that the amendment's text name this file explicitly, so that it
-is not later read as "a view taking an action".
+To name `prefix+t` in its footer it runs herdr's `config check` on the
+operator's config file, which reads that file and writes nothing.
 
 **Rejected options.**
 - `selected_text`: the person would have to select the id by hand, and
@@ -225,10 +248,8 @@ is not later read as "a view taking an action".
   :1091), so it would be safe from untrusted text, and it can be added
   later as a second path.
 - The view calling `plugin.pane.open` itself: ADR-046 rule 4 forbids it.
-
-**Not yet verified.** That `HERDR_PANE_ID` in a deck-started view pane
-equals the `focused_pane_id` herdr reports for that pane. It is checked
-live at phase 6, before anything else is built on it.
+- `pane split` then `pane run`: `pane run` types into the new pane, and
+  rule 4 says the action never types into a pane.
 
 ## 6. C3: `[[link_handlers]]`
 

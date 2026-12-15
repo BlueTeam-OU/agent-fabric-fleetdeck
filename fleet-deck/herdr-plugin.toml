@@ -35,6 +35,15 @@ title = "Stop the whole fleet..."
 contexts = ["global"]
 command = ["./fabric-view", "open", "stop"]
 
+# Item D (spec section 6, agent-fabric ADR-046 rule 4): fired by the
+# person's prefix+t, never by a view. It reads the focused pane's job
+# hand-over and opens the `shell` split, or raises a notice saying why not.
+[[actions]]
+id = "shell"
+title = "Account shell for this job"
+contexts = ["global"]
+command = ["./fabric-view", "shell"]
+
 [[panes]]
 id = "board"
 title = "fleet"
@@ -60,3 +69,10 @@ id = "stop"
 title = "stop the fleet"
 placement = "popup"
 command = ["./fleet-deck", "stop", "--all", "--confirm"]
+
+# The split item D opens: the job's worktree path, then `moveto <account>`.
+[[panes]]
+id = "shell"
+title = "job shell"
+placement = "split"
+command = ["./fabric-view", "shell-pane"]

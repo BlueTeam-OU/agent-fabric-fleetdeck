@@ -643,6 +643,22 @@ command = "fabric.fleet.prs"
 description = "pull requests in flight"
 ```
 
+`prefix+t` (`fabric.fleet.shell`) opens, from a job's detail, a new split
+running the job's account's own shell (`moveto <account>`, in its
+`~/projects`), with the job's worktree path printed above the prompt to
+`cd` into. Where it opens nothing, a herdr notice says why and what to
+do. Those notices are herdr toasts, which herdr drops while
+`ui.toast.delivery` is off (its default), so the key is bound by
+
+```sh
+fleet-deck/fabric-view bind-shell-key            # says whether it can be bound here
+fleet-deck/fabric-view bind-shell-key --write    # binds it, then reload-config
+```
+
+which binds it only where `ui.toast.delivery = "herdr"` is already set,
+and never changes that setting. How the view hands the job to the action
+is agent-fabric ADR-046 section 5 rule 4 and `job_shell.py`.
+
 The deck opens the board as a tab of its own, labelled `fleet`, in the
 first workspace, unless one exists anywhere (`--no-fleet-tab` turns this
 off). Like an account's pane, a fleet tab a person closes stays closed
@@ -678,6 +694,30 @@ account tabs as before.
   `v` say what they switch to); any key closes the list and does only
   that, so `q` or Esc pressed to leave it never closes the pane. The
   footer names a screen's four most used keys and `? keys`, on one line.
+- **Job rows.** In the agent view, one row of its Working, Delivered and
+  Closed jobs is selected, marked `>`: the first one at open. ↑/↓ (or
+  k/j) move between job rows and the view follows; PgUp/PgDn and
+  Home/End still scroll and leave the selection where it is. Once a page
+  key has scrolled it out of sight, ↓ takes the first job row in sight
+  and ↑ the last, so the view never jumps back to it; with no job row in
+  sight, and past the first or the last one, the arrows scroll a line.
+  The selection is the job: it follows a job that moves section at a
+  refresh, and a job that leaves the lists hands it to the row now at
+  its place. With no job row, the arrows scroll as on every screen.
+- **Job detail.** Enter on a job row in sight opens its detail in the
+  same pane, the nine sections `snapshot job` prints, its title lines
+  kept at the top while the sections scroll; its age is that of the two
+  job lists. Esc or Backspace goes back one level, to the agent view
+  with that job selected, wherever it now is, on the board's agent view,
+  the overlay and the account tab's agent pane alike; there the agent
+  view keeps today's keys. `q` closes the pane at any depth, except in
+  the account tab's agent pane, where it does nothing. A refresh, `?` or
+  a pause keeps the detail and its scroll. While a job's detail is the
+  pane's screen, the view keeps item D's hand-over for its pane
+  (`job_shell.py`: `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`,
+  the login and the job), writes it again whenever the pane gains focus,
+  and removes it when it goes back and when it ends. It calls no herdr
+  socket for it: the key that reads it is herdr's.
 - **The agent pane.** In an agent's tab, `prefix+a` (`ctrl+6 a`) shows
   the agent's screen, as `ctrl+6` F4 or a click on `agent` in the second
   row does, and `prefix+a` again shows the harness. The difference: a row
@@ -871,7 +911,7 @@ account tabs as before.
   fleet-deck snapshot plan
   fleet-deck snapshot prs
   fleet-deck snapshot hosts              # one block a host (no pane yet)
-  fleet-deck snapshot job <login> <jN>   # one job's detail (no pane yet)
+  fleet-deck snapshot job <login> <jN>   # Enter on that job in the agent view
   fleet-deck snapshot pr <repo>#<n>      # one PR's detail (no pane yet)
   ```
 

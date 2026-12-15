@@ -631,9 +631,39 @@ def open_list_line(jobs_rec: dict | None, source: dict | None, named=frozenset()
 
 def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
               width: int, ascii_only: bool = False) -> list[Line]:
-    """One job's nine sections, in the spec's order. A job no list could be
-    read for draws every section as not read, under one banner: the one
-    refusal blocks them all."""
+    """One job's nine sections, in the spec's order, every line: a
+    snapshot."""
+    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    return [fit_line(line, width) for line in top + body]
+
+
+def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
+               scroll: int, width: int, height: int, keys: str, ascii_only: bool = False,
+               gone: str | None = None) -> tuple[list[Line], int]:
+    """Job detail in a pane, and the scroll it was drawn at: the title
+    lines stay at the top, as every view's status line, and the sections
+    scroll under them. `gone` is the time both lists, read, stopped
+    holding the job (spec C2): the records passed are then the last ones
+    that held it, drawn DIM under a line that says so."""
+    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    if gone is not None:
+        found = find_job(jobs_rec, closed_rec, job_id)[0] is not None
+        line = [[(part, WARN)] for part in wrap_cells(
+            clean(f"{job_id} is no longer listed by {login}'s jobs (as of {gone})"), width, indent="  ")]
+        # The line first, and every last value under it DIM, the title's
+        # state and `live` included, so none reads as current (spec C2).
+        # Without a last value there is nothing to keep, and no title or
+        # section claims that a read which was made was not (#83 r2 F10).
+        dim = lambda lines: [[(text, DIM) for text, _ in ln] for ln in lines]  # noqa: E731
+        top, body = (line + dim(top), dim(body)) if found else (line, [])
+    return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
+
+
+def job_parts(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
+              width: int, ascii_only: bool = False) -> tuple[list[Line], list[Line]]:
+    """(title lines, sections) of one job. A job no list could be read for
+    draws every section as not read, under one banner: the one refusal
+    blocks them all."""
     j_ = sep(ascii_only)
     dot = j_.strip()
     job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
@@ -739,7 +769,7 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
         section(title, created + [[(f"  updated {when}", NORMAL)]])
     else:
         section("Created and updated", missing("Created and updated"))
-    return [fit_line(line, width) for line in top + [[("", NORMAL)]] + body]
+    return top, [[("", NORMAL)]] + body
 
 
 # ── PR detail (spec C3) ─────────────────────────────────────────────
