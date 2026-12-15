@@ -8,6 +8,8 @@ ADR-046 section 5 rule 4):
   naming the login, the job, the time written, and the view's own process id
   with that process's start time. It is the only thing a view writes besides
   fleet.py's cache. Writing it is not an action: the view calls no socket.
+  (To name the key in its footer, a view runs herdr's `config check` on the
+  operator's config file, which reads it and writes nothing.)
 - the action (`fabric-view shell`), a herdr `[[actions]]` entry fired by
   `prefix+t`. herdr runs it outside the panes, with the focused pane's id in
   HERDR_PLUGIN_CONTEXT_JSON. It reads that pane's file, checks it in the
@@ -524,45 +526,75 @@ def config_path(env: dict[str, str]) -> str:
     return os.path.join(base, "agent-fabric-fleetdeck", "config.toml")
 
 
-def herdr_check(env: dict[str, str]) -> Callable[[str], list[str] | None]:
+def herdr_check(env: dict[str, str], path: str | None = None) -> Callable[[str], list[str] | None]:
     """Ask herdr itself which bindings of a config it disables: `config
-    check` prints one line per disabled binding, naming it as
-    `keys.command[<n>]` (src/config/keybinds.rs reject_binding). It reads a
-    file and calls no server, so a view may ask it. None where herdr cannot
-    be asked: then nothing is named, never a guess.
+    check` prints one line per binding it disables, naming it as
+    `keys.command[<n>]` (src/config/keybinds.rs reject_binding). herdr's
+    rules (the prefix and its reserved keys, aliases, keys that take typing,
+    who keeps a contested key) are herdr's to apply; a copy of them here
+    drifted from them review after review on #83.
 
-    herdr's rules (the prefix and its reserved keys, aliases, keys that take
-    typing, the order of who keeps a key) are herdr's to apply; a copy of
-    them here drifted from them review after review on #83."""
-    herdr = env.get("HERDR_BIN_PATH") or shutil.which("agent-fabric-fleetdeck")
+    With `path`, herdr reads that file and nothing is written: the view's
+    way, as a view writes only fleet.py's cache and its hand-over (ADR-046
+    rule 4). Without it, the text is written to a private temporary file:
+    the setup's way, to ask about prefix+t appended. Either way no server
+    is called. The answer counts only when herdr says it checked the file
+    it was given (`config: ok` or `config: issues found`, and not "using
+    defaults", which is herdr ignoring the file whole); else None, and
+    nothing is bound or named."""
+    herdr = env.get("HERDR_BIN_PATH") or shutil.which("agent-fabric-fleetdeck", path=env.get("PATH"))
+    # HERDR_ENV without FleetDeck's pane marker makes the CLI drop every
+    # HERDR_* (src/identity.rs drop_foreign_pane_context), the config path
+    # given here included: herdr would then answer for another file.
+    child = {k: v for k, v in env.items() if k != "HERDR_ENV"}
+
+    def ask(file: str) -> list[str] | None:
+        r = subprocess.run([herdr, "config", "check"], capture_output=True, text=True,
+                           timeout=CHECK_TIMEOUT_S, env={**child, "HERDR_CONFIG_PATH": file})
+        lines = (r.stdout + r.stderr).splitlines()
+        checked = lines[:1] in (["config: ok"], ["config: issues found"])
+        return lines if checked and not any("using defaults" in line for line in lines) else None
 
     def check(text: str) -> list[str] | None:
         if not herdr:
             return None
-        import tempfile  # noqa: PLC0415 — only the key's setup and footer ask herdr
+        import tempfile  # noqa: PLC0415 — only the key's setup asks about a text
         try:
+            if path is not None:
+                return ask(path)
             with tempfile.TemporaryDirectory(prefix="fabric-shell-key-") as d:
-                path = os.path.join(d, "config.toml")
-                with open(path, "w", encoding="utf-8") as f:
+                file = os.path.join(d, "config.toml")
+                with open(file, "w", encoding="utf-8") as f:
                     f.write(text)
-                r = subprocess.run([herdr, "config", "check"], capture_output=True, text=True,
-                                   timeout=CHECK_TIMEOUT_S, env={**env, "HERDR_CONFIG_PATH": path})
+                return ask(file)
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return None
-        return (r.stdout + r.stderr).splitlines()
     return check
 
 
-def mentions(lines: list[str], index: int) -> list[str]:
-    """herdr's lines about the custom command at that index. The closing
-    bracket keeps [1] from matching [10]."""
-    return [line for line in lines if f"keys.command[{index}]" in line]
+def disables(line: str, index: int) -> bool:
+    """Whether one of herdr's lines disables the custom command at that
+    index. A conflict line names the binding it kept as well as the one it
+    disabled ("kept keys.command[0].key, disabled keys.command[1].key"), and
+    a warning may name an entry it does not disable (popup width on a
+    non-popup command); neither disables that index. The closing bracket
+    keeps [1] from matching [10]."""
+    field = f"keys.command[{index}]"
+    if field not in line:
+        return False
+    if f"disabled {field}" in line:
+        return True
+    if f"kept {field}" in line:
+        return False
+    return "disabl" in line
 
 
-def key_state(text: str, check: Callable[[str], list[str] | None]) -> tuple[str, str]:
+def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool = True) -> tuple[str, str]:
     """(state, detail) of the shell key in a config's text: BOUND with the
-    key as spelled, HELD (the action's own keys all disabled by herdr, with
-    its words), FREE or TAKEN for prefix+t when the action is unbound."""
+    key as spelled, HELD (herdr disables the action's key, with its words),
+    FREE or TAKEN for prefix+t when the action is unbound. With `unbound`
+    False an unbound action is FREE without asking herdr: the footer needs
+    only whether a key is bound."""
     import tomllib  # noqa: PLC0415 — only the key's setup and footer read the config
     try:
         cfg = tomllib.loads(text)
@@ -574,18 +606,25 @@ def key_state(text: str, check: Callable[[str], list[str] | None]) -> tuple[str,
         return NO_TOAST, str(delivery or "off (the default)")
     keys = cfg.get("keys") if isinstance(cfg.get("keys"), dict) else {}
     commands = keys.get("command") if isinstance(keys.get("command"), list) else []
-    mine = [i for i, e in enumerate(commands) if isinstance(e, dict) and e.get("command") == SHELL_ACTION]
+    # Only a plugin_action entry fires the action: with another type (or
+    # none, herdr's default `shell`) herdr runs a shell command of that name.
+    mine = [i for i, e in enumerate(commands) if isinstance(e, dict) and e.get("command") == SHELL_ACTION
+            and e.get("type") == "plugin_action"]
     if mine:
         lines = check(text)
         if lines is None:
-            return UNCHECKED, "herdr could not be asked"
+            return UNCHECKED, "herdr could not be asked, or ignored the config whole"
         for i in mine:
-            if not mentions(lines, i):
-                key = commands[i].get("key")
-                key = key[0] if isinstance(key, list) and key else key
-                if isinstance(key, str) and key.strip():
-                    return BOUND, key.strip()
-        return HELD, "; ".join(line for i in mine for line in mentions(lines, i)) or "no key"
+            key = commands[i].get("key")
+            keys = [k.strip() for k in (key if isinstance(key, list) else [key]) if isinstance(k, str) and k.strip()]
+            # herdr's lines name an entry, not which of a list's keys it
+            # disabled: an entry is named only when none of its lines
+            # disables it, so a key the footer names is one herdr kept.
+            if keys and not any(disables(line, i) for line in lines):
+                return BOUND, keys[0]
+        return HELD, "; ".join(line for i in mine for line in lines if disables(line, i)) or "no key"
+    if not unbound:
+        return FREE, ""
     # Unbound: would prefix+t, appended, be kept? Only herdr can say.
     try:
         tomllib.loads(text + KEY_BLOCK)
@@ -593,17 +632,18 @@ def key_state(text: str, check: Callable[[str], list[str] | None]) -> tuple[str,
         return TAKEN, "the config would not hold it appended as a [[keys.command]] table"
     lines = check(text + KEY_BLOCK)
     if lines is None:
-        return UNCHECKED, "herdr could not be asked"
-    said = mentions(lines, len(commands))
+        return UNCHECKED, "herdr could not be asked, or ignored the config whole"
+    said = [line for line in lines if disables(line, len(commands))]
     return (TAKEN, "; ".join(said)) if said else (FREE, "")
 
 
 def bound_key(env: dict[str, str]) -> str | None:
     """The key a footer may name: only one the operator's config binds to
     the action, with notices that can be seen."""
+    path = config_path(env)
     try:
-        with open(config_path(env), encoding="utf-8") as f:
-            state, detail = key_state(f.read(), herdr_check(env))
+        with open(path, encoding="utf-8") as f:
+            state, detail = key_state(f.read(), herdr_check(env, path=path), unbound=False)
     except OSError:
         return None
     return detail if state == BOUND else None

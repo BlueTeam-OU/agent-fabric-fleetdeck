@@ -236,6 +236,8 @@ focused pane id.**
 
 **What the view does here.** It writes one local file and calls no
 socket. It changes nothing in the fleet and sends nothing to any agent.
+To name `prefix+t` in its footer it runs herdr's `config check` on the
+operator's config file, which reads that file and writes nothing.
 
 **Rejected options.**
 - `selected_text`: the person would have to select the id by hand, and

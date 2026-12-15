@@ -361,9 +361,97 @@ class KeyStateLogic(unittest.TestCase):
         self.assertTrue(asked[0].endswith(js.KEY_BLOCK))
         self.assertEqual(js.key_state(text, lambda _: ["… keys.command[0].key"]), (js.FREE, ""))
 
+    def test_only_a_line_that_disables_our_index_counts(self):
+        """#83 r5 F15: herdr names the kept binding too, and warns about an
+        entry it keeps; a list's other key may be the one disabled."""
+        text = TOAST + shell("prefix+t") + '[[keys.command]]\nkey = "prefix+t"\ntype = "shell"\ncommand = "x"\n'
+        kept = "prefix+t: kept keys.command[0].key, disabled keys.command[1].key"
+        self.assertEqual(js.key_state(text, lambda _: [kept]), (js.BOUND, "prefix+t"))
+        popup = "popup size on non-popup custom command: keys.command[0]; ignoring width and height"
+        self.assertEqual(js.key_state(text, lambda _: [popup]), (js.BOUND, "prefix+t"))
+        listed = TOAST + ('[[keys.command]]\nkey = ["", "prefix+t"]\ntype = "plugin_action"\n'
+                          'command = "fabric.fleet.shell"\n')
+        self.assertEqual(js.key_state(listed, lambda _: []), (js.BOUND, "prefix+t"))
+
+    def test_only_a_plugin_action_entry_is_the_action(self):
+        """#83 r5 pre-existing: with another type herdr runs a shell
+        command named fabric.fleet.shell."""
+        for typ in ('type = "shell"\n', ""):
+            text = TOAST + f'[[keys.command]]\nkey = "prefix+q"\n{typ}command = "fabric.fleet.shell"\n'
+            self.assertNotEqual(js.key_state(text, lambda _: [])[0], js.BOUND)
+
     def test_no_answer_names_nothing(self):
         self.assertEqual(js.key_state(TOAST + shell("prefix+t"), lambda _: None)[0], js.UNCHECKED)
         self.assertEqual(js.key_state(TOAST, lambda _: None)[0], js.UNCHECKED)
+
+
+class AskingHerdr(unittest.TestCase):
+    """herdr_check against a stand-in herdr that records how it was asked:
+    #83 r5 F16 (the view writes nothing) and F17 (only a checked answer)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bin = os.path.join(self.tmp.name, "herdr")
+        self.log = os.path.join(self.tmp.name, "asked")
+        self.scratch = os.path.join(self.tmp.name, "tmp")
+        os.mkdir(self.scratch)
+        self.config = os.path.join(self.tmp.name, "config.toml")
+        with open(self.config, "w") as f:
+            f.write(TOAST + shell("prefix+t"))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def herdr(self, answer: str):
+        with open(self.bin, "w") as f:
+            f.write("#!/bin/sh\n"
+                    f'printf "%s %s\\n" "$HERDR_CONFIG_PATH" "${{HERDR_ENV:-}}" >> {self.log}\n'
+                    f"printf '{answer}'\n")
+        os.chmod(self.bin, 0o700)
+
+    def asked(self) -> list[str]:
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log) as f:
+            return f.read().splitlines()
+
+    def env(self):
+        return {"HERDR_CONFIG_PATH": self.config, "HERDR_BIN_PATH": self.bin, "HERDR_ENV": "1",
+                "PATH": "/usr/bin:/bin", "TMPDIR": self.scratch}
+
+    def test_the_view_asks_about_the_operators_file_and_writes_nothing(self):
+        self.herdr("config: ok\\n")
+        old = os.environ.get("TMPDIR")
+        os.environ["TMPDIR"] = self.scratch
+        try:
+            import tempfile as tf
+            tf.tempdir = None
+            self.assertEqual(js.bound_key(self.env()), "prefix+t")
+        finally:
+            if old is None:
+                os.environ.pop("TMPDIR", None)
+            else:
+                os.environ["TMPDIR"] = old
+            tf.tempdir = None
+        self.assertEqual(self.asked(), [f"{self.config} "], "the real file, and HERDR_ENV not passed on")
+        self.assertEqual(os.listdir(self.scratch), [])
+
+    def test_an_unbound_view_does_not_ask(self):
+        self.herdr("config: ok\\n")
+        with open(self.config, "w") as f:
+            f.write(TOAST)
+        self.assertIsNone(js.bound_key(self.env()))
+        self.assertEqual(self.asked(), [])
+
+    def test_only_a_checked_answer_counts(self):
+        for answer in ("config: issues found\\nconfig parse error: bad; using defaults\\n",
+                       "usage: agent-fabric-fleetdeck config check\\n", ""):
+            with self.subTest(answer=answer):
+                self.herdr(answer)
+                self.assertIsNone(js.herdr_check(self.env(), path=self.config)("x"))
+                self.assertIsNone(js.bound_key(self.env()))
+        self.herdr("config: issues found\\nunknown config key keys.x; ignoring key\\n")
+        self.assertEqual(js.herdr_check(self.env(), path=self.config)("x")[0], "config: issues found")
 
 
 @unittest.skipUnless(os.access(HERDR, os.X_OK), f"no herdr build at {HERDR} (set FLEETDECK_TEST_HERDR)")
