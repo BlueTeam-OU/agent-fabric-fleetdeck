@@ -25,7 +25,6 @@ path comes from the jobs data, read again at the press.
 from __future__ import annotations
 
 import datetime
-import errno
 import json
 import os
 import re
@@ -419,8 +418,10 @@ def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None,
             return {"status": "failed", "why": f"{type(e).__name__}: {e}"}
 
     def run(argv: list[str]) -> subprocess.CompletedProcess:
+        # A notice is quick or lost; a split may wait on a busy server.
+        timeout = NOTICE_TIMEOUT_S if argv[1:3] == ["notification", "show"] else OPEN_TIMEOUT_S
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=OPEN_TIMEOUT_S)
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
         except (OSError, ValueError, subprocess.TimeoutExpired) as e:
             # ValueError: an argument the OS cannot carry. Said as a failed
             # call, so the press still ends in a notice, never a traceback.

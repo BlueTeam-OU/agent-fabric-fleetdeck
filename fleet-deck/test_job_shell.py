@@ -262,12 +262,19 @@ class Opening(Fixture):
 class Notices(unittest.TestCase):
     def test_d8_titles_fit_80_with_a_25_character_login_and_the_remedy_leads(self):
         login = "a" * 25
-        for case in (js.NO_FILE, js.UNREADABLE, js.NO_VIEW, js.NOT_READ, js.NOT_LISTED, js.SPLIT_FAILED):
+        remedies = {js.NO_FILE: "open a job's detail, then press again",
+                    js.UNREADABLE: "open the job again in a fleet view",
+                    js.NO_VIEW: "open a job's detail, then press again",
+                    js.NOT_READ: "try again later: ",
+                    js.NOT_LISTED: "back to the agent view",
+                    js.SPLIT_FAILED: "make room, then press again: "}
+        for case, remedy in remedies.items():
             title, body = js.notice(js.Outcome(case, login, "j123456789", detail="c" * 300))
             self.assertLessEqual(len(title), js.TITLE_MAX, title)
-            remedy = body.split(":")[0]
+            # The remedy leads and is whole inside herdr's 240, however long
+            # the cause after it.
+            self.assertTrue(body.startswith(remedy), (case, body[:60]))
             self.assertLessEqual(len(remedy), js.BODY_MAX)
-            self.assertTrue(body.startswith(remedy))
 
 
 class Pane(unittest.TestCase):

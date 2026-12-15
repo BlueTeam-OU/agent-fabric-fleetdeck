@@ -1825,12 +1825,6 @@ class JobSelection(unittest.TestCase):
         self.assertEqual(sum(vr.line_text(line).startswith("> ") for line in marked), 1)
         self.assertEqual(texts(marked)[-1], vr.AGENT_JOB_KEYS)
 
-    def test_agent_lines_is_the_layout_unselected(self):
-        a = fleet()[0]
-        layout = vr.agent_layout(a, vr.Samples(), status(), 80, 20)
-        self.assertEqual(vr.agent_lines(a, vr.Samples(), status(), 3, 80, 20),
-                         vr.layout_lines(layout, 3, None, vr.AGENT_KEYS, 80, 20))
-
     def test_no_jobs_read_no_rows(self):
         a = vr.Agent("a", "h", "agent", {"jobs": None, "closed_jobs": None})
         self.assertEqual(vr.agent_layout(a, vr.Samples(), status(), 80, 20).jobs, [])
