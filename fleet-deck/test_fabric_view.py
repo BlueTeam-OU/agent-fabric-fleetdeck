@@ -1256,6 +1256,18 @@ class ShellKeyFooter(unittest.TestCase):
                 self.assertIn("prefix+t", [k for k, _ in self.detail(context, "prefix+t").help_keys()])
                 self.assertNotIn("prefix+t", fv.AgentNav(context, shell_key="prefix+t").keys())
 
+    def test_every_agent_nav_the_view_makes_gets_the_key(self):
+        """#83 r1 F4: the board's Enter made its AgentNav without the key, so
+        context (a) never named it. Every construction in fabric_view passes
+        it."""
+        import inspect
+        import re
+        source = inspect.getsource(fv)
+        made = re.findall(r"AgentNav\(([^()]*)\)", source)
+        self.assertTrue(made)
+        for args in made:
+            self.assertIn("shell_key=", args, f"AgentNav({args}) is made without the shell key")
+
 
 class PlacementsOf(unittest.TestCase):
     """agent-fabric ea9eeafc7 dropped load_placements' root: the views read

@@ -864,8 +864,10 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
     nav = Nav(PRS if mode == "prs" else BOARD)
     agent_view = View(fleet, vr.AGENT_SECTIONS, login, store, results, lazy=in_tab) if mode == "agent" else None
     samples = vr.Samples()
-    # Read once at open: a key bound later is named by the next view.
-    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY, shell_key=job_shell.bound_key(env))
+    # Read once at open: a key bound later is named by the next view. Every
+    # AgentNav this view makes gets it, the board's Enter's too (#83 r1 F4).
+    shell_key = job_shell.bound_key(env)
+    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY, shell_key=shell_key)
     # Unknown until herdr reports focus or a key arrives, unless `open`
     # says the pane was opened focused. herdr answers FOCUS_ON with the
     # pane's real focus; an older server reports changes only, and a pane
@@ -944,7 +946,7 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
             elif action == OPEN_AGENT:
                 target = nav.login if nav.login in placements else list(placements)[max(0, min(nav.selected, len(placements) - 1))]
                 agent_view = View(fleet, vr.AGENT_SECTIONS, target, store, results)
-                samples, agent_nav = vr.Samples(), AgentNav(FROM_BOARD)
+                samples, agent_nav = vr.Samples(), AgentNav(FROM_BOARD, shell_key=shell_key)
                 samples.add(store.get("proc", target))
         # Once per batch of input, after all of it: the screen it leaves is
         # the one the hand-over says, before it is drawn.
