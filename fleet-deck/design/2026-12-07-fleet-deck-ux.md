@@ -1320,10 +1320,13 @@ ratified).
     closes the pane at once, as any shell's `exit`. Why and remedy of
     a refusal are moveto's words (revised: rule 4 of 2026-12-14).
     Where moveto never started, the pane still holds, but H1 would be
-    false: after H2 (no valid account), or when `moveto` is not found
-    (status 127, under the shell's own not-found line), the held line
-    is `press Enter to close this pane` alone, H1's second half, under
-    the line that says why (revised: #86 review F3).
+    false: after H2 (no valid account), or where calling moveto fails
+    to start it (the call raises, and the deck writes `moveto:
+    <reason>` itself), the held line is `press Enter to close this
+    pane` alone, H1's second half, under the line that says why
+    (revised: #86 review F3). The case is the failed call, never a
+    status: a shell moveto entered can also end with 127, and gets H1
+    with its status (revised: #86 review F9).
 - It never types into a running pane, the account tab's shell pane
   included.
 - The new pane takes focus, whichever herdr call opens it. It closes
@@ -1406,15 +1409,19 @@ change (revised: #86 review F6):
    for an unplaced login and for a job not in the list alike, and
    `notice` has one body; rust-ui-dev-01, REQUEST 01a27893 item b.
 2. S10's last line: build change, yes; REQUEST 01a27893 item c.
-3. H1 names moveto: accepted; a string change only (`held_line`),
-   plus F3's bare held line where moveto never started.
+3. H1 names moveto: accepted; a string change in `held_line`, and
+   the bare held line where moveto never started is a branch in
+   `pane_main`, which today always calls `held_line`: build change,
+   yes.
 4. S8's "Reason:": accepted; a string change only (`setup_main`).
    N6 now says "Reason:" too.
 5. (From #86's review, REPLY 01a27924.) S7a, an entry with no key:
    build change, yes: `key_state` must tell it from HELD.
 
 Every string above but K2 differs from the build at d2f63018, so the
-build changes them as string changes, besides points 1 and 2.
+build changes them as string changes, besides the build changes of
+points 1, 2, 3 (the bare held line) and 5 (revised: #86 review
+F10).
 
 The first English said `job <id> is not listed for <login>` for N5,
 false for a closed job, and gave K1 in 86 characters, cut at 80
@@ -1485,17 +1492,24 @@ F17 run in each of C4's contexts (a), (b) and (c).
   job's the agent-view body, under one title. S10's line names that
   views opened after `reload-config` show the key (revised: j324).
   Fixtures for the cases no other D.n reaches (revised: #86 review
-  F2): N6, herdr's split refused (a stub `herdr` exiting non-zero with
-  a message, and one exiting non-zero silently: `Reason:` before
-  herdr's message, and before `exit status <n>`); H2, the pane run with the account empty and with
-  `a/b`, each then held by the bare line (F3); S4, a config naming a
-  `[[keys.command]]` for the action with no herdr on `PATH`; S7a, an
-  entry with no key; S8 twice, a valid config whose `keys.command` is
-  a table, not an array, so an appended `[[keys.command]]` is not TOML
-  (the deck's reason), and one whose `prefix+t` herdr disables
-  (herdr's lines).
-- D.14 K1-K3: at `--width 80` in each of (a), (b) and (c), `?` on a
-  job detail shows K1's row whole, no `…`; K2 is section 8's footer
+  F2): N6, herdr's split refused (`HERDR_BIN_PATH` naming a stub that
+  records its argv and refuses only `plugin pane open`, once with a
+  message and once silently: the recorded `notification show` body
+  has `Reason:` before herdr's message, and before `exit status
+  <n>`); H2, the pane run with the account empty and with `a/b`, each
+  then held by the bare line (F3); a valid account with no `moveto` on
+  `PATH`: the deck's `moveto: <reason>`, then the bare line (F9).
+  Every setup fixture from S3 on holds `ui.toast.delivery = "herdr"`,
+  or it lands on S2 (revised: #86 review F11): S4, a config naming a
+  `[[keys.command]]` for the action, with `HERDR_BIN_PATH` unset and
+  no `agent-fabric-fleetdeck` on `PATH`; S7a, an entry with no key; S8
+  twice, a valid config whose `keys.command` is a table, not an
+  array, so an appended `[[keys.command]]` is not TOML (the deck's
+  reason), and one whose `prefix+t` herdr disables (herdr's lines).
+- D.14 K1-K3: in an 80-column pane in each of (a), (b) and (c), with
+  `prefix+t` bound (S5 or S10; K1's row is drawn only while the key
+  is bound), `?` on a job detail shows K1's row whole, no `…`
+  (revised: #86 review F12); K2 is section 8's footer
   checks; S9's printed block carries K3 as its description.
 
 **Until it is built (required now; revised: D ratified).** Job detail
