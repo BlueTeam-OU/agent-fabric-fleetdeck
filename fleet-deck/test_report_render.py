@@ -559,5 +559,29 @@ class HostOfACause(unittest.TestCase):
         self.assertIn("  a: not read: down", plain, "a cause no hostexec carried names no host")
 
 
+class JobNoLongerListed(unittest.TestCase):
+    """Spec C2 (#83 r2 F10): a job both read lists stop holding keeps its
+    last values DIM under one line, title included."""
+
+    def test_line_first_then_every_last_value_dim(self):
+        from test_view_render import CLOSED, JOBS
+        st = vr.Status(focused=True, fetching=(), now=NOW, oldest=None, from_cache=False)
+        lines, _ = rr.job_screen("alice", "h", "j40", JOBS, CLOSED, st, 0, 100, 40, "keys", gone="04:30Z")
+        texts = [vr.line_text(l) for l in lines]
+        self.assertEqual(texts[0].strip(), "j40 is no longer listed by alice's jobs (as of 04:30Z)")
+        self.assertEqual({s for _, s in lines[0]}, {vr.WARN})
+        body = [l for l in lines[1:-1] if vr.line_text(l).strip()]
+        self.assertTrue(body)
+        self.assertTrue(all(s == vr.DIM for l in body for _, s in l), [l for l in body if any(s != vr.DIM for _, s in l)][:2])
+
+    def test_no_last_value_draws_only_the_line(self):
+        from test_view_render import CLOSED
+        st = vr.Status(focused=True, fetching=(), now=NOW, oldest=None, from_cache=False)
+        empty = {"status": "ok", "at": "2026-10-09T12:00:00Z", "data": {"jobs": {"jobs": []}}}
+        lines, _ = rr.job_screen("alice", "h", "j40", empty, CLOSED, st, 0, 100, 40, "keys", gone="04:30Z")
+        texts = [vr.line_text(l).strip() for l in lines if vr.line_text(l).strip()]
+        self.assertEqual(texts, ["j40 is no longer listed by alice's jobs (as of 04:30Z)", "keys"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -648,11 +648,14 @@ def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed
     top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
     if gone is not None:
         found = find_job(jobs_rec, closed_rec, job_id)[0] is not None
-        top = [*top, *([(part, WARN)] for part in wrap_cells(
-            clean(f"{job_id} is no longer listed by {login}'s jobs (as of {gone})"), width, indent="  "))]
-        # Without a last value there is nothing to keep: no section claims
-        # a read that did happen was not made.
-        body = [[(text, DIM) for text, _ in line] for line in body] if found else []
+        line = [[(part, WARN)] for part in wrap_cells(
+            clean(f"{job_id} is no longer listed by {login}'s jobs (as of {gone})"), width, indent="  ")]
+        # The line first, and every last value under it DIM, the title's
+        # state and `live` included, so none reads as current (spec C2).
+        # Without a last value there is nothing to keep, and no title or
+        # section claims that a read which was made was not (#83 r2 F10).
+        dim = lambda lines: [[(text, DIM) for text, _ in ln] for ln in lines]  # noqa: E731
+        top, body = (line + dim(top), dim(body)) if found else (line, [])
     return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
 
 

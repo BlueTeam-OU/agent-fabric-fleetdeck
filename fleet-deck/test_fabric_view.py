@@ -1129,8 +1129,8 @@ class AgentScreen(unittest.TestCase):
         jobs["data"]["jobs"]["jobs"] = [j for j in jobs["data"]["jobs"]["jobs"] if j.get("id") != "j40"]
         self.store.put("jobs", {"alice": jobs})
         rows = self.draw()
-        self.assertTrue(any(r.strip().startswith("j40 is no longer listed by alice's jobs (as of ") for r in rows), rows)
-        self.assertTrue(rows[0].startswith("alice @ h · j40 · active"), rows[0])
+        self.assertTrue(rows[0].strip().startswith("j40 is no longer listed by alice's jobs (as of "), rows)
+        self.assertTrue(rows[1].startswith("alice @ h · j40 · active"), rows[1])
         self.assertFalse(any("not read yet" in r for r in rows), rows)
         self.assertIn("Project and topic", rows)
         self.nav.key(fv.ESCAPE, 10)
