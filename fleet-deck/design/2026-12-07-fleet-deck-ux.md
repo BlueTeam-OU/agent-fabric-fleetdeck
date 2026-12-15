@@ -567,12 +567,16 @@ Each job row gains a DIM second line:
 
 ```
 > j268  active    17:27Z  Owner 2026-12-07: fleet-deck UX plan (host grouping, …
-        branch develop-qzapp/ux-designer-01/for/… · worktree clean · PR fleetdeck#<n>
+        branch …ux-designer-01/for/architect-cto/j268-fleet-deck · worktree clean
 ```
+
+(revised: #87's choices, j329; the example was a start-kept cut with a
+PR term, both ruled out below.)
 
 - Its terms are `branch <name>`, `worktree <clean|dirty N changed|missing|?>`
   (revised: jobs op fields; was `dirty N files`, see C2 item 7)
-  and `PR <repo>#<n>` (or `PRs <n>`, when several).
+  and `PR <repo>#<n>` (or `PRs <n>`, when several); the PR term only
+  once jobs and PRs are joined (revised: #87's choices, j329, below).
 - (revised: jobs op fields) The `worktree` term's state comes from the
   `worktree` op, one job per ask. Until one ask can answer every job
   (section 9, Q-P9), the deck asks only for rows in sight, and a row
@@ -610,7 +614,9 @@ Each job row gains a DIM second line:
   artifact's bare `#N` whose repository cannot be told reads
   `PR #N (repository not known)`: never a guess (Q-P4).
 - Its terms drop on a narrow screen in the order PR, worktree, branch,
-  and the line ends `…` where cut.
+  and the line ends `…` where cut. (revised: #87's choices, j329: the
+  order is now the branch cut first, then the worktree term dropped,
+  and the branch is never dropped; see "Narrow width" below.)
 - Closed jobs get no second line (history, and 200+ rows). They are
   still selectable.
 
@@ -625,9 +631,11 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
   line). Job detail already says the honest thing (`not sent yet: jobs
   and PRs are not joined yet`). The term comes back, in the forms
   above, when the join is built.
-- **Narrow width.** The branch is cut first, down to 16 cells of its
-  name, while that keeps the other terms whole. Then the worktree term
-  drops whole, and the line ends ` · …` (as #87 does). The cut keeps
+- **Narrow width.** The branch is cut first, down to 16 cells, the
+  `…` included, while that keeps the other terms whole. Then the
+  worktree term drops whole, the line ends ` · …` (as #87 does), and
+  the branch again takes as much of its end as fits before ` · …`.
+  The branch itself is never dropped. The cut keeps
   the branch's **end**, with `…` in front: `branch …feat/j329-fleet-deck-87-confirm-or-change`.
   Every branch on one agent's view begins with the same
   `<host>/<login>/` (the fleet's branch rule), which the view's title
@@ -637,8 +645,8 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
   cells and ` · …` do not fit, the line is `branch …` and as much of
   the end as fits, with no ` · …`; it never shows the start.
 - **`dirty` with no usable count reads `worktree dirty`**, with no
-  number. This covers a `changed` that is absent, not an integer, or
-  0: the op's contract gives `dirty` only with at least one changed
+  number. This covers a `changed` that is absent or not a positive
+  integer (0 or less, a string, a boolean): the op's contract gives `dirty` only with at least one changed
   path (agent-fabric `tools/fabric/control/worktree.py` CONTRACT), so
   `dirty 0 changed` contradicts itself. #87 draws `dirty 0 changed`.
   Job detail reads `dirty` alone in the same cases.
@@ -650,22 +658,33 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
 - **Re-asking** (as #87 does): a row in sight is asked again once its
   answer is older than the `worktrees` section's TTL (60 s at
   agent-fabric 47e13baea), only while the pane is focused. `r` makes
-  the rows in sight due at once. While a re-ask is out, the row keeps
+  every answered row of the view due at once, so a row out of sight is
+  asked as soon as it comes into sight. While a re-ask is out, the row keeps
   its last reading. A re-ask that fails or runs out W replaces it with
   `?`. An answer that comes after W does not replace the `?`: the
   ask's own `--timeout` is W, so such an answer is a race, and the row
   is read again at the next ask.
-- **Each worktree reading counts toward the status line's oldest
-  value.** Section 2 says the status line names the oldest value's age.
-  A kept reading can be up to TTL + W old (90 s), so leaving it out
-  lets the line state a younger age than a value on screen. #87 counts
-  only the sections' records.
-- **A row is in sight when either of its lines is** (as #87 does): a
-  row whose second line alone shows is asked, and so is one whose first
-  line alone shows. In C.1a, the pane shows whole rows, so the count
-  "the third row in sight" is unchanged.
+- **Each worktree reading drawn on the screen counts toward the status
+  line's oldest value**: on the agent view, the readings of the rows
+  asked for (the rows in sight, below); on job detail, its one reading.
+  Its age is the time since its answer came. Only a reading that shows
+  a state (`clean`, `dirty`, `missing`) counts. A `?`, `…` or `-` shows
+  no value and does not count, and nor does a kept reading of a row out
+  of sight. Section 2 says the status line names the oldest value's
+  age. A reading kept while its re-ask is out, or in a pane that is not
+  focused, or of a row scrolled back into sight after a while, can be
+  older than every section, so leaving it out lets the line state a
+  younger age than a value on screen. #87 counts only the sections'
+  records.
+- **For the worktree ask, a row is in sight when either of its lines
+  is** (as #87 does): a row whose second line alone shows is asked, and
+  so is one whose first line alone shows. This is the ask's rule only.
+  The selection rules above (↑/↓ after a scroll) still key on a row's
+  first line. In C.1a, the pane shows whole rows, so the count "the
+  third row in sight" is unchanged.
 
-Acceptance C.1b, below, checks the first three.
+Acceptance C.1b, below, checks the PR term, the narrow width, the
+count and the oldest value.
 
 ### C2. Job detail
 
@@ -780,17 +799,17 @@ order:
    account whose agent-fabric predates the op) or `null` or empty, it
    is not asked, and the section reads as the next paragraphs say.
    (revised: #87's choices, j329) `dirty` with no usable `changed`
-   (absent, not an integer, or 0) reads `dirty` alone, as in C1.
+   (absent, or not a positive integer) reads `dirty` alone, as in C1.
    A path wider than the pane is broken, never cut: a cut path cannot
    be used at all. It is broken only after a `/`, and a segment wider
-   than the pane on its own is broken at the pane's edge. It is never
+   than the line's room (the pane less the indent) is broken at the
+   pane's edge. It is never
    broken at a space, which is part of the path (#87 breaks
    `/home/u/my projects/` after `my`). Every part starts in the same
    column as the first, with no extra indent. The cost is that a mouse
    copy across the break carries a line break, so "copied whole" holds
    only for a path that fits one line. Item D (`prefix+t`) is the way
-   into a path that does not. Whether a terminal's copy joins the parts
-   is still open (section 19).
+   into a path that does not.
 8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
    Enter opens C3.
 9. Created and updated, as times.
@@ -1044,8 +1063,9 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 
 **Acceptance (C).**
 - C.1 `snapshot agent <login> --width 120` as `user`: each working and
-  delivered job has its second line, with branch, worktree and PR terms
-  or `-`.
+  delivered job has its second line, with branch and worktree terms
+  or `-`, and a PR term only once jobs and PRs are joined (revised:
+  #87's choices, j329).
 - C.1a (revised: jobs op fields) `snapshot agent` on fixtures: seven
   open jobs, six recording a worktree and one with `worktree` `null`,
   with canned `worktree` replies `clean`, dirty with `changed` 3,
@@ -1088,13 +1108,26 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   and whose canned reply is dirty with `changed` 3, the second line reads:
   - at `--width 120`: `        branch develop-qzapp/ux-designer-01/feat/j329-fleet-deck-87-confirm-or-change · worktree dirty 3 changed`, with no `PR` term;
   - at `--width 80`: `        branch …/j329-fleet-deck-87-confirm-or-change · worktree dirty 3 changed`;
+  - at `--width 58`: `        branch …nfirm-or-change · worktree dirty 3 changed` (the 16 cells, `…` included);
+  - at `--width 57`: `        branch …/j329-fleet-deck-87-confirm-or-change · …` (the worktree dropped, the branch longer again);
   - at `--width 40`: `        branch …87-confirm-or-change · …`;
+  - at `--width 35`: `        branch …nfirm-or-change · …`;
+  - at `--width 34`: `        branch …-confirm-or-change` (no ` · …`);
   - at `--width 24`: `        branch …r-change`.
 
   With `changed` 0, absent, or `"3"` (a string), the term reads
   `worktree dirty`. The check fails if any width shows `PR -`,
   `develop-qzapp/ux` after a cut, or `dirty 0 changed`. In C.1, the
   terms are branch and worktree, with no PR term until Q-P4's join.
+
+  Oldest value, in the running view on fixtures with an injected clock:
+  the sections were read 10 s ago, one row in sight shows a reading
+  answered 70 s ago (its re-ask held out), and a row scrolled out of
+  sight holds one answered 10 min ago. The status line says an oldest
+  value of at least 70 s and under 10 min. It fails at 10 s, which
+  leaves the reading out, and at 10 min or more, which counts the row
+  out of sight. A row reading `worktree ?` from a failure 5 min ago
+  moves nothing.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
