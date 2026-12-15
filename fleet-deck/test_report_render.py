@@ -295,6 +295,20 @@ class JobDetail(unittest.TestCase):
         return [vr.line_text(line) for line in
                 rr.job_lines("architect-cto-01", "develop-qzapp", job, jobs, closed, status(snapshot=True), width)]
 
+    def test_in_a_pane_the_title_stays_and_the_sections_scroll_under_it(self):
+        whole = self.lines()
+        top = len(rr.job_parts("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 100)[0])
+        lines, scroll = rr.job_screen("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True),
+                                      3, 100, 10, vr.JOB_KEYS)
+        rows = text(lines)
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows[:top], whole[:top])
+        self.assertEqual(rows[top:9], whole[top + 3:top + 3 + 9 - top])
+        self.assertEqual((rows[-1], scroll), (vr.JOB_KEYS, 3))
+        _, scroll = rr.job_screen("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True),
+                                  999, 100, 10, vr.JOB_KEYS)
+        self.assertEqual(scroll, len(whole) - top - (9 - top), "clamped to the last page")
+
     def test_the_nine_sections_in_order_with_what_is_not_sent_said(self):
         rows = self.lines()
         self.assertTrue(rows[0].startswith("architect-cto-01 @ develop-qzapp · j40 · active · normal · snapshot"), rows[0])
@@ -543,6 +557,30 @@ class HostOfACause(unittest.TestCase):
         plain = text(rr.prs_lines([vr.Agent("a", "dq", "agent", {"prs": bad("pr-gate", "down")})], None, status(),
                                   0, 120, None)[0])
         self.assertIn("  a: not read: down", plain, "a cause no hostexec carried names no host")
+
+
+class JobNoLongerListed(unittest.TestCase):
+    """Spec C2 (#83 r2 F10): a job both read lists stop holding keeps its
+    last values DIM under one line, title included."""
+
+    def test_line_first_then_every_last_value_dim(self):
+        from test_view_render import CLOSED, JOBS
+        st = vr.Status(focused=True, fetching=(), now=NOW, oldest=None, from_cache=False)
+        lines, _ = rr.job_screen("alice", "h", "j40", JOBS, CLOSED, st, 0, 100, 40, "keys", gone="04:30Z")
+        texts = [vr.line_text(l) for l in lines]
+        self.assertEqual(texts[0].strip(), "j40 is no longer listed by alice's jobs (as of 04:30Z)")
+        self.assertEqual({s for _, s in lines[0]}, {vr.WARN})
+        body = [l for l in lines[1:-1] if vr.line_text(l).strip()]
+        self.assertTrue(body)
+        self.assertTrue(all(s == vr.DIM for l in body for _, s in l), [l for l in body if any(s != vr.DIM for _, s in l)][:2])
+
+    def test_no_last_value_draws_only_the_line(self):
+        from test_view_render import CLOSED
+        st = vr.Status(focused=True, fetching=(), now=NOW, oldest=None, from_cache=False)
+        empty = {"status": "ok", "at": "2026-10-09T12:00:00Z", "data": {"jobs": {"jobs": []}}}
+        lines, _ = rr.job_screen("alice", "h", "j40", empty, CLOSED, st, 0, 100, 40, "keys", gone="04:30Z")
+        texts = [vr.line_text(l).strip() for l in lines if vr.line_text(l).strip()]
+        self.assertEqual(texts, ["j40 is no longer listed by alice's jobs (as of 04:30Z)", "keys"])
 
 
 if __name__ == "__main__":

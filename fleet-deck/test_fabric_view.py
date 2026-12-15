@@ -871,5 +871,442 @@ class KeyHelp(unittest.TestCase):
         self.assertEqual(nav.scroll, 1)
 
 
+def placed(context=fv.FROM_BOARD, rows=((2, "j1"), (3, "j2"), (4, "j3"), (12, "j4"), (30, "j9")),
+           room=10, length=60, scroll=0):
+    """An agent view whose last layout drew these job rows at these body
+    lines, `room` lines of the body in sight."""
+    nav = fv.AgentNav(context, scroll=scroll)
+    nav.place(list(rows), room, length)
+    return nav
+
+
+class JobRows(unittest.TestCase):
+    """C1: ↑/↓ move a selection among job rows; the page keys scroll."""
+
+    def test_first_open_selects_the_first_job_row_until_the_person_moves(self):
+        nav = placed()
+        self.assertEqual((nav.job, nav.selected_row()), ("j1", 2))
+        # Closed jobs read first, open ones after: still the first row (F9).
+        nav = fv.AgentNav(fv.FROM_BOARD)
+        nav.place([(30, "j9")], 10, 60, open_read=False)
+        nav.place([(2, "j1"), (30, "j9")], 10, 60)
+        self.assertEqual(nav.job, "j1")
+        # Once the open list has answered, the first row is a selection
+        # like any: F10 follows it though the person never moved.
+        nav = placed()
+        nav.place([(2, "j2"), (3, "j3"), (7, "j1"), (12, "j4"), (30, "j9")], 10, 60)
+        self.assertEqual(nav.job, "j1")
+
+    def test_no_job_row_no_selection_and_the_arrows_scroll(self):
+        nav = placed(rows=())
+        self.assertIsNone(nav.job)
+        self.assertIsNone(nav.selected_row())
+        nav.key(fv.DOWN, 10)
+        nav.key("j", 10)
+        self.assertEqual(nav.scroll, 2)
+        self.assertEqual(nav.keys(), fv.vr.AGENT_KEYS)
+
+    def test_arrows_and_kj_move_between_job_rows_and_the_view_follows(self):
+        nav = placed(room=5)
+        for ev, job, scroll in ((fv.DOWN, "j2", 0), ("j", "j3", 0), (fv.DOWN, "j4", 8), ("k", "j3", 4),
+                                (fv.UP, "j2", 3)):
+            nav.key(ev, 10)
+            self.assertEqual((nav.job, nav.scroll), (job, scroll), ev)
+        self.assertEqual(nav.keys(), fv.vr.AGENT_JOB_KEYS)
+
+    def test_page_keys_scroll_and_leave_the_selection(self):
+        nav = placed()
+        for ev in (fv.PAGE_DOWN, fv.END, fv.HOME, fv.PAGE_UP):
+            nav.key(ev, 10)
+            self.assertEqual(nav.job, "j1", ev)
+        nav.key(fv.END, 10)
+        self.assertEqual(nav.scroll, 50, "clamped to the body as last laid out")
+
+    def test_out_of_sight_down_takes_the_first_row_in_sight_up_the_last(self):
+        # R3. j1 selected, a page down to 10..19, where j4 is the only row.
+        nav = placed()
+        nav.key(fv.PAGE_DOWN, 10)
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j4", 10), "the view never jumps back")
+        # j4 selected, Home: j1..j3 in sight, j4 not.
+        nav = placed()
+        for _ in range(3):
+            nav.key(fv.DOWN, 10)
+        self.assertEqual(nav.job, "j4")
+        nav.key(fv.HOME, 10)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j3", 0), "↑: the last row in sight")
+        # j1 selected, scrolled to 3..12: j2, j3 and j4 in sight.
+        for ev, job in ((fv.UP, "j4"), (fv.DOWN, "j2")):
+            nav = placed()
+            nav.key(fv.PAGE_DOWN, 3)
+            nav.key(ev, 3)
+            self.assertEqual((nav.job, nav.scroll), (job, 3), ev)
+
+    def test_with_no_job_row_in_sight_the_arrows_scroll_a_line(self):
+        nav = placed()
+        nav.key(fv.END, 10)
+        self.assertEqual(nav.scroll, 50)
+        nav.key(fv.UP, 10)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.scroll, nav.job), (48, "j1"))
+
+    def test_past_the_first_and_last_row_the_arrows_scroll_a_line(self):
+        nav = placed(scroll=1)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j1", 0))
+        nav = placed(rows=((2, "j1"),))
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j1", 1))
+
+    def test_the_selected_job_is_followed_when_it_moves_section(self):
+        nav = placed()
+        nav.key(fv.DOWN, 10)
+        self.assertEqual(nav.job, "j2")
+        # F10: j2 delivered at a refresh, drawn after j3 under its new heading.
+        nav.place([(2, "j1"), (3, "j3"), (7, "j2"), (30, "j9")], 10, 60)
+        self.assertEqual((nav.job, nav.selected_row()), ("j2", 7))
+
+    def test_a_job_that_leaves_keeps_its_index_clamped(self):
+        nav = placed()
+        nav.key(fv.DOWN, 10)
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.index), ("j3", 2))
+        nav.place([(2, "j1"), (3, "j2"), (12, "j4"), (30, "j9")], 10, 60)
+        self.assertEqual(nav.job, "j4", "F11: the same index")
+        nav.place([(2, "j1")], 10, 60)
+        self.assertEqual(nav.job, "j1", "F11: clamped to the last job row")
+
+    def test_one_id_in_two_lists_marks_one_row(self):
+        nav = placed(rows=((2, "j1"), (30, "j1")))
+        nav.key(fv.PAGE_DOWN, 25)
+        nav.key(fv.DOWN, 25)
+        self.assertEqual(nav.selected_row(), 30)
+        nav.place([(2, "j1"), (30, "j1")], 10, 60)
+        self.assertEqual(nav.selected_row(), 30, "kept at its index, not the id's first row")
+
+    def test_help_lists_the_job_keys_where_a_row_can_be_selected(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            keys = [k for k, _ in placed(context).help_keys()]
+            self.assertIn("Enter", keys, context)
+            self.assertEqual(keys[0], "↑ ↓, k j")
+            self.assertNotIn("Enter", [k for k, _ in placed(context, rows=()).help_keys()], context)
+        self.assertEqual(placed(fv.IN_TAB).keys(), fv.vr.TAB_JOB_KEYS)
+        self.assertEqual(placed(fv.OVERLAY).keys(), fv.vr.OVERLAY_JOB_KEYS)
+
+
+class Depth(unittest.TestCase):
+    """C4: agent view, then job detail, in each of the three contexts."""
+
+    def opened(self, context, job_steps=1):
+        nav = placed(context)
+        for _ in range(job_steps):
+            nav.key(fv.DOWN, 10)
+        self.assertIsNone(nav.key(fv.ENTER, 10))
+        self.assertEqual(nav.detail, ["j1", "j2", "j3", "j4"][job_steps])
+        return nav
+
+    def test_enter_opens_the_selected_job(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            nav = self.opened(context)
+            self.assertEqual(nav.keys(), fv.vr.JOB_TAB_KEYS if context == fv.IN_TAB else fv.vr.JOB_KEYS)
+            self.assertIn(fv.vr.JOB_BACK_HELP, nav.help_keys())
+
+    def test_enter_without_a_job_row_in_sight_opens_nothing(self):
+        nav = placed(rows=())
+        nav.key(fv.ENTER, 10)
+        self.assertIsNone(nav.detail)
+        nav = placed()
+        nav.key(fv.END, 10)
+        nav.key(fv.ENTER, 10)
+        self.assertIsNone(nav.detail, "the selection is out of sight")
+
+    def test_esc_and_backspace_go_back_one_level_in_every_context(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            for back in (fv.ESCAPE, fv.BACK):
+                nav = self.opened(context)
+                self.assertIsNone(nav.key(back, 10), (context, back))
+                self.assertIsNone(nav.detail, (context, back))
+
+    def test_at_the_top_level_todays_behaviour_stays(self):
+        for context, ev, does in ((fv.FROM_BOARD, fv.ESCAPE, fv.BACK_TO_BOARD), (fv.FROM_BOARD, fv.BACK, fv.BACK_TO_BOARD),
+                                  (fv.FROM_BOARD, "h", fv.BACK_TO_BOARD), (fv.FROM_BOARD, "q", fv.QUIT),
+                                  (fv.OVERLAY, fv.ESCAPE, fv.QUIT), (fv.OVERLAY, fv.BACK, None), (fv.OVERLAY, "q", fv.QUIT),
+                                  (fv.IN_TAB, fv.ESCAPE, None), (fv.IN_TAB, fv.BACK, None), (fv.IN_TAB, "q", None)):
+            nav = self.opened(context)
+            nav.key(fv.ESCAPE, 10)
+            self.assertEqual(nav.key(ev, 10), does, (context, ev))
+
+    def test_q_closes_at_any_depth_except_in_the_tab(self):
+        for context, does in ((fv.FROM_BOARD, fv.QUIT), (fv.OVERLAY, fv.QUIT), (fv.IN_TAB, None)):
+            for ev in ("q", "Q"):
+                nav = self.opened(context)
+                self.assertEqual(nav.key(ev, 10), does, (context, ev))
+                self.assertEqual(nav.detail, "j2", "q in the tab leaves the screen as it was")
+
+    def test_going_back_selects_the_job_that_was_opened(self):
+        nav = self.opened(fv.FROM_BOARD, job_steps=3)
+        nav.key(fv.ESCAPE, 10)
+        nav.place(nav.rows, nav.room, nav.length)
+        self.assertEqual(nav.job, "j4")
+        # F12 with F10: it moved section while shown, and far below the view.
+        nav = self.opened(fv.FROM_BOARD)
+        nav.key(fv.ESCAPE, 10)
+        nav.place([(2, "j1"), (3, "j3"), (40, "j2")], 10, 60)
+        self.assertEqual((nav.job, nav.selected_row()), ("j2", 40))
+        self.assertIn(40, range(nav.scroll, nav.scroll + nav.room), "back in sight")
+        # F12 with F11: it left the lists while shown.
+        nav = self.opened(fv.FROM_BOARD)
+        nav.key(fv.BACK, 10)
+        nav.place([(2, "j1"), (3, "j3")], 10, 60)
+        self.assertEqual(nav.job, "j3")
+
+    def test_job_detail_scrolls_and_the_agent_views_scroll_waits_beneath(self):
+        nav = placed(scroll=1)
+        nav.key(fv.ENTER, 10)
+        for ev, at in ((fv.DOWN, 1), ("j", 2), (fv.PAGE_DOWN, 12), (fv.UP, 11), (fv.HOME, 0), (fv.END, 1 << 16)):
+            nav.key(ev, 10)
+            self.assertEqual(nav.depth[-1].scroll, at, ev)
+        self.assertEqual((nav.scroll, nav.job), (1, "j1"))
+        self.assertIsNone(nav.key(fv.ENTER, 10), "Enter is PR detail's, not built")
+        self.assertEqual(len(nav.depth), 1)
+
+    def test_help_and_a_refresh_keep_the_depth_and_scroll(self):
+        nav = self.opened(fv.IN_TAB)
+        nav.key(fv.PAGE_DOWN, 10)
+        nav.key("?", 10)
+        self.assertIsNone(nav.key(fv.ESCAPE, 10), "Esc closes only the help")
+        self.assertEqual((nav.detail, nav.depth[-1].scroll), ("j2", 10))
+        self.assertEqual(nav.key("r", 10), fv.REFETCH)
+        self.assertEqual((nav.detail, nav.depth[-1].scroll), ("j2", 10))
+
+
+
+class AgentScreen(unittest.TestCase):
+    """The pane's screen at each depth, from the store's records."""
+
+    def setUp(self):
+        import queue
+        from types import SimpleNamespace
+        from test_view_render import CLOSED, JOBS
+        fleet = SimpleNamespace(SECTIONS={s: SimpleNamespace(ttl=30, derives=()) for s in ("jobs", "closed_jobs")})
+        self.store = fv.Store()
+        self.store.put("jobs", {"alice": JOBS})
+        self.store.put("closed_jobs", {"alice": CLOSED})
+        self.placements = {"alice": SimpleNamespace(host="h", kind="agent")}
+        self.view = fv.View(fleet, fv.vr.AGENT_SECTIONS, "alice", self.store, queue.Queue())
+        self.nav = fv.AgentNav(fv.OVERLAY)
+
+    def draw(self, height=40):
+        return [fv.vr.line_text(l) for l in fv.agent_screen(self.nav, self.view, self.placements, self.store,
+                                                            fv.vr.Samples(), True, 100, height, False)]
+
+    def test_enter_draws_the_jobs_detail_and_esc_the_agent_view_with_it_selected(self):
+        rows = self.draw()
+        self.assertEqual([r for r in rows if r.startswith("> ")][0][:6], "> j34 ")
+        self.assertEqual(rows[-1], fv.vr.OVERLAY_JOB_KEYS)
+        self.nav.key(fv.DOWN, 10)
+        self.nav.key(fv.ENTER, 10)
+        rows = self.draw()
+        self.assertTrue(rows[0].startswith("alice @ h · j40 · active"), rows[0])
+        self.assertIn("Project and topic", rows)
+        self.assertEqual(rows[-1], fv.vr.JOB_KEYS)
+        self.nav.key("?", 10)
+        self.assertTrue(self.draw()[0].startswith("Keys · alice j40"))
+        self.nav.key("?", 10)
+        self.nav.key(fv.ESCAPE, 10)
+        self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j40 ")
+
+    def test_a_job_both_lists_stop_holding_keeps_its_last_values_under_a_line(self):
+        """Spec C2 (#83 r1 F1): read lists that no longer hold the job say
+        so; nothing claims a read that was made was not."""
+        import copy
+        self.draw()
+        self.nav.key(fv.DOWN, 10)
+        self.nav.key(fv.ENTER, 10)
+        before = self.draw()
+        jobs = copy.deepcopy(self.store.records["jobs"]["alice"])
+        jobs["data"]["jobs"]["jobs"] = [j for j in jobs["data"]["jobs"]["jobs"] if j.get("id") != "j40"]
+        self.store.put("jobs", {"alice": jobs})
+        rows = self.draw()
+        self.assertTrue(rows[0].strip().startswith("j40 is no longer listed by alice's jobs (as of "), rows)
+        self.assertTrue(rows[1].startswith("alice @ h · j40 · active"), rows[1])
+        self.assertFalse(any("not read yet" in r for r in rows), rows)
+        self.assertIn("Project and topic", rows)
+        self.nav.key(fv.ESCAPE, 10)
+        self.assertNotIn("Project and topic", self.draw())
+        self.assertTrue(before)
+
+    def test_closed_jobs_read_first_leave_the_first_open_row_selected(self):
+        from test_view_render import JOBS
+        store = fv.Store()
+        store.put("closed_jobs", self.store.records["closed_jobs"])
+        self.store = store
+        self.view.store = store
+        self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j39 ")
+        store.put("jobs", {"alice": JOBS})
+        self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j34 ")
+
+    def test_job_detail_scroll_is_clamped_where_it_is_drawn(self):
+        self.draw()
+        self.nav.key(fv.ENTER, 10)
+        self.nav.key(fv.END, 10)
+        self.draw(height=10)
+        self.assertLess(self.nav.depth[-1].scroll, 100)
+        self.assertGreater(self.nav.depth[-1].scroll, 0)
+
+
+
+class HandOverFile(unittest.TestCase):
+    """Item D's hand-over, written by job_shell into a private runtime
+    directory, for the pane named by HERDR_PANE_ID."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.chmod(self.tmp.name, 0o700)
+        self.env = {"XDG_RUNTIME_DIR": self.tmp.name, "HERDR_PANE_ID": "w1-3"}
+        self.path = os.path.join(self.tmp.name, "fabric-fleet", "selection", "w1-3.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def kept(self):
+        if not os.path.exists(self.path):
+            return None
+        with open(self.path) as f:
+            doc = json.load(f)
+        return doc["login"], doc["job"]
+
+    def test_written_on_entering_detail_and_removed_on_leaving_it(self):
+        handover = fv.HandOver(self.env)
+        nav = placed()
+        handover.keep(None)
+        self.assertIsNone(self.kept())
+        nav.key(fv.ENTER, 10)
+        handover.keep(("alice", nav.detail))
+        self.assertEqual(self.kept(), ("alice", "j1"))
+        nav.key(fv.ESCAPE, 10)
+        handover.keep(None if nav.detail is None else ("alice", nav.detail))
+        self.assertIsNone(self.kept())
+
+    def test_another_job_replaces_it_and_focus_renews_it(self):
+        calls = []
+        handover = fv.HandOver(self.env, write=lambda env, *w: calls.append(w), remove=lambda env: calls.append(None))
+        handover.keep(("alice", "j1"))
+        handover.keep(("alice", "j1"))
+        self.assertEqual(calls, [("alice", "j1")], "not again while nothing changed")
+        handover.keep(("alice", "j1"), focus_in=True)
+        handover.keep(("alice", "j2"))
+        handover.keep(None)
+        handover.keep(None, focus_in=True)
+        self.assertEqual(calls, [("alice", "j1"), ("alice", "j1"), ("alice", "j2"), None])
+
+    def test_focus_in_writes_it_again_after_it_was_removed_behind_the_view(self):
+        handover = fv.HandOver(self.env)
+        handover.keep(("alice", "j40"))
+        os.unlink(self.path)
+        handover.keep(("alice", "j40"), focus_in=True)
+        self.assertEqual(self.kept(), ("alice", "j40"))
+
+    def test_every_way_run_ends_removes_it(self):
+        def ends(how):
+            def inner(curses, screen, fleet, mode, login, in_tab, handover):
+                handover.keep(("alice", "j40"))
+                self.assertEqual(self.kept(), ("alice", "j40"))
+                if how == "return":
+                    return 0
+                raise how
+            return inner
+
+        saved_run, saved_env = fv._run, dict(os.environ)
+        os.environ.update(self.env)
+        try:
+            for how in ("return", SystemExit(0), KeyboardInterrupt(), RuntimeError("boom")):
+                fv._run = ends(how)
+                try:
+                    fv.run(None, None, None, "agent", "alice")
+                except (SystemExit, KeyboardInterrupt, RuntimeError):
+                    pass
+                self.assertIsNone(self.kept(), how)
+        finally:
+            fv._run = saved_run
+            os.environ.clear()
+            os.environ.update(saved_env)
+
+    def test_a_board_or_an_agent_view_never_writes_one(self):
+        handover = fv.HandOver(self.env)
+        handover.keep(None, focus_in=True)
+        handover.close()
+        self.assertFalse(os.path.exists(os.path.dirname(self.path)) and os.listdir(os.path.dirname(self.path)))
+
+
+class ShellKeyFooter(unittest.TestCase):
+    """Section 6: job detail names prefix+t only where the config binds it."""
+
+    def detail(self, context, key):
+        nav = fv.AgentNav(context, shell_key=key)
+        nav.depth.append(fv.Level(fv.JOB, "j7", 0))
+        return nav
+
+    def test_named_only_when_bound_and_only_on_job_detail(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            with self.subTest(context=context):
+                self.assertNotIn("prefix+t", self.detail(context, None).keys())
+                self.assertIn("prefix+t shell", self.detail(context, "prefix+t").keys())
+                self.assertIn("prefix+t", [k for k, _ in self.detail(context, "prefix+t").help_keys()])
+                self.assertNotIn("prefix+t", fv.AgentNav(context, shell_key="prefix+t").keys())
+
+    def test_every_agent_nav_the_view_makes_gets_the_key(self):
+        """#83 r1 F4: the board's Enter made its AgentNav without the key, so
+        context (a) never named it. Every construction in fabric_view passes
+        it."""
+        import inspect
+        import re
+        source = inspect.getsource(fv)
+        made = re.findall(r"AgentNav\(([^()]*)\)", source)
+        self.assertTrue(made)
+        for args in made:
+            self.assertIn("shell_key=", args, f"AgentNav({args}) is made without the shell key")
+
+
+class PlacementsOf(unittest.TestCase):
+    """agent-fabric ea9eeafc7 dropped load_placements' root: the views read
+    a checkout from either side of it."""
+
+    def test_both_shapes(self):
+        from types import SimpleNamespace
+        roots = SimpleNamespace(engine_root=lambda: "/af")
+        old = SimpleNamespace(roots=roots, load_placements=lambda root: {"a": root})
+        new = SimpleNamespace(roots=roots, load_placements=lambda: {"b": None})
+        self.assertEqual(fv.placements_of(old), {"a": "/af"})
+        self.assertEqual(fv.placements_of(new), {"b": None})
+
+
+class ExitOnSignals(unittest.TestCase):
+    """#83 r1 F3: a pane closed by herdr (SIGHUP, then SIGTERM) still runs
+    the view's finally, which removes the hand-over."""
+
+    def test_sighup_and_sigterm_run_finally(self):
+        import signal as sg
+        import subprocess as sp
+        import sys
+        import tempfile
+        here = os.path.dirname(os.path.abspath(__file__))
+        for sig in (sg.SIGHUP, sg.SIGTERM):
+            with self.subTest(sig=sig), tempfile.TemporaryDirectory() as d:
+                mark = os.path.join(d, "finally")
+                code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import fabric_view as fv\n"
+                        "fv.exit_on_signals()\n"
+                        "try:\n    print('ready', flush=True); time.sleep(30)\n"
+                        "finally:\n    open(sys.argv[2], 'w').close()\n")
+                env = {k: v for k, v in os.environ.items() if not k.startswith("HERDR")}
+                p = sp.Popen([sys.executable, "-c", code, here, mark], stdout=sp.PIPE, env=env)
+                self.assertEqual(p.stdout.readline().strip(), b"ready")
+                p.send_signal(sig)
+                p.wait(10)
+                p.stdout.close()
+                self.assertTrue(os.path.exists(mark), f"finally did not run on {sig}")
+
+
 if __name__ == "__main__":
     unittest.main()

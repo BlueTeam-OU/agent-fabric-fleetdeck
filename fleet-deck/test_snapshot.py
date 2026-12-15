@@ -5,7 +5,11 @@ fixture records (fleet.py's shape), so a snapshot goes through the views'
 own Fetcher, Store and renderers exactly as a pane does.
 """
 
+import ast
+import datetime
+import inspect
 import io
+import sys
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -38,7 +42,7 @@ class FakeFleet:
         self.placements_fail = placements_fail
         self.asked = []
 
-    def load_placements(self, root):
+    def load_placements(self):
         if self.placements_fail:
             raise FileNotFoundError("/af/runtime/hosts/registry.json")
         return {login: SimpleNamespace(host="develop-qzapp", kind="agent")
@@ -53,7 +57,7 @@ class FakeFleet:
             raise RuntimeError(f"{s}: fabric-ctl refused")
         if s == "plans":
             return {"agents": [], "plans": PLANS}
-        logins = [agent] if agent else list(self.load_placements("/af"))
+        logins = [agent] if agent else list(self.load_placements())
         rec = WATCHED if s == "proc" else FULL[s]
         doc = {"agents": [{"login": login, "sections": {s: rec}} for login in logins]}
         if s == "prs":
@@ -63,6 +67,20 @@ class FakeFleet:
     @staticmethod
     def attention_record(states, jobs, now):
         return ok("derived:states+jobs", states.get("at"), {"level": "none", "reason": None, "since": None})
+
+
+# The fixtures are dated 2026-10; every age a test asserts is measured
+# from this instant, never the real clock.
+NOW = datetime.datetime(2026, 12, 7, 12, 0, tzinfo=datetime.timezone.utc)
+_real_utc_now = fv.utc_now
+
+
+def setUpModule():
+    fv.utc_now = lambda: NOW
+
+
+def tearDownModule():
+    fv.utc_now = _real_utc_now
 
 
 def snap(fleet, screen, login=None, width=140, metric=0, wait_s=10.0, **kw):
@@ -264,6 +282,57 @@ class NewViews(unittest.TestCase):
                 for t in snap(FakeFleet(), screen, login, width=40, **kw):
                     self.assertLessEqual(vr.cells(t), 40, (screen, t))
         assert_cuts_marked(self, seen)
+
+
+class OneClock(unittest.TestCase):
+    """Every wall-clock read of the views goes through fv.utc_now: a site
+    that read the clock itself would pass every age assertion until the
+    fixtures aged past it, as test_c6's "59 d ago" once did. The screen
+    tests prove each site's reader; the source check catches a direct call
+    of the usual clock names outside utc_now."""
+
+    def setUp(self):
+        self.callers = []
+
+        def pinned():
+            self.callers.append(sys._getframe(1).f_code.co_name)
+            return NOW
+        self.addCleanup(setattr, fv, "utc_now", fv.utc_now)
+        fv.utc_now = pinned
+
+    def test_no_other_wall_clock_read_in_the_views(self):
+        # A call of one of `wall`'s names (time.time, datetime.now, ...)
+        # anywhere in fabric_view outside utc_now fails here, including a
+        # second read beside a utc_now() call, which the screen tests miss.
+        # It is a lint over those spellings, not a proof: an uncalled
+        # reference (clock=time.time), time.localtime or a from-import
+        # alias passes it.
+        wall = {("time", "time"), ("time", "time_ns"), ("datetime", "now"), ("datetime", "utcnow"),
+                ("datetime", "today"), ("date", "today")}
+        tree = ast.parse(inspect.getsource(fv))
+        utc = next(f for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and f.name == "utc_now")
+        inside = {id(n) for n in ast.walk(utc)}
+        reads = [c.lineno for c in ast.walk(tree)
+                 if isinstance(c, ast.Call) and id(c) not in inside and isinstance(c.func, ast.Attribute)
+                 and (getattr(c.func.value, "attr", None) or getattr(c.func.value, "id", None), c.func.attr) in wall]
+        self.assertEqual(reads, [], "fabric_view reads the wall clock outside utc_now")
+
+    def test_each_screen_reads_the_one_clock(self):
+        for screen, kw, readers in (("board", {}, {"agents_of", "screen_lines", "status"}),
+                                    ("plan", {}, {"fleet_status"}),
+                                    ("pr", {"pr": ("agent-fabric-fleetdeck", 70)}, {"_snapshot_lines"})):
+            self.callers.clear()
+            snap(FakeFleet(), screen, **kw)
+            self.assertLessEqual(readers, set(self.callers), screen)
+
+    def test_attention_is_derived_at_the_one_clock(self):
+        fleet = FakeFleet()
+        told = []
+        fleet.attention_record = lambda states, jobs, now: told.append(now) or FakeFleet.attention_record(
+            states, jobs, now)
+        snap(fleet, "board")
+        self.assertTrue(told)
+        self.assertEqual(set(told), {NOW.timestamp()})
 
 
 class Command(unittest.TestCase):

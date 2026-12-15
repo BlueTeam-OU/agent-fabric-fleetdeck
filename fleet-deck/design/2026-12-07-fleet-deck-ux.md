@@ -39,6 +39,32 @@ section 17 reviews it. Section 10's short board and count form, the
 board's status line (A1) and A2's where-piece change. Each change is
 marked `(revised: #76 review)`.
 
+Revised a sixth time when the owner ratified item D: agent-fabric
+ADR-046's two amendments of 2026-12-13 (merged on agent-fabric #881)
+allow its action and name the hand-over. Section 6 now cites them in
+place of the plan, and its behaviour is no longer waiting. Each change
+is marked `(revised: D ratified)`.
+
+Revised a seventh time for ADR-046's two amendments of 2026-12-14
+(rust-ui-dev-01, REPLY 01a27587-276a): the selection file names the
+view's process, so a file a killed view left opens nothing, which is a
+no-open case of its own; and the action opens the account's shell in
+its `~/projects` and prints the worktree's path, no longer a shell in
+the worktree. Section 6's checks now have an order, a job whose
+worktree path is not sent opens the account's shell with a line saying
+so, a shell that ends in error holds its pane until Enter, D.1-D.12
+check it, and F17-F19 put D's pane in the focus table. Each change is marked `(revised: rule 4 of
+2026-12-14)`.
+
+Revised an eighth time because the jobs op now sends each job's
+`branch`, `worktree` and `working_copy`, `null` where the record has
+none, and a new `worktree` op reads one job's worktree state (agent-fabric
+1a247be6b, ADR-029 A 2026-12-13). C2's Branch and Worktree sections
+now show these values. They read `none on record` for `null`, and
+`not sent yet` only for an account whose jobs op predates the change.
+Section 9's table says what is sent. `created` and the job-to-PR join
+are still not sent. Each change is marked `(revised: jobs op fields)`.
+
 ## 0. What the owner asked
 
 The owner's words, in session, 2026-12-07:
@@ -101,7 +127,7 @@ Severity: **blocks** the task, **slows** it, **cosmetic**.
 | 2 | At 80 columns the host line is cut mid-word with no `…`: `develop-qzapp: memory not read: … fabric-ctl: develop-qz` | visibility; error recognition | snapshot `board --width 80`, last body lines | slows | A1 (heading drop order), E |
 | 3 | Host resources: only memory and pressure are drawn. CPU, load, CPU slots and disk are read but never shown. | match with the person's question | `host_line` :680-710; `control/ops/host.py` :36-106 returns `cpus`, `loadavg`, `disk`, `leases`, `top_rss` | blocks ("sum up each host resources") | B |
 | 4 | The agent view names the host only in its second line, after role and project. | visibility | `agent_where` :1145-1149 | slows | A2 |
-| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
+| 5 | A job line is `id state time title`: no branch, worktree or PR. | recognition over recall | `job_line` :962-964; the jobs op drops `branch`, `worktree`, `working_copy` (`control/jobs.py` :173-186 as it stood then; sent since agent-fabric 1a247be6b at :184-186, section 9, revised: jobs op fields) | blocks ("navigate it to see the related pr or branch/worktree") | C1, C2 |
 | 6 | Nothing in the agent view can be selected or opened; it scrolls as one block. | user control; flexibility | `fabric_view.py` :672-674 (every other key scrolls) | blocks | C1 |
 | 7 | No PR can be read in the deck: not its body, reviews or commits. | match; minimise switching context | no reader exists (fleet.py reads gate rows only) | blocks ("PR … showed as formatted text") | C3 |
 | 8 | The PRs view reads agent-fabric's repository only, so InterWeave's and fleetdeck's PRs never appear. It says so, which is honest, but the task fails. | visibility; match | `report_render.py` :485-488 | blocks for every non-agent-fabric agent | C5 |
@@ -542,8 +568,39 @@ Each job row gains a DIM second line:
         branch develop-qzapp/ux-designer-01/for/… · worktree clean · PR fleetdeck#<n>
 ```
 
-- Its terms are `branch <name>`, `worktree <clean|dirty N files|missing|?>`
+- Its terms are `branch <name>`, `worktree <clean|dirty N changed|missing|?>`
+  (revised: jobs op fields; was `dirty N files`, see C2 item 7)
   and `PR <repo>#<n>` (or `PRs <n>`, when several).
+- (revised: jobs op fields) The `worktree` term's state comes from the
+  `worktree` op, one job per ask. Until one ask can answer every job
+  (section 9, Q-P9), the deck asks only for rows in sight, and a row
+  reads `worktree …` until its answer arrives. A snapshot asks for every
+  row it prints. In both cases the deck asks only for a row whose job
+  records a worktree (a non-empty string, as in C2 item 7); every other
+  row reads `worktree -` with no ask. The op's answer maps as in C2:
+  `clean`, `dirty N changed`, `missing`, and `?` for a failed or
+  refused one. A snapshot's asks run within its existing wait: a
+  section still being read after 120 s is drawn `…`
+  (`fleet-deck/README.md` :896). Each ask also has its own wait, W in
+  C.1a (30 s for the `worktrees` section's class at agent-fabric
+  47e13baea): a row whose ask ran out W unanswered reads `worktree ?`,
+  and one still being read when the snapshot's wait ends reads
+  `worktree …`; neither ever reads `clean` (revised: #84 r2). C.1a
+  checks the `?` case and that no unanswered row reads `clean`; the
+  `…` case at the snapshot's end is reached only by asks that together
+  outlast its 120 s, which no fixture forces until the deck's asks are
+  built (section 19, open), so it has no check yet (revised: #84 r3).
+  How many rows one account can answer within the snapshot's 120 s
+  wait, or each within W, is not promised. Today its
+  control agent answers `worktree` asks in turn (agent-fabric
+  `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`). (revised:
+  Q-P9 answered) The first step is the op beside the loop, so one
+  account answers the rows' asks side by side; one ask for every job
+  comes only if the rows in sight are still not each answered within
+  W (section 9, Q-P9; H6; revised: #84 r4). The first step changes nothing in what the deck asks or
+  shows. (#82 r1) The deck does not wait for one row's answer before it
+  asks for the next row in sight, so a slow row delays only itself
+  once the account answers side by side.
 - An unknown term reads `-`, and an unread one `…`. A job with no
   recorded branch or worktree reads `branch -` and `worktree -`: unknown,
   never `clean` (python-dev-01, REPLY 01a25198-4728, Q-P3).
@@ -568,18 +625,105 @@ order:
    with its state (`pr:BlueTeam-OU/interweave#859 merged`,
    `job:rust-ui-dev-02/j238 waiting`), cleared ones marked `cleared`.
 5. Artifacts, one per line, as written.
-6. Branch: name, commits ahead of the default branch, and whether it is
-   pushed, always with the time it was known: `pushed as of 17:20Z`,
-   `not pushed as of …`, `local ahead 2 as of …`. The time is the
-   account's last fetch: the deck never fetches (ADR-046 rules 3-4), so
+6. Branch: name, commits ahead, and whether it is pushed; wherever it
+   shows push or ahead words, with the time they were known: `pushed
+   as of 17:20Z`, `not pushed, ahead 2 of the default branch as of …` (revised: jobs op fields; the forms
+   are listed below). The time is when the account last learnt the
+   remote's state: the deck never fetches (ADR-046 rules 3-4), so
    "pushed" without its time would claim more than is known.
+   (revised: jobs op fields) The name comes from the jobs op's `branch`.
+   Ahead and pushed come from the account's `worktree` op (`ahead`,
+   `pushed`), read on the same terms as item 7's state. The op counts
+   `ahead` from two different bases. When `pushed` is true, it counts
+   commits beyond the branch's pushed ref. Otherwise it counts commits
+   beyond the remote's default branch. So the line names the base. The
+   line reads, one case each:
+   - `pushed` true: `pushed, ahead N of the pushed branch`, or just
+     `pushed` when N is 0;
+   - `pushed` false: `not pushed, ahead N of the default branch`;
+   - `pushed` null (the op could not look the branch up): `push state
+     unknown`, then `, ahead N of the default branch` when `ahead` is a
+     number;
+   - `ahead` null (no remote ref to count from): the push words alone,
+     then `, ahead unknown`;
+   - `state` `missing`: the op sends neither value, so Branch shows the
+     name alone, and item 7 says the worktree is missing;
+   - the op fails or refuses, for a job with a branch name: Branch
+     shows the name, then `not read: <why>`, and Worktree points at it,
+     `not read (see Branch)`, under the said-once rule below;
+   - the job's `branch` is `null` or empty while its `worktree` is a
+     path: Branch reads `none on record`, and the op's `ahead` and
+     `pushed` are not shown, since they would describe no recorded
+     branch. The op is still asked, for item 7's state. If it fails or
+     refuses, Worktree reads `not read: <why>` whole and Branch stays
+     `none on record`.
+
+   An unknown value is never shown as `not pushed` or `ahead 0`.
+   (revised: Q-P8 answered; #82 r1) Each line then ends with the op's
+   optional `fetched`: the last time the remote-tracking ref that
+   `ahead` counts from moved, read from that ref's own log. That ref is
+   the branch's pushed ref when `pushed` is true, else the ref the
+   remote's HEAD names (`origin/main`; the op's own fallback where the
+   clone has no `origin/HEAD`), never the log of `origin/HEAD` itself,
+   which a fetch does not move by default (unless
+   `remote.<name>.followRemoteHEAD` is `always`) and `git remote
+   set-head` moves on its own. A clone writes no log for that ref, so until a fetch
+   moves it the time is the clone's own (the `clone:` entry of the
+   remote HEAD's log): the clone read the remote then. It is never the
+   time of the read, and never the time of a fetch that did not move
+   that ref (#82 r2). The ending reads, one case each:
+   - `fetched` a time: `as of 17:20Z`, the hour and minute in UTC, cut
+     to the minute and never rounded up, with the date first (`as of
+     2026-12-12 17:20Z`) when it is not today's UTC date;
+   - `fetched` null (the op cannot tell: the ref has no log and there
+     is no clone entry, or `ahead` has no ref to count from): `, time
+     not known` in place of `as of …`, so `pushed, time not known`;
+   - `fetched` an ISO 8601 time with another offset: shown converted
+     to UTC, as above;
+   - `fetched` present but not a time with a zone (any other string, a
+     number): `, time not read: fetched is not a time`; the push and
+     ahead words stay, since they were read;
+   - the key absent (an account whose op predates it): `as of
+     <login>'s last fetch`, with no time.
+
+   The ending follows push or ahead words only: where Branch shows
+   neither (`missing`, `not read`, `none on record`) it has none.
+   The time can be older than the account's knowledge, never newer: a
+   fetch that finds the ref unchanged leaves its log as it was, so the
+   line then says less than is known. A fetch of other refs (a PR's
+   ref, another remote, another branch) does not move the time, and a fetch from the main checkout or a
+   sibling worktree that moves the ref moves it too, since the
+   remote-tracking refs and their logs are the repository's, not the
+   worktree's. A time the op cannot read for any reason other than a
+   missing log fails the op, and
+   Branch reads `not read: <why>` as above.
+   Left open, deliberately: `not pushed` rests on a pushed ref that is
+   absent, which no log dates, so it reads with the default branch's
+   time. A fetch of the default branch alone, after the branch was
+   pushed from another clone, can leave `not pushed as of <time>`
+   wrong at that time; the deck cannot tell it from a true `not
+   pushed`. Likewise, on an account that turned ref logging off after
+   the clone (`core.logAllRefUpdates` false), a pushed ref made later
+   has no log and takes the clone's time, from before the branch
+   existed: older, as promised, but not a time the line was true at.
+
 7. Worktree: the path on its own line, with nothing else on it, so it can
    be selected and copied whole; then its state (`clean`,
-   `dirty: 3 files`, `missing`, which means the path does not exist).
+   `dirty: 3 changed` (revised: jobs op fields; the op counts changed
+   paths, and an untracked folder is one), `missing`, which means the
+   path does not exist).
    The state is read by the account's own control agent as its own
    login, only while a screen that shows it is open (fabric-coordinator
    ruling Q-C3, REPLY 01a25199-637e). The deck never reads another
    account's checkout itself.
+   (revised: jobs op fields) The path is the jobs op's `worktree`. The
+   state is the `worktree` op's answer for that job: `clean`, `dirty`
+   with its `changed` count, or `missing`. The deck shows `…` until the
+   answer arrives, and `not read: <why>` when the op fails or refuses.
+   A failed read is never shown as `clean`. The op is asked only for a
+   job whose `worktree` is a non-empty string. With the key absent (an
+   account whose agent-fabric predates the op) or `null` or empty, it
+   is not asked, and the section reads as the next paragraphs say.
 8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
    Enter opens C3.
 9. Created and updated, as times.
@@ -590,8 +734,11 @@ scroll. `[` and `]` jump to the previous and next section heading.
 States: a section whose data is not read reads `…`, and a failed one
 `not read: <why>` (or `see top`, E). When the job is no longer listed at
 a refresh, the screen keeps its last values in DIM under a line
-`<job id> is no longer listed by <login>'s jobs (as of <time>)`. Esc
-still goes back.
+`<job id> is no longer listed by <login>'s jobs (as of <time>)`: the
+line first, then the values. With no last value to keep, the line
+alone (revised: #83, its deviation 3, which is this text). Esc still
+goes back. D's key stays named there: pressing it gives D's
+not-open-job notice, which is the answer the person needs.
 
 A section can also be empty because its source does not carry it.
 That is neither `…` nor a failure, and each reason is said once
@@ -601,11 +748,25 @@ That is neither `…` nor a failure, and each reason is said once
   artifacts, branch, worktree, PR, creation time or priority. Example:
   `not kept: the closed jobs list does not keep it`.
 - `not sent yet: <why>` when the value exists on the account, or can be
-  derived there, and the ops do not send it yet: an open job's branch,
-  worktree, working copy and creation time (section 9, Q-P2), and its
-  PRs, whose job ↔ PR join the ops do not make yet (Q-P4). Example:
-  `not sent yet: the jobs op does not send it`; for PRs, `not sent yet:
-  jobs and PRs are not joined yet`.
+  derived there, and the ops do not send it yet. This covers an open
+  job's creation time (section 9) and its PRs, whose job ↔ PR join the
+  ops do not make yet (Q-P4). Example: `not sent yet: the jobs op does
+  not send it`; for PRs, `not sent yet: jobs and PRs are not joined
+  yet`. (revised: jobs op fields) An open job's branch and worktree are
+  sent now (section 9, Q-P2). They take this word only when the key is
+  absent from the job, which happens on an account whose jobs op
+  predates the change. That is the case D.6 checks.
+
+(revised: jobs op fields) An open job whose `branch` or `worktree` is
+present and `null` or empty has none on record (a queued job, for one). That is
+a value, neither `not kept` nor `not sent yet`, and the section reads
+`none on record` in DIM. It is said in each section where it holds and
+is never pointed at, since it is not a reason. C1's second line shows
+the same state as `branch -` and `worktree -`, and D's line reads `job
+<id> has no worktree on record` (section 6). With no worktree on
+record, Branch shows the name alone: the `worktree` op answers only for
+a job that records a worktree, so it is not asked. Proposed words;
+language-culture's to settle.
 
 A section both words fit (a closed job's branch) reads `not kept`: the
 value would be missing even once the op sends it. The first section
@@ -708,7 +869,7 @@ begins `ux-designer-01 · delivered · ` (step 7). Paused at 40, line 1
 is `PAUSED · 3 min ago · j273 · active` and line 2 begins
 `ux-designer-01 · `. These were walked over the same grid as A2's.
 
-**Left out:** the job's state log. `control/jobs.py` :178 keeps it on
+**Left out:** the job's state log. `tools/fabric/control/jobs.py` :178 keeps it on
 the account on purpose. fabric-coordinator calls that the one
 deliberate omission, and python-dev-01 advises against sending it (Q-P2).
 
@@ -818,8 +979,108 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
 - C.1 `snapshot agent <login> --width 120` as `user`: each working and
   delivered job has its second line, with branch, worktree and PR terms
   or `-`.
+- C.1a (revised: jobs op fields) `snapshot agent` on fixtures: seven
+  open jobs, six recording a worktree and one with `worktree` `null`,
+  with canned `worktree` replies `clean`, dirty with `changed` 3,
+  `missing`, `failed`, `refused`, and one never answered. The ask's
+  wait, W below, is fleet.py's own: the `worktree` ask runs `fabric-ctl
+  ... --timeout <ctl wait>`, and a section's ctl wait is the first number
+  of its class in `COST_CLASSES` (agent-fabric `tools/fabric/fleet.py`
+  at 47e13baea: 30 s for C2, the `worktrees` section's class; the 120 s
+  beside it bounds the whole program, not the ask). An ask unanswered
+  at W is a failed row, drawn `?` (C1). The rows print `worktree clean`,
+  `worktree dirty 3 changed`, `worktree missing`, `worktree ?`,
+  `worktree ?`, `worktree ?` (the unanswered one, once W ended) and
+  `worktree -`. The op is asked six times, never for the null row, and
+  the snapshot exits 0 when its wait ends. The unanswered row never
+  prints `clean` or `-`.
+  In the running view, with ten rows that each record a worktree and a
+  pane that shows five and stays focused throughout (a resting pane
+  does not refresh), the op is asked only for the rows in sight. A row
+  whose reply has not come reads `worktree …`, never `clean`, until its
+  reply comes or W ends, when it reads `worktree ?`. (#82 r2-r5) The
+  deck's asks for the rows in sight are out together, and a slow row
+  delays only itself (C1): the canned op answers none of the five until
+  it has received all five asks, in whatever order they come; it then
+  answers four and never answers the one for the third row in sight,
+  counted from the top of the pane, whichever place its ask had in the
+  order received (#82 r6). Times count from the view opening. At
+  W - 10 s (20 s with W at 30 s) the four
+  show their canned states and the third row in sight reads
+  `worktree …`. The check fails if any of the four still reads
+  `worktree …` then: a deck that waits for one answer before its next
+  ask never gets one, and a deck that draws the rows only once all five
+  are answered shows none of them. It also fails if the third row
+  reads anything but `worktree …` before W - 10 s, or anything but
+  `worktree ?` at W + 30 s; the 30 s is the fixture's margin, not a
+  promised redraw time (revised: #84 r1-r2; a release at 130 s, then a
+  wait read as 120 s, both fell after the ask's own 30 s, so a correct
+  deck failed).
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
+- C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
+  job's jobs-op record, and a canned `worktree` op reply in place of the
+  account's, so no live account decides the outcome. For each, the
+  Branch and Worktree sections print:
+
+  | jobs op `branch` / `worktree` | `worktree` op reply | Branch | Worktree |
+  |---|---|---|---|
+  | strings | ok, clean, `pushed` true, `ahead` 0 | name; `pushed as of <login>'s last fetch` | path alone on its line; `clean` |
+  | strings | ok, dirty, `changed` 3, `pushed` true, `ahead` 2 | name; `pushed, ahead 2 of the pushed branch as of …` | path; `dirty: 3 changed` |
+  | strings | ok, clean, `pushed` false, `ahead` 4 | name; `not pushed, ahead 4 of the default branch as of …` | path; `clean` |
+  | strings | ok, clean, `pushed` null, `ahead` 1 | name; `push state unknown, ahead 1 of the default branch as of …` | path; `clean` |
+  | strings | ok, clean, `pushed` false, `ahead` null | name; `not pushed, ahead unknown as of …` | path; `clean` |
+  | strings | ok, `missing` | name alone | path; `missing` |
+  | strings | failed | name; `not read: <error>` | path; `not read (see Branch)`, never `clean` |
+  | strings | refused | name; `not read: <reason>` | path; `not read (see Branch)` |
+  | branch `null`, worktree string | ok, clean, `pushed` null, `ahead` 3 | `none on record`, no ahead or push words | path; `clean` |
+  | branch `null`, worktree string | failed | `none on record` | path; `not read: <error>` |
+  | branch string, worktree `null` | none: the op is not asked | name alone | `none on record` |
+  | branch string, worktree `""` | none: the op is not asked | name alone | `none on record` |
+  | both `null` | none: the op is not asked | `none on record` | `none on record` |
+  | both keys absent | none: the op is not asked | `not sent yet: the jobs op does not send it` | `not sent yet (see Branch)` |
+
+  (revised: Q-P8 answered) The replies above carry no `fetched` key, as
+  an op from before Q-P8's build sends them, and `as of …` in them
+  stands for `as of <login>'s last fetch` whole, not for an unread
+  value. The fixtures below add `fetched` to the reply, with the
+  fixture's clock at 2026-12-14T18:00Z. Worktree prints as in the
+  table above; Branch prints:
+
+  | jobs op `branch` / `worktree` | `worktree` op reply | Branch |
+  |---|---|---|
+  | strings | ok, clean, `pushed` true, `ahead` 0, `fetched` 2026-12-14T17:20:05Z | name; `pushed as of 17:20Z` |
+  | strings | the same, `fetched` 2026-12-14T17:20:59Z | name; `pushed as of 17:20Z` |
+  | strings | the same, `fetched` 2026-12-12T17:20:05Z | name; `pushed as of 2026-12-12 17:20Z` |
+  | strings | the same, `fetched` null | name; `pushed, time not known` |
+  | strings | the same, `fetched` `"yesterday"` | name; `pushed, time not read: fetched is not a time` |
+  | strings | the same, `fetched` 1797283320 (a number) | name; `pushed, time not read: fetched is not a time` |
+  | strings | ok, clean, `pushed` false, `ahead` 4, `fetched` 2026-12-14T17:20:05Z | name; `not pushed, ahead 4 of the default branch as of 17:20Z` |
+  | strings | ok, clean, `pushed` null, `ahead` 1, `fetched` 2026-12-14T17:20:05Z | name; `push state unknown, ahead 1 of the default branch as of 17:20Z` |
+  | strings | ok, clean, `pushed` false, `ahead` null, `fetched` null | name; `not pushed, ahead unknown, time not known` |
+  | strings | ok, clean, `pushed` true, `ahead` 0, `fetched` 2026-12-14T18:20:05+01:00 | name; `pushed as of 17:20Z` |
+  | strings | ok, `missing`, `fetched` 2026-12-14T17:20:05Z | name alone |
+  | branch `null`, worktree string | ok, clean, `pushed` null, `ahead` 3, `fetched` 2026-12-14T17:20:05Z | `none on record` |
+
+  This part fails if any Branch line shows 18:00Z (the read's time) or
+  17:21Z (a time rounded up past the reply's), shows a time where
+  `fetched` is null or not a time, shows `no fetch on record`, or shows
+  any ending (`as of`, `time not known`, `time not read`) where Branch
+  has no push or ahead words.
+
+  The check fails if any row shows `clean`, `not pushed` or `ahead 0`
+  for a value the reply did not carry, or if the op is asked in the
+  last four rows. In every row, PR reads `not sent yet: jobs and PRs
+  are not joined yet`. Created's line reads `created: not sent yet`,
+  with the reason whole except in the last row, where it reads
+  `created: not sent yet (see Branch)`. A snapshot waits for the
+  op's answer, so the `…` shown before it is checked in the running
+  view instead, with the first fixture's canned reply held back until
+  the reviewer releases it, within W - 10 s of the ask (C.1a's W; past
+  W the ask has ended and the row reads its failed form, revised: #84
+  r2). Until then Branch shows the name and `…`,
+  and Worktree the path and `…`, never `clean` or `not pushed`. On
+  release, both show the first row's values.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
   ESC, U+202E and an OSC 8 link prints them neutralised.
 - C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
@@ -849,53 +1110,253 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   together reach 23 cells or more: `j1351 · delivered` with an age of
   9 cells or more, `j273 · delivered` with 10).
 
-## 6. Item D: a shell in the worktree (required; **waits on the owner ratifying an ADR-046 amendment**)
+## 6. Item D: the account's shell, with the worktree's path (required; ratified as agent-fabric ADR-046 A 2026-12-13, narrowed 2026-12-14)
 
 > Owner: "a shell in the worktree".
 
-**Why it waits.** A view only reads (agent-fabric ADR-046 section 5 rule
-4): it calls no herdr socket and takes no action. Opening a shell is an
-action. fabric-coordinator ruled (REPLY 01a25199-637e) that it is not
-allowed under ADR-046 as written. An amendment is to be drafted, and
-the owner must ratify it. The amendment's conditions are:
+**The ruling.** A view acts on nothing (agent-fabric ADR-046 section 5
+rule 4): it calls no herdr socket and takes no action. Opening a shell
+is an action, so fabric-coordinator ruled (REPLY 01a25199-637e) that it
+needed an amendment. The owner ratified it on 2026-12-13 ("Ratify as
+written"), and its hand-over on 2026-12-14; both are ADR-046's
+amendments of 2026-12-13, merged on agent-fabric #881 and relayed in
+REPLY 01a26e11-e2b0. Rule 4 now allows one action beside the views, on
+these conditions (revised: D ratified). Two amendments of 2026-12-14
+narrow it: the selection file names the view's process, and the action
+opens the account's shell, not a shell in the worktree, and prints the
+worktree's path. The owner chose the second in the coordinator's
+session ("as you recommend, 2 than 3 later low priority"; ADR-046
+amendment history), since a shell started in the worktree would need
+a clone over ssh or sudo. So the owner's "a shell in the worktree" is
+met for now by the account's shell with the worktree's path in front
+of the person (revised: rule 4 of 2026-12-14).
 - a person's key fires the action, never the view;
 - it is a herdr `[[actions]]` entry that opens a NEW pane running moveto;
 - the action takes the job id from the view, never a path, and looks up
   the worktree path again from the jobs data;
 - no signed action, and nothing is sent to an agent's session.
 
-How the view hands the job id to the action is rust-ui-dev's
-feasibility question.
+How the view hands the job id over is rule 4's per-pane selection
+file; this text does not restate its path or modes (revised: D
+ratified).
 
-**Behaviour a person gets, once ratified.**
+**Behaviour a person gets, once built (revised: D ratified).**
 - From job detail, `prefix+t` (`ctrl+6 t`), a herdr key binding, opens
   a **new** pane, a split beside the view. A key pressed inside the view
   reaches only the view, which may not fire an action (ADR-046 rule 4),
   so the key is herdr's, not the view's (revised: plan R1). The footer
-  names `prefix+t` only when the operator's configuration binds it.
+  and `?` name the key only where herdr keeps it bound to the action,
+  spelled as the operator's configuration spells it (`prefix+t` as the
+  setup writes it); herdr's own `config check` is what says it is kept.
+  A binding that lists several keys, of which herdr disables some, is
+  bound but named nowhere on screen, footer and `?` alike, since which
+  key herdr kept cannot be read back; the README says what the action
+  does. The setup
+  is `fabric-view bind-shell-key` (says whether the key can be bound)
+  and `--write` (binds it). A view reads the binding when it opens, so
+  a key bound later is named by views opened after it: the setup's
+  last line says so beside its `reload-config` (revised: #83, its
+  deviation 2).
 - The view hands over the job id, never a path, through a per-pane
-  selection file the action reads (plan section 5, in
-  `fleet-deck/plans/`). What the person
-  sees of it:
-  - `prefix+t` anywhere but on a job detail gives a herdr notice
-    `open a job first`, and nothing opens.
+  selection file the action reads (agent-fabric ADR-046 section 5
+  rule 4; revised: D ratified). What the person sees of it:
+  - `prefix+t` anywhere but on a job detail gives a herdr notice, and
+    nothing opens (the first case below).
   - A person who has stayed on job detail any length of time, or who
     has just focused a paused job-detail pane, is never refused as
     stale: the view keeps the hand-over current while it shows the job
-    and renews it on focus.
+    and renews it on focus. Rule 4 names no age at which the action
+    refuses a hand-over, so the action has none (revised: D ratified).
+  - Every case where the action opens nothing gives a herdr notice
+    that says why and what to do. Each case's meaning is below; the
+    words are proposals, and the wording is language-culture's
+    (revised: D ratified). The action checks in the order listed, and
+    the first case that holds is the one the person is told, so a pane
+    whose view is gone is never sent "back to the agent view" it no
+    longer has. Each notice is herdr's, not the view's footer, since
+    the key never reaches the view. A notice's title says why, in at
+    most 80 characters, and its body what to do, so herdr's cut at 80
+    never takes the remedy away; a title is fixed text with the login
+    or id at most, and anything of unbounded length (a cause, herdr's
+    error) goes in the body after the remedy, since herdr keeps the
+    first 240 characters of a body and cuts the rest. herdr's toast
+    delivery is off by default (`ui.toast.delivery`), and with it off
+    every notice here is dropped without a trace, so the press would
+    end in silence. So the setup binds `prefix+t` only where
+    `ui.toast.delivery` is already `"herdr"`. It never changes that
+    setting, which is the operator's for every agent's notices; where
+    it finds another value it binds nothing and says which setting the
+    key needs. While another toast shows, herdr queues the notice
+    (server and client) or drops it (a single process); within a
+    second of the last notice it drops it in either mode. That is
+    herdr's, and no check here claims otherwise (revised: rule 4 of
+    2026-12-14).
+    - No selection file for the focused pane. Why: no job is open in
+      this pane. What to do: open a job, then press the key again.
+      Proposed: `no job open in this pane: not opened` / `open a
+      job's detail, then press again`.
+    - The file is there but not as the view writes it: another owner,
+      other permissions (rule 4), or content the action cannot parse
+      or that lacks a field rule 4 names (a view killed while
+      writing). Why: the action did not find the hand-over the view
+      keeps. What to do: open the job's detail again in a running
+      fleet view, which writes it again. Proposed: `this pane's job
+      could not be read: not opened` / `open the job again in a fleet
+      view`.
+    - The process the file names is not running now with the start
+      time the file names (rule 4, amended 2026-12-14): the view in
+      this pane was killed, or the pane id was reused by another
+      program. For the person this is the first case's state: no
+      running view shows a job in this pane. Why: no job view runs in
+      this pane. What to do: open the job in a running fleet view,
+      then press the key again. Proposed: `no job view runs in this
+      pane: not opened` / `open a job's detail, then press again`.
+    - The jobs data cannot be read at that moment (the account's
+      control agent does not answer, or its jobs read fails). Why: the
+      cause, in section 10's words for it. What to do: try again once
+      the account answers, or meanwhile use the worktree path if job
+      detail shows it (below). Proposed: `jobs of <account> not read:
+      not opened` / `try again later: <cause>`.
+    - The login or job in the file is no longer listed in the jobs
+      data (rule 4). The action reads the account's open jobs only,
+      through its control agent, never rule 5's closed-jobs bridge, so
+      a job that has closed lands here: the agent view shows it as
+      closed when its closed list is read, and the person stops there.
+      A login that is no longer placed has no jobs read: the action
+      attempts no read for it and gives this notice, not the not-read
+      one above. Why: the agent or the job is not in the account's
+      open jobs. What to do: go back to the agent view, whose list is
+      current after `r`, or to the board if the login itself is gone.
+      Proposed: `<login> <id> is not an open job: not opened` / `back
+      to the agent view`. For a login no longer placed the remedy is
+      the board, since that login's agent view has nothing current to
+      go back to: same title, proposed body `back to the board: <login>
+      is no longer placed` (revised: #83 review; the one body built
+      sent this case to the agent view too).
+    - Every check passed but herdr could not open the pane (the split
+      failed). Why: herdr could not split, with herdr's error as the
+      detail. What to do: try again; a pane too small to split needs
+      room first. Proposed: `herdr could not split this pane: not
+      opened` / `make room, then press again: <herdr's error>`.
+  - The file's age is never a reason to refuse (rule 4: the process
+    check, not the age, keeps a left-behind file from opening a pane;
+    revised: rule 4 of 2026-12-14).
+- Past those checks the action opens a **new** pane running the
+  account's own shell: `moveto <account>`, with no clone and no
+  `--via`, entered as moveto enters it by default, in the account's
+  `~/projects` (rule 4, amended 2026-12-14). The pane does **not**
+  start in the worktree: a shell started there would need a clone over
+  ssh or sudo, which rule 4 does not allow. The person changes into it
+  themselves (revised: rule 4 of 2026-12-14). Whether `enter-ssh`
+  takes a worktree is ADR-048's, not decided; if it is, this section
+  is revisited to start the pane there.
+  - Above the prompt the pane shows the job and, on a line of its own
+    with nothing else on it, the worktree's path, escapes stripped
+    (rule 8), as job detail shows it (C2, section 5 item 7), so it can
+    be copied with the mouse or `ctrl+6 [` and pasted after `cd`. The
+    path reaches the pane's command as an argument or as an environment
+    entry of its own, never inside a shell string: it is outside text,
+    and nothing in it is run (section 2). herdr's plugin pane open takes
+    no argument per call, so the build passes account, job and path as
+    environment entries (revised: #83, its deviation 1). Proposed: `job <id> worktree:` then the path on the
+    next line.
+  - No path to print: the pane still opens, since the account's shell
+    is what the person would use anyway, and the line above the prompt
+    says why in place of a path. Two cases, told apart by the jobs
+    data's worktree field:
+    - The field is absent: the account does not send it (C2's `not
+      sent yet`). The worktree may well exist; the deck only lacks its
+      path, which the account's own job list gives. Proposed:
+      ``job <id>: worktree path not sent yet; `fabric-jobs show <id>` gives it``.
+    - The field is present and null (or empty), as the jobs op sends
+      it for a job whose record has none: no worktree is on record
+      for the job (a queued job, for one). Proposed: `job <id> has no
+      worktree on record`.
+
+    A worktree on record that is gone from disk is not told
+    apart: the action reads only the jobs data, which carries the path
+    and not its state (section 9, Q-P3), so the path is printed and
+    `cd` itself says it is missing (revised: rule 4 of 2026-12-14).
+  - When moveto, or the shell it entered, ends with a non-zero status,
+    the pane stays open with one line under what moveto or the shell
+    last printed: why it ended, as its status, and that Enter closes
+    the pane. Proposed: `<account>'s shell ended (status <n>); Enter
+    closes this pane`. So moveto's refusal (another host's account
+    with no pinned sshd, rule 4) stays readable, a dropped ssh
+    connection is said, and an `exit` after a failed command costs
+    one Enter, never a dead pane with no word on it. A status of 0
+    closes the pane at once, as any shell's `exit`. Why and remedy of
+    a refusal are moveto's words (revised: rule 4 of 2026-12-14).
 - It never types into a running pane, the account tab's shell pane
   included.
-- The pane is the account's own shell (`moveto <account>`, over ssh for
-  another host's account), started in the job's worktree.
-- A missing worktree: nothing opens, and the footer says
-  `no worktree at <path>: not opened`.
-- The pane closes like any shell (`exit`). Focus then returns where herdr
-  returns it, and the view keeps its selection.
+- The new pane takes focus, whichever herdr call opens it. It closes
+  like any shell (`exit`), or by Enter when held as above. Focus then
+  returns where herdr returns it, and the view keeps its job and
+  selection (F17, F18).
 - No undo is needed: opening a shell changes nothing.
 
-**Until then (required now).** Job detail shows the worktree path alone
-on its line (C2 section 7). A person can copy it with the mouse or with
-`ctrl+6 [`, and `cd` there in the account's shell pane.
+**Acceptance for D (revised: rule 4 of 2026-12-14).** On a running
+deck as `user`, each a key sequence; focus is F17-F19. D.1, D.7 and
+F17 run in each of C4's contexts (a), (b) and (c).
+- D.1 On a job detail with a worktree path, `ctrl+6 t` opens a new
+  pane: the account's shell in its `~/projects`, and above the prompt
+  the job and its worktree path alone on a line; `cd` to the pasted
+  path lands in the worktree.
+- D.2 `ctrl+6 t` on the board, Hosts or the agent view gives the
+  no-job notice and opens nothing.
+- D.3 In context (c), on a job detail, kill the view (`kill -9` its
+  process from another pane), focus its pane, press `ctrl+6 t`: the
+  killed-view notice, nothing opens. There the view is typed into the
+  pane's shell, which outlives it. In (a) and (b) the view is its
+  pane's own program, and `kill -9` closes the pane with it, leaving
+  its file behind (#83 review, live), so there D.3 is a fixture only: a
+  selection file for the focused pane id naming a process that is not
+  running, or one running with another start time; same notice
+  (revised: #83 review).
+- D.4 Fixture: the focused pane's file with mode 0644, owned by
+  another login, not parseable, or without the process fields: the
+  could-not-be-read notice.
+- D.5 Fixture: the account's control agent not answering: the
+  not-read notice with its cause; then a job closed since its detail
+  was opened, and a login no longer placed: the not-open-job notice,
+  whose body sends the first to the agent view and the second to the
+  board.
+- D.6 A job whose account does not send its worktree field: the pane
+  opens, and the line above the prompt says the path is not sent. A
+  queued job whose worktree field is `null`: the pane opens, and the
+  line says no worktree is on record.
+- D.7 An account on another host with no pinned sshd: the pane shows
+  moveto's refusal and the held line; Enter closes it. Then in a pane
+  that opened, `cd /nonexistent; exit`: the held line with the
+  status; Enter closes it. Then `true; exit`: the pane closes at once.
+- D.8 Each notice of D.2-D.5 and of a failed split has a title that
+  says why and a body that starts with what to do, and the title fits
+  80 characters with a 25-character login. Fixture: a not-read cause
+  of 300 characters; the remedy is still shown whole. A screen reader reads the
+  notice as herdr reads its notices (a precondition: where herdr
+  exposes no accessible notice, D.8's reader half is blocked, not
+  passed). Precondition: `ui.toast.delivery = "herdr"`, no other
+  toast on screen, and none in the last second. And where the setup finds any other value, it
+  leaves the setting as it was, does not bind `prefix+t`, and says
+  which setting the key needs (section 6).
+- D.9 Fixture: the focused pane's selection file with a written time
+  a day old, naming the running view's process and its start time:
+  `ctrl+6 t` opens the pane (no age refusal).
+- D.10 Fixture: a worktree path holding ESC, a C0 control and U+202E
+  (C.3's fixture): the line above the prompt shows them neutralised,
+  and the terminal's state is unchanged after it.
+- D.11 With the account's tab shell pane holding a half-typed line,
+  press `ctrl+6 t` on a job of that account: the half-typed line is
+  unchanged and nothing was sent to that pane.
+- D.12 Order: in context (c), kill the view of a job that has since
+  closed, then press `ctrl+6 t` in its pane; in (a) and (b), D.3's
+  fixture naming a job that has since closed: the killed-view notice,
+  not the not-open-job one (revised: #83 review, as D.3).
+
+**Until it is built (required now; revised: D ratified).** Job detail
+shows the worktree path alone on its line (C2 section 7). A person can
+copy it with the mouse or with `ctrl+6 [`, and `cd` there in the
+account's shell pane.
 
 ## 7. Focus and selection: one table
 
@@ -922,6 +1383,9 @@ cannot be checked by snapshot.
 | F14 | PR detail → back | Esc | the screen it came from, the opened PR row selected (job detail, agent view PRs section, or PRs view) | key sequence from each of the three |
 | F15 | PR detail | the PR merges, closes or disappears while shown | no move; header updates; scroll kept | fixture |
 | F16 | help (K) | any key closes it | the screen and selection as they were | `?` then Esc |
+| F17 | job detail → D's pane | `prefix+t` opens the pane (section 6) | focus to the new pane; the view keeps its job, scroll and selection, and draws as F13 says for its context while unfocused | on a job detail press `ctrl+6 t` without touching the mouse; type `pwd`: it runs in the new pane; focus the view: same job, same scroll |
+| F18 | D's pane closes | `exit` with status 0, Enter on a held pane (section 6), or herdr's own close-pane key (closing the view's own tab closes the view with it and is not D's) | focus where herdr returns it; the view, if focused again, shows the same job and selection | in D's pane type `exit`; before touching anything, note which pane has focus: the one herdr returns it to, never none; then focus the view: same job and selection. Again after a held pane closed with Enter (D.7), and after herdr's close-pane key on D's pane |
+| F19 | D's notice | `prefix+t` opens nothing (section 6's no-open cases) | focus stays on the pane it was on; the notice takes none | press `ctrl+6 t` on the board; focus and selection unchanged |
 
 ## 8. Keys, help, width and snapshots
 
@@ -940,7 +1404,7 @@ free on every screen.
 | Enter | board heading / agent row; Hosts block; job row; PR line or row | opens it |
 | Esc, Backspace | every new screen | back one level (C4) |
 | `[` `]` | job detail, PR detail | previous / next section |
-| `prefix+t` | herdr binding, focus on a job detail | shell in the worktree (D), once ratified and bound |
+| `prefix+t` | herdr binding, focus on a job detail | the account's shell with the job's worktree path above its prompt (D), once built and bound (revised: rule 4 of 2026-12-14) |
 | `?` | every screen | key help |
 | `o`, `w`, `R` | fleet tab | reserved for V1-V3, if the owner picks them |
 
@@ -959,6 +1423,41 @@ to the rest, is lost). When the `?` list is
 taller than the pane, its last key line reads `… <n> more keys: the
 pane is too short to list them` (built in phase 1, kept): any key still
 closes it, and a taller pane shows the rest.
+
+**Every footer, not the board's alone (required; revised: #83
+review).** Every screen's footer stays one line on a pane narrower than
+its line and gives up keys whole, never cut short, in its stated order;
+where no order is stated, from its right. Two keys are never given up:
+`? keys`, the only way to the rest, and, in C4's context (c),
+`prefix+a harness`, the only way out of the account tab's pane (C4).
+At a3931725 no footer does this: each is drawn with `fit(keys, width)`,
+which cuts from the end (`view_render.py` `footer_lines` for the board,
+and job detail's, the agent view's, the PRs view's and the plans'), so
+`? keys` goes first on each.
+
+Item D made job detail the widest footer, and `prefix+t` itself halves
+the view's pane, so the cut is met on the press D exists for. Job
+detail in (a) and (b), `↑↓ scroll  prefix+t shell  Esc back  q close  ? keys`
+(52 cells; 47 before D), drops `q close`, then `Esc back`, then
+`↑↓ scroll`, then D's key: D's key outlasts the arrows, since the
+arrows are any pane's habit and the footer is the only place outside
+`?` that says D exists. Job detail in (c),
+`↑↓ scroll  Esc back  prefix+a harness  prefix+t shell  ? keys`
+(61 cells; 45 before D), drops `Esc back`, then `↑↓ scroll`, then D's
+key. The agent view in (c) drops `r refetch` (or, with job rows,
+`Enter open`), then the arrows' key. In (c), under 24 columns, the
+line is `prefix+a  ? keys`: the word goes, the key stays.
+
+Checks, each footer read at the width named (the drop order walked at
+these widths with a scratch script outside the tree):
+- job detail (a) and (b): at 40 `↑↓ scroll  prefix+t shell  ? keys`; at 32
+  `prefix+t shell  ? keys`; at 20 `? keys`.
+- job detail (c): at 40 `prefix+a harness  prefix+t shell  ? keys`;
+  at 30 `prefix+a harness  ? keys`; at 20 `prefix+a  ? keys`.
+- agent view (c): at 40 `↑↓ scroll  prefix+a harness  ? keys`, with
+  job rows `↑↓ job  prefix+a harness  ? keys`.
+- every other footer at 40 and 20: it ends in `? keys`, and every key
+  on it is whole.
 
 **Width (open).** "The current one" is the operator's deck width, which
 I have not measured. Every narrow rule above is a drop order, and its
@@ -987,13 +1486,14 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | need | for | today | asked of |
 |---|---|---|---|
 | per-host collapse of the `host` section (one record per host, not per agent) and the slot total from `policies/host-load.json` | A1, B | per agent; slot total not read (`lease.py` :525) | python-dev (Q-P1) |
-| `branch`, `worktree`, `working_copy`, and `created` (revised: phase 1), in the jobs op | C1, C2 | dropped (`control/jobs.py` :173-186); the account keeps `created` (`jobsparts/render.py` :58) | python-dev (Q-P2), ruling Q-C2; `created` was added after both answers and is not asked yet |
-| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | not read | python-dev (Q-P3), ruling Q-C3 |
-| branch ahead / pushed | C2 | not read for a job | python-dev (Q-P3) |
+| `branch`, `worktree`, `working_copy` in the jobs op | C1, C2, D | sent, `null` where the record has none (`tools/fabric/control/jobs.py` :184-186, agent-fabric 1a247be6b, ADR-029 A 2026-12-13); the key is absent on an account whose jobs op predates it; the deck does not read them yet (revised: jobs op fields) | python-dev (Q-P2), ruling Q-C2; done |
+| `created` in the jobs op (revised: phase 1) | C2 | not sent; the account keeps it (`tools/fabric/jobsparts/render.py` :69) | python-dev; added after Q-P2 was answered, not asked yet |
+| worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | the `worktree` op, one open job per ask, operator only, read by the account's own control agent (`tools/fabric/control/worktree.py`, 1a247be6b); the deck does not call it yet (revised: jobs op fields) | python-dev (Q-P3), ruling Q-C3; done |
+| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; it sends no fetch time, and `ahead` counts from the pushed ref when pushed, else from the remote's default branch (C2 item 6) (revised: jobs op fields); the fetch time is feasible as an optional `fetched` and not built yet (revised: Q-P8 answered) | python-dev (Q-P3, Q-P8) |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
 | PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
 | PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
-| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`control/jobs.py` :179); phase 1 reads it | python-dev (Q-P7), done |
+| the current job's project beside the session's | finding 14 | sent per job by the jobs op (`tools/fabric/control/jobs.py` :180); phase 1 reads it | python-dev (Q-P7), done |
 
 **Questions for rulings (fabric-coordinator).**
 - Q-C1: D's shell action, against ADR-046's "a view only reads".
@@ -1007,8 +1507,9 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 
 **Answers so far.** From fabric-coordinator (operator-fabric-h2), REPLY
 01a25199-637e:
-- Q-C1: not allowed as ADR-046 stands. An amendment is to be drafted,
-  and it waits on the owner's ratification (section 6).
+- Q-C1: not allowed as ADR-046 stood. The amendment was drafted and
+  the owner ratified it: ADR-046 A 2026-12-13, merged on agent-fabric
+  #881 (section 6; revised: D ratified).
 - Q-C2: no amendment needed. The fields are optional reply fields,
   python-dev's change.
 - Q-C3: allowed only as a read by the account's own control agent, as
@@ -1025,10 +1526,74 @@ Q-P3, then Q-P5 and Q-P6 with devex-tooling. Q-P7 is done (phase 1
 reads it). The costs of Q-P3 and Q-P5
 are to be timed on the fleet before a build.
 
+(revised: jobs op fields) Q-P2 (without `created`) and Q-P3 are built
+(agent-fabric 1a247be6b). Two questions are new:
+- Q-P8: can the `worktree` op send the time of the working copy's last
+  fetch (for one, the mtime of `FETCH_HEAD`, `null` where it has never
+  fetched)? C2 item 6 says `pushed` and `ahead` with that time. Without
+  it, the line can only say "as of the last fetch" with no time. It is
+  an optional reply field, like Q-P2's.
+- Q-P9: C1's second line shows a worktree state on every job row, but
+  the `worktree` op answers one job per ask, within a 105 s budget. Can
+  one ask answer every open job of an account? The account's control
+  agent answers `worktree` asks in turn, not beside its loop
+  (`agentd.py` :306), so two slow rows can already outlast a snapshot's
+  120 s wait. Until one ask can answer every job, C1's
+  `worktree` term reads `…` until its row's answer arrives, and the deck
+  asks only for rows in sight.
+
+(revised: Q-P8 answered) **Answers to Q-P8 and Q-P9.** From
+python-dev-01, REPLY 01a2760d-28a0, read from agent-fabric's
+`tools/fabric/control/worktree.py` and `agentd.py`, not measured on a
+live account:
+- Q-P8: feasible, a stat and no fetch. `FETCH_HEAD` is per worktree,
+  but the remote-tracking refs that `ahead` and `pushed` read are
+  shared by the whole repository, so a fetch from the main checkout or
+  a sibling worktree moves them without touching this worktree's
+  `FETCH_HEAD`. The proposal was the newer of the worktree's and the
+  common directory's `FETCH_HEAD` times, `null` where neither exists, a
+  stat that fails otherwise failing the op, as an optional reply field
+  `fetched`.
+
+  (revised: #82 r1) That time can be newer than the refs: a fetch of a
+  PR's ref, of another remote or of another branch writes `FETCH_HEAD`
+  and leaves the refs the op counts from where they were (review of
+  #82, round 1, F1, reproduced on git 2.56.1). A Branch line would then
+  claim more than is known. So `fetched` is instead the time the ref
+  `ahead` counts from last moved, from that ref's own log (C2 item 6).
+  The log is the repository's, so a fetch from any worktree that moves
+  the ref is seen, and a fetch that finds it unchanged leaves the time
+  older than the account's knowledge, never newer. (#82 r2) A clone
+  writes no log for that ref, only for `origin/HEAD`, whose own log a
+  fetch does not move by default (unless
+  `remote.<name>.followRemoteHEAD` is `always`) and `git remote
+  set-head` moves alone (reproduced on git 2.56.1; #82 r3). So the default branch's ref is the one `origin/HEAD`
+  names, never `origin/HEAD`'s log, and a ref with no log yet takes the
+  clone's time from that log's `clone:` entry. `null` means the op
+  cannot tell. How the op reads the logs is python-dev's.
+- Q-P9: two separate changes, both feasible. First, the `worktree` op
+  runs beside the loop (`BESIDE_LOOP_OPS`): it is read only
+  (`--no-optional-locks`, no fetch, no write), so it does not race the
+  loop, and one slow row no longer holds the account's other reads.
+  Second, one ask for every open job, each with its own state and
+  failure; its budget is no longer one job's, and agent-fabric ADR-029
+  section 5 rule 12 sets each op's budget, so its total is
+  fabric-coordinator's rule to set, not python-dev's. python-dev-01
+  proposes the first, then a measure from the deck, and the second only
+  if the rows in sight still do not fit the 120 s wait. This text takes
+  that order, and measures the fit as each row answered within W of
+  its ask (H6; revised: #84 r4). The second is not asked yet.
+
+`fetched` and the op beside the loop are asked of python-dev-01 in
+REQUEST 01a2766b-b8a7, taken as their j325; `fetched`'s source is
+revised as above in REQUEST 01a27674-6a33 and corrected in
+REQUEST 01a277e3-01a5. Neither is built yet.
+
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
   section 0.
-- D's hand-over (Q-C1 aside).
+- D's hand-over (Q-C1 aside): answered by agent-fabric ADR-046
+  section 5 rule 4, the per-pane selection file (revised: D ratified).
 - Whether `[[link_handlers]]` fits C3.
 - Any key above that collides with something I did not see.
 
@@ -1368,7 +1933,8 @@ None is specified further until picked.
 
 - Colour and brand values: style roles only (section 2).
 - Tabs and workspaces (A3): options only.
-- Any write to the fleet from a view, other than D after its ruling.
+- Any write to the fleet from a view. D is herdr's action, not a
+  view's (agent-fabric ADR-046 section 5 rule 4; revised: D ratified).
 - Mouse selection in the views (click a row to select it,
   double-click to open). herdr is mouse-first, so this is a likely next
   step, but every path above already works without it.
@@ -1399,6 +1965,33 @@ None is specified further until picked.
   the owner trusts a number the long form would have shown as old, or
   asks how old the view is. Checked at the post-build review on a
   narrow pane.
+- H6. With the `worktree` op beside the account's loop, every row in
+  sight of one agent view is answered within W of its ask (C.1a's W,
+  30 s at agent-fabric 47e13baea), so one ask for every job is not
+  needed (revised: #84 r3, was 120 s of the view opening) (revised: Q-P9 answered; #82
+  r1). It would be falsified if, once that build is on the fleet, the
+  running agent view of the account with the most open jobs recording
+  a worktree, in a pane at the operator's usual size, still shows a
+  `worktree …` row in sight W after its ask, or a `worktree ?` row
+  whose ask ran out W unanswered rather than failing. The agent view
+  draws both kinds of `?` alike, and job detail is not relied on:
+  whether it shows the view's answer or one of its own is not
+  specified. The reason is read from the answer the view's fetch left
+  in fleet.py's cache, without a new ask: `fabric-fleet --json --agent
+  <login> --section worktrees --max-age 3600` right after the view's
+  reading, where a job whose `why` is `no answer` ran out W. A record
+  whose `at` is not the view's reading classifies no row. If the build
+  caches the view's asks under another name (a job selector, section
+  19), this command follows it (revised: #84 r2-r5). A
+  snapshot, which
+  asks every row it prints, is not this measure. Checked after
+  python-dev's build, on the operator's deck, with the count of rows in
+  sight, the time of the slowest answer and how many rows ran out W
+  recorded. A failure counts
+  only where the deck had those rows' asks out together (C1); if it
+  did not, it is a finding to rust-ui-dev, not a reason for the one
+  ask. Otherwise the one ask goes to fabric-coordinator for its budget
+  (section 9, Q-P9).
 
 ## 14. Review of phase 1 (#71)
 
@@ -1806,3 +2399,89 @@ host when their agents share one; the PRs and plan stale forms are now
 in section 10; session's two sources are one section, so their shared
 cause alone is no banner, as section 10's word list says.
 
+
+## 19. Review of #83 (item D) as merged, a3931725
+
+**What was reviewed, and how.** Section 6, D.1-D.12 and F17-F19
+against master a3931725 (#83, head 1a1cb3b6). Three kinds of evidence,
+kept apart:
+- (R) Read: `fleet-deck/job_shell.py` (`bound_key` among it),
+  `fabric_view.py` (`HandOver`, `AgentNav.keys`), `view_render.py`
+  footers.
+- (T) The tests: `python3 -m unittest test_job_shell test_fabric_view
+  test_report_render`, 198 run, OK (9 skipped).
+- (L) Live, as ux-designer-01, not `user`: a private session of the
+  installed binary (0.10.0) with this tree's plugin linked, a scratch
+  config with `ui.toast.delivery = "herdr"`, keys sent through the
+  client's terminal (`ctrl+6 t`), panes, focus and toasts read through
+  herdr's CLI. This login is no host operator, so its own open jobs
+  are not read: a real press on a job detail ends at the not-read
+  notice. The split's own step was therefore also run by hand with
+  the argv `split_argv` builds (marked "stand-in"): the pane, moveto,
+  geometry, focus and close are real; the action's checks on an open
+  job are not.
+
+| case | result | evidence |
+|---|---|---|
+| setup | pass | (L) without `ui.toast.delivery` binds nothing and names the setting; with it, says the key is free, and `--write` binds it; reload applied clean |
+| D.1 | pass (stand-in), in C4 contexts (a) from the board and (b) the overlay | (L) a focused split: `job j271 worktree:`, the path alone on the next line, moveto's banner, a prompt in `~/projects`; `cd` to the path lands there. The real path (open job, as `user`) not run |
+| D.2, F19 | pass | (L) on the board and on the agent view: `no job open in this pane: not opened` / `open a job's detail, then press again`; no pane, focus unchanged |
+| D.3 | fixture pass; live in (c) not run | (L) in (a) and (b) a killed view closes its pane, so the old live step had no pane to press in there (revised above); the fixture gives the killed-view notice. The live kill in (c), whose shell outlives the view, is owed |
+| D.4, D.9, D.10 | pass | (T), (R) in the checked order |
+| D.12 | (T), (R) | the fixture order; the live step in (c) is owed |
+| D.5 | not-read: pass; not-open: (T) | (L) a real press with jobs unread gives `jobs of ux-designer-01 not read: not opened` / `try again later: <cause>`, remedy first. The unplaced login's body is revised (section 6) |
+| D.6 | (T), and rust-ui-dev-01's (L) | not run here |
+| D.7 | pass, but moveto's refusal not run | (L) `cd /nonexistent; exit` held the pane on `ux-designer-01's shell ended (status 1); Enter closes this pane`; Enter closed it; `exit` closed at once |
+| D.8 | titles: (T); reader half blocked | no screen reader run against herdr's toasts |
+| D.11 | by construction (R) | the action calls no `pane run`/`send`; not run on a real account tab |
+| F17 | pass with a finding | (L) the split takes focus; the view keeps its job; unfocused it leads with `PAUSED`. The split halves the view: 174 to 87 columns in the tab, and in the overlay it un-zooms it to about 41 columns, where the footer reads `↑↓ scroll  prefix+t shell  Esc back  q c…` (finding 1) |
+| F18 | pass | (L) after `exit`, and after Enter on a held pane, focus returned to the view's pane, same job |
+
+**Findings, to rust-ui-dev-01.**
+1. The footer loses `? keys` at the width D's own split gives (section
+   8, "Every footer", now required for every footer). Live (L): in
+   the overlay under 52 columns. Computed (R) from `job_shell_keys`:
+   61 in the account tab, not run there.
+2. The not-open-job notice sends a login no longer placed to the agent
+   view; section 6 now proposes `back to the board: <login> is no
+   longer placed` for that case (words to language-culture).
+3. The setup's last line names `reload-config` but not that views open
+   before it do not name the key until reopened (section 6).
+
+**Rulings on #83's three deviations.** 1, environment entries for
+account, job and path: accepted, section 6 revised. 2, the footer
+names the key only where herdr's `config check` keeps it, a partly
+disabled list named nowhere: accepted as the person-facing behaviour,
+section 6 revised; whether a view may run `config check` under ADR-046
+rule 4 is fabric-coordinator's to say, not this text's. 3, the
+no-longer-listed job draws its line, then its last values DIM: this
+is C2's text, now with "with no last value, the line alone".
+
+**Open, not findings.**
+- The overlay stays un-zoomed after D's pane closes (live). Whether it
+  should zoom back is herdr's behaviour and not specified here; a
+  hypothesis to check with the operator: a person who opened the
+  overlay full-screen expects it back full-screen.
+- A 91-character path is wrapped by the terminal at 43 and at 87
+  columns. It is still alone on its line; whether a mouse copy across
+  the wrap gives the path whole, without a line break, is not checked.
+- C1 wants a view's `worktree` asks for the rows in sight out
+  together (C.1a). At agent-fabric 47e13baea fleet.py's `worktrees`
+  section asks one job after another (`worktrees_read`, `for job in
+  ids`), so C.1a's canned op, which answers none of the five until all
+  five asks arrive, would see one ask per W. The section also asks
+  every open job that records a worktree, not only the rows in sight
+  (C.1a wants those alone), and `fabric-fleet` has no per-job
+  selector. So either way, a job selector or side-by-side asks, needs
+  a change to fleet.py: rust-ui-dev's and python-dev's to settle when
+  C1's row is built. python-dev-01's j325 (agent-fabric PR #896, the
+  `worktree` op beside the account's loop; section 9's Q-P9) is the
+  account's half, not this one. Side-by-side asks without a selector
+  would still ask the rows out of sight, so C.1a's rows-in-sight rule
+  needs a selector, or another filter, in any case.
+- C1's `worktree …` at a snapshot's end has no check (C1): once the
+  deck's asks are built, a fixture whose asks together outlast the
+  snapshot's 120 s is owed with it.
+- Still owed as `user` on the real deck: D.1, D.7 (another host's
+  account, moveto's refusal) and D.11, D.1, D.3, D.12 and F17 in context (c), and the
+  board snapshot with no `--width` (section 8, j1351).

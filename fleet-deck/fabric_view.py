@@ -13,6 +13,13 @@
     fabric-view snapshot VIEW …       a view printed as text, read once
                                       (also `fleet-deck snapshot`)
     fabric-view open board|agent|prs  for a plugin action: open that pane
+    fabric-view shell                 for a plugin action (prefix+t): the
+                                      account's shell for the job shown in
+                                      the focused pane (job_shell.py)
+    fabric-view shell-pane            that shell's split pane
+    fabric-view bind-shell-key [--write]
+                                      bind prefix+t to it, only where herdr
+                                      shows notices (ui.toast.delivery)
 
 The data is agent-fabric's tools/fabric/fleet.py, imported from the
 agent-fabric checkout, never copied (agent-fabric ADR-046). A view reads on
@@ -34,6 +41,7 @@ herdr places outside the panes.
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 import os
 import queue
@@ -48,6 +56,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+import job_shell
 import report_render as rr
 import view_render as vr
 from deck_tabs import AGENT, HARNESS, PANE_ROLES
@@ -75,6 +84,13 @@ PLUGIN_ID = "fabric.fleet"
 
 # ── where agent-fabric is ───────────────────────────────────────────
 
+def utc_now() -> datetime.datetime:
+    """The wall clock every age on screen is measured against, in one place
+    so a test pins it: an age asserted against the real clock ("59 d ago")
+    breaks a day after it is written."""
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
 def fabric_root(env: dict[str, str], which: Callable[[str], str | None] = shutil.which) -> str | None:
     """AGENT_FABRIC_ROOT, else the checkout the installed `fabric-ctl`
     belongs to (bin/ is a link into it): the same tree whose fleet.py the
@@ -95,6 +111,17 @@ def import_fleet(root: str):
     sys.path.insert(0, tools)
     import fleet  # noqa: PLC0415 — found only once the root is known
     return fleet
+
+
+def placements_of(fleet) -> dict:
+    """fleet.py's placed agents. Its reader took the engine root until
+    agent-fabric ea9eeafc7 (2026-12-13) dropped the parameter, and the
+    checkout the views import may be on either side of that commit."""
+    try:
+        takes_root = bool(inspect.signature(fleet.load_placements).parameters)
+    except (TypeError, ValueError):
+        takes_root = False
+    return fleet.load_placements(fleet.roots.engine_root()) if takes_root else fleet.load_placements()
 
 
 def context_login(env: dict[str, str]) -> str | None:
@@ -393,7 +420,7 @@ DERIVE: dict[str, Callable] = {"attention": attention_of}
 def agents_of(placements, store: Store, sections: tuple[str, ...], whys: dict[str, str],
               fleet=None) -> list[vr.Agent]:
     out = []
-    now = time.time()
+    now = utc_now().timestamp()
     for login, a in placements.items():
         recs = {}
         for s in sections:
@@ -412,10 +439,13 @@ def agents_of(placements, store: Store, sections: tuple[str, ...], whys: dict[st
     return out
 
 
-def status(view: View, agents: list[vr.Agent], focused: bool, store: Store) -> vr.Status:
-    records = [r for a in agents for s, r in a.sections.items() if s in view.sections]
-    return vr.Status(focused=focused, fetching=tuple(s for s in view.sections if s in view.refresher.running),
-                     now=datetime.datetime.now(datetime.timezone.utc), oldest=vr.oldest_at(records),
+def status(view: View, agents: list[vr.Agent], focused: bool, store: Store,
+           sections: tuple[str, ...] | None = None) -> vr.Status:
+    """The status of the view's sections, or of `sections` among them."""
+    sections = view.sections if sections is None else tuple(s for s in sections if s in view.sections)
+    records = [r for a in agents for s, r in a.sections.items() if s in sections]
+    return vr.Status(focused=focused, fetching=tuple(s for s in sections if s in view.refresher.running),
+                     now=utc_now(), oldest=vr.oldest_at(records),
                      from_cache=not store.fetched, snapshot=view.snapshot)
 
 
@@ -566,13 +596,115 @@ FROM_BOARD, OVERLAY, IN_TAB = "from-board", "overlay", "in-tab"
 BACK_TO_BOARD = "back-to-board"
 
 
+# The levels below the agent view (C4). PR detail (C3) is the next: a
+# level pushed from a PR line, kind and id beside JOB's, and popped by the
+# same Esc.
+JOB = "job"
+
+
+@dataclass
+class Level:
+    kind: str
+    ident: str
+    scroll: int = 0
+    # A job level's last (jobs, closed_jobs) records that held its job:
+    # kept so a job that leaves both lists is drawn from them (spec C2).
+    last: tuple | None = None
+
+
 @dataclass
 class AgentNav:
     """Where a person is in the agent view, moved by keys. Pure, like Nav:
-    the loop does what `key` returns."""
+    the loop does what `key` returns, and tells `place` the job rows each
+    time it lays the view out."""
     context: str
     scroll: int = 0
     help: bool = False
+    # Item D's key, named on job detail only when the operator's config
+    # binds it (job_shell.bound_key): a key the footer names must work.
+    shell_key: str | None = None
+    # C1: the job rows as last laid out, (body line, job id) in drawn
+    # order, and the body's length and the lines of it in sight then.
+    # None until the first layout: nothing is known to clamp a scroll to.
+    rows: list[tuple[int, str]] = field(default_factory=list)
+    room: int = 1
+    length: int | None = None
+    # The selection is the job id, kept with its index: the id follows a
+    # job that moves section (F10), the index stands in when it leaves
+    # (F11), and one id in two lists marks one row only.
+    job: str | None = None
+    index: int = 0
+    # F9's first-open default holds until the open jobs list has answered
+    # or the person has moved: closed jobs read first would otherwise pin
+    # it to a closed row. Ended any earlier, it would stop F10 following
+    # a job the person never moved to.
+    settled: bool = False
+    # C4's depth: the screens opened over the agent view, innermost last.
+    # Each keeps its own scroll, and the agent view's stays as it was.
+    depth: list[Level] = field(default_factory=list)
+    # Going back reveals the row that was opened: it may have moved
+    # section while its detail was shown (F12 with F10).
+    reveal_next: bool = False
+
+    @property
+    def detail(self) -> str | None:
+        """The job whose detail is shown, if that is the screen."""
+        return self.depth[-1].ident if self.depth and self.depth[-1].kind == JOB else None
+
+    def place(self, rows: list[tuple[int, str]], room: int, length: int, open_read: bool = True) -> None:
+        """The job rows as laid out; `open_read` says the open jobs list
+        has answered, so the rows are as many as there will be."""
+        self.rows, self.room, self.length = rows, max(1, room), length
+        ids = [job for _, job in rows]
+        if not ids:
+            self.job = None
+            return
+        if not self.settled:
+            self.index, self.settled = 0, open_read
+        elif not (self.index < len(ids) and ids[self.index] == self.job):
+            self.index = ids.index(self.job) if self.job in ids else min(self.index, len(ids) - 1)
+        self.job = ids[self.index]
+        if self.reveal_next:
+            self.reveal_next = False
+            self.scroll = min(self.scroll, self.last_scroll())
+            self.reveal()
+
+    def selected_row(self) -> int | None:
+        return self.rows[self.index][0] if self.job is not None else None
+
+    def in_sight(self) -> list[int]:
+        """The indexes of the job rows in sight at the current scroll."""
+        return [i for i, (at, _) in enumerate(self.rows) if self.scroll <= at < self.scroll + self.room]
+
+    def last_scroll(self) -> int:
+        return 1 << 16 if self.length is None else max(0, self.length - self.room)
+
+    def reveal(self) -> None:
+        at = self.rows[self.index][0]
+        if at < self.scroll:
+            self.scroll = at
+        elif at >= self.scroll + self.room:
+            self.scroll = at - self.room + 1
+
+    def step(self, d: int) -> None:
+        """↑/↓ among job rows (C1, R3): the next row from a selection in
+        sight; from one a page scroll left out of sight, the first (↓) or
+        last (↑) row in sight, so the view never jumps back to it; with
+        none in sight, a line."""
+        sight = self.in_sight()
+        if self.job is not None and self.index in sight:
+            nxt = self.index + d
+            if 0 <= nxt < len(self.rows):
+                self.index, self.job, self.settled = nxt, self.rows[nxt][1], True
+                self.reveal()
+                return
+            # Past the first or the last job row, a line: what lies above
+            # and below the job sections stays a key away.
+        elif sight:
+            self.index = sight[0] if d > 0 else sight[-1]
+            self.job, self.settled = self.rows[self.index][1], True
+            return
+        self.scroll = max(0, min(self.scroll + d, self.last_scroll()))
 
     def key(self, ev: str, page: int) -> str | None:
         if self.help:
@@ -585,6 +717,8 @@ class AgentNav:
             return None
         if ev == "r":
             return REFETCH
+        if self.depth:
+            return self.deeper_key(ev, page)
         if self.context == IN_TAB and ev in ("q", "Q", ESCAPE):
             # Nothing to close: ended, the pane would be a bare shell where
             # the agent's screen was. The chord leaves it.
@@ -593,17 +727,101 @@ class AgentNav:
             return QUIT
         if ev in (ESCAPE, BACK, "h") and self.context == FROM_BOARD:
             return BACK_TO_BOARD
-        self.scroll = move(self.scroll, ev, page, 1 << 16)
+        if ev in (UP, DOWN, "k", "j") and self.rows:
+            self.step(-1 if ev in (UP, "k") else 1)
+            return None
+        if ev == ENTER:
+            # Only a selection the person can see: Enter on a row a page
+            # key has scrolled away would open a job not on screen.
+            if self.job is not None and self.index in self.in_sight():
+                self.depth.append(Level(JOB, self.job))
+                self.settled = True
+            return None
+        # A page key scrolls and leaves the selection where it is (R3), so
+        # it may leave it out of sight.
+        self.scroll = min(move(self.scroll, ev, page, 1 << 16), self.last_scroll())
+        return None
+
+    def deeper_key(self, ev: str, page: int) -> str | None:
+        """A key on a screen opened over the agent view: Esc and Backspace
+        go back one level in every context (C4), and `q` closes the pane
+        where it does at the top."""
+        if ev in (ESCAPE, BACK):
+            level = self.depth.pop()
+            if level.kind == JOB and not self.depth:
+                self.job, self.settled, self.reveal_next = level.ident, True, True
+            return None
+        if ev in ("q", "Q"):
+            return None if self.context == IN_TAB else QUIT
+        level = self.depth[-1]
+        level.scroll = move(level.scroll, ev, page, 1 << 16)
         return None
 
     def keys(self) -> str:
+        if self.depth and self.shell_key:
+            return vr.job_shell_keys(self.shell_key, self.context == IN_TAB)
+        if self.depth:
+            return vr.JOB_TAB_KEYS if self.context == IN_TAB else vr.JOB_KEYS
+        if self.rows:
+            return {IN_TAB: vr.TAB_JOB_KEYS, OVERLAY: vr.OVERLAY_JOB_KEYS}.get(self.context, vr.AGENT_JOB_KEYS)
         return {IN_TAB: vr.TAB_KEYS, OVERLAY: vr.OVERLAY_KEYS}.get(self.context, vr.AGENT_KEYS)
 
     def help_keys(self) -> tuple:
-        return {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
+        if self.depth:
+            keys = vr.JOB_TAB_HELP if self.context == IN_TAB else vr.JOB_HELP
+            return (*keys[:-1], vr.shell_help(self.shell_key), keys[-1]) if self.shell_key else keys
+        keys = {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
+        # The context's own keys after the arrows' lines are the same either way.
+        return (*vr.JOB_SELECT_HELP, *keys[len(vr.SCROLL_HELP):]) if self.rows else keys
+
+
+class HandOver:
+    """Item D's hand-over (job_shell): kept while a job's detail is the
+    pane's screen, renewed when the pane gains focus, removed when the
+    screen leaves it and when the view ends. Keyed on depth, not on what
+    is drawn: a resting pane or `?` over the detail still shows that job,
+    and `prefix+t` moves the focus away right after it is pressed (F17)."""
+
+    def __init__(self, env, write: Callable = job_shell.write_selection,
+                 remove: Callable = job_shell.remove_selection) -> None:
+        self.env, self.write, self.remove = env, write, remove
+        self.kept: tuple[str, str] | None = None
+
+    def keep(self, wanted: tuple[str, str] | None, focus_in: bool = False) -> None:
+        if wanted is not None and (wanted != self.kept or focus_in):
+            # A write that fails leaves no file: the action then says no job
+            # is open, and the next focus tries again.
+            self.write(self.env, *wanted)
+        elif wanted is None and self.kept is not None:
+            self.remove(self.env)
+        self.kept = wanted
+
+    def close(self) -> None:
+        # Whatever was kept: remove_selection takes only this process's file.
+        self.remove(self.env)
+        self.kept = None
+
+
+def exit_on_signals() -> None:
+    """SIGTERM and SIGHUP end the view through sys.exit, so `run`'s finally
+    removes the hand-over. herdr closes a pane with SIGHUP first
+    (src/pane.rs shutdown_pane_processes), and Python's default for it
+    ends the process without running a finally."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(0))
 
 
 def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = False) -> int:
+    """The view in its pane, its hand-over removed however it ends: a
+    return, `q`, SIGTERM or SIGHUP (exit_on_signals), or an exception."""
+    handover = HandOver(os.environ)
+    try:
+        return _run(curses, screen, fleet, mode, login, in_tab, handover)
+    finally:
+        handover.close()
+
+
+def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, handover: HandOver) -> int:
     curses.curs_set(0)
     curses.raw()
     curses.noecho()
@@ -616,7 +834,7 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
     ascii_only = "utf" not in (sys.stdout.encoding or "").lower()
     env = dict(os.environ)
     try:
-        placements = fleet.load_placements(fleet.roots.engine_root())
+        placements = placements_of(fleet)
     except Exception as e:  # noqa: BLE001
         return show_message(curses, screen, painter, "Fleet", f"The hosts registry could not be read:\n{e}")
     if mode == "agent" and login not in placements:
@@ -646,7 +864,10 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
     nav = Nav(PRS if mode == "prs" else BOARD)
     agent_view = View(fleet, vr.AGENT_SECTIONS, login, store, results, lazy=in_tab) if mode == "agent" else None
     samples = vr.Samples()
-    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY)
+    # Read once at open: a key bound later is named by the next view. Every
+    # AgentNav this view makes gets it, the board's Enter's too (#83 r1 F4).
+    shell_key = job_shell.bound_key(env)
+    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY, shell_key=shell_key)
     # Unknown until herdr reports focus or a key arrives, unless `open`
     # says the pane was opened focused. herdr answers FOCUS_ON with the
     # pane's real focus; an older server reports changes only, and a pane
@@ -686,13 +907,8 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         resting = paused(in_tab, focused, agent_view)
         if resting:
             lines = [[(PAUSED_LINE, vr.DIM)]]
-        elif agent_view is not None and agent_nav.help:
-            lines = vr.help_lines(agent_view.agent, agent_nav.help_keys(), width, height, ascii_only)
         elif agent_view is not None:
-            a = agents_of({agent_view.agent: placements[agent_view.agent]}, store, agent_view.sections,
-                          agent_view.whys, fleet)[0]
-            lines, agent_nav.scroll = vr.agent_lines(a, samples, status(agent_view, [a], focused, store),
-                                                     agent_nav.scroll, width, height, agent_nav.keys(), ascii_only)
+            lines = agent_screen(agent_nav, agent_view, placements, store, samples, focused, width, height, ascii_only)
         else:
             lines = screen_lines(nav, current, placements, store, focused, width, height, ascii_only)
         painter.paint(lines)
@@ -706,9 +922,11 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         else:
             events, pending = parse_input(pending, final=True)
         page = max(1, height - 4)
+        focus_in = False
         for ev in events:
             if ev in (FOCUS_IN, FOCUS_OUT):
                 focused = ev == FOCUS_IN
+                focus_in = focus_in or focused
                 continue
             focused = True    # a key reached this pane, so it has focus
             if agent_view is not None:
@@ -728,8 +946,12 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
             elif action == OPEN_AGENT:
                 target = nav.login if nav.login in placements else list(placements)[max(0, min(nav.selected, len(placements) - 1))]
                 agent_view = View(fleet, vr.AGENT_SECTIONS, target, store, results)
-                samples, agent_nav = vr.Samples(), AgentNav(FROM_BOARD)
+                samples, agent_nav = vr.Samples(), AgentNav(FROM_BOARD, shell_key=shell_key)
                 samples.add(store.get("proc", target))
+        # Once per batch of input, after all of it: the screen it leaves is
+        # the one the hand-over says, before it is drawn.
+        handover.keep((agent_view.agent, agent_nav.detail) if agent_view is not None and agent_nav.detail
+                      else None, focus_in)
         # Fetches are decided after the input is read, never before: a focus
         # report queued while the view started (a second press moving the
         # focus away) is applied first, so nothing is fetched for a pane
@@ -742,6 +964,39 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
             refetch_asked.refetch()
             refetch_asked = None
         (agent_view or view_of(nav.screen)).tick(focused)
+
+
+def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samples: vr.Samples,
+                 focused: bool | None, width: int, height: int, ascii_only: bool) -> list[vr.Line]:
+    """The agent pane's screen at its depth: the agent view, a job's
+    detail over it, or `?` over either."""
+    if agent_nav.help:
+        title = view.agent + (f" {agent_nav.detail}" if agent_nav.detail else "")
+        return vr.help_lines(title, agent_nav.help_keys(), width, height, ascii_only)
+    a = agents_of({view.agent: placements[view.agent]}, store, view.sections, view.whys, view.fleet)[0]
+    if agent_nav.detail is not None:
+        level = agent_nav.depth[-1]
+        # Its age is its two lists', as `snapshot job` gives it: the agent
+        # view's other sections are not on this screen.
+        jobs_rec, closed_rec = a.sections.get("jobs"), a.sections.get("closed_jobs")
+        found, _, absent = rr.find_job(jobs_rec, closed_rec, level.ident)
+        gone = None
+        if found is not None:
+            level.last = (jobs_rec, closed_rec)
+        elif absent:
+            # Both lists read and neither holds it: "not read" would be false.
+            gone = vr.clock((jobs_rec or {}).get("at"), utc_now())
+            jobs_rec, closed_rec = level.last or (jobs_rec, closed_rec)
+        st = status(view, [a], focused, store, JOB_SECTIONS)
+        lines, level.scroll = rr.job_screen(a.login, a.host, level.ident, jobs_rec, closed_rec, st, level.scroll,
+                                            width, height, agent_nav.keys(), ascii_only, gone=gone)
+        return lines
+    layout = vr.agent_layout(a, samples, status(view, [a], focused, store), width, height, ascii_only)
+    # Placed before it is drawn: the row marked is the one a key acts on.
+    agent_nav.place(layout.jobs, layout.room, len(layout.body), vr.ok_data(a.sections.get("jobs")) is not None)
+    lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
+                                              agent_nav.keys(), width, height)
+    return lines
 
 
 def paused(in_tab: bool, focused: bool | None, view: "View | None") -> bool:
@@ -767,7 +1022,7 @@ def screen_lines(nav: Nav, view: View, placements, store: Store, focused: bool |
         return vr.help_lines(SCREEN_TITLES[nav.screen], screen_help(nav), width, height, ascii_only)
     agents = agents_of(placements, store, view.sections, view.whys, view.fleet)
     if nav.screen == BOARD:
-        nav.place(vr.board_order(agents, nav.needs_first, datetime.datetime.now(datetime.timezone.utc)))
+        nav.place(vr.board_order(agents, nav.needs_first, utc_now()))
         return vr.board_lines(nav.rows, host_records(agents), status(view, agents, focused, store),
                               None if view.snapshot else nav.selected, width, height, nav.needs_first,
                               nav.compact, nav.notice, ascii_only)
@@ -809,7 +1064,7 @@ def fleet_record(store: Store, section: str, whys: dict[str, str]) -> dict | Non
 
 def fleet_status(view: View, records: list, focused: bool | None, store: Store) -> vr.Status:
     return vr.Status(focused=focused, fetching=tuple(s for s in view.sections if s in view.refresher.running),
-                     now=datetime.datetime.now(datetime.timezone.utc), oldest=vr.oldest_at(records),
+                     now=utc_now(), oldest=vr.oldest_at(records),
                      from_cache=not store.fetched, snapshot=view.snapshot)
 
 
@@ -928,11 +1183,11 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
     if screen == "pr":
         # No reader of a PR's detail exists yet: nothing is fetched, and
         # the screen says so in each section.
-        st = vr.Status(focused=None, fetching=(), now=datetime.datetime.now(datetime.timezone.utc), oldest=None,
+        st = vr.Status(focused=None, fetching=(), now=utc_now(), oldest=None,
                        from_cache=False, snapshot=True)
         return rr.pr_detail_lines(pr[0], pr[1], st, width, ascii_only)
     try:
-        placements = fleet.load_placements(fleet.roots.engine_root())
+        placements = placements_of(fleet)
     except Exception as e:  # noqa: BLE001 — said in one line, never a traceback
         raise SnapshotError(f"the hosts registry could not be read: {e}") from e
     if screen in ("agent", "job") and login not in placements:
@@ -1047,7 +1302,7 @@ def snapshot_main(args: list[str], env: dict[str, str] | None = None) -> int:
 # ── the commands ────────────────────────────────────────────────────
 
 USAGE = ("usage: fabric-view board | agent [--agent LOGIN [--in-tab]] | prs | snapshot VIEW … "
-         "| open board|agent|prs|stop | toggle")
+         "| open board|agent|prs|stop | toggle | shell | shell-pane | bind-shell-key [--write]")
 
 
 def plugin_context(env: dict[str, str]) -> dict:
@@ -1259,6 +1514,21 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:  # noqa: BLE001 — herdr's refusal, said in the plugin's log
             print(f"fabric-view toggle: {e}", file=sys.stderr)
             return 1
+    if mode == "bind-shell-key":
+        return job_shell.setup_main(rest, dict(os.environ))
+    if mode in ("shell", "shell-pane") and not rest:
+        # Item D: the action prefix+t fires, and the split it opens.
+        env = dict(os.environ)
+        if mode == "shell-pane":
+            return job_shell.pane_main(env)
+        root = fabric_root(env)
+        fleet, why = None, "agent-fabric not found: set AGENT_FABRIC_ROOT, or put fabric-ctl on PATH"
+        if root is not None:
+            try:
+                fleet, why = import_fleet(root), None
+            except ImportError as e:
+                why = str(e)
+        return job_shell.action_main(env, fleet, why, (lambda: placements_of(fleet)) if fleet else None)
     if mode not in ("board", "agent", "prs"):
         print(USAGE, file=sys.stderr)
         return 2
@@ -1289,14 +1559,17 @@ def main(argv: list[str] | None = None) -> int:
 
     import curses  # noqa: PLC0415 — `open` and the refusals above need no terminal
     os.environ.setdefault("ESCDELAY", "25")
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    exit_on_signals()
     try:
         return curses.wrapper(lambda screen: run(curses, screen, fleet, mode, login, in_tab))
     except KeyboardInterrupt:
         return 0
     finally:
-        sys.stdout.write(closing(in_tab))
-        sys.stdout.flush()
+        try:
+            sys.stdout.write(closing(in_tab))
+            sys.stdout.flush()
+        except OSError:
+            pass    # a hung-up terminal: nothing left to restore
 
 
 def initial_focus(env) -> bool | None:
