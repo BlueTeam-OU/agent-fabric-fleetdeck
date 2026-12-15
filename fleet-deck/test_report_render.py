@@ -591,7 +591,9 @@ class BranchAndWorktree(unittest.TestCase):
                                  [WORKTREE, "missing" if reply["state"] == "missing" else "clean"])
 
     def test_a_fetched_with_no_zone_or_of_another_type_is_not_a_time(self):
-        for value in ("2026-12-14T17:20:05", "2026-12-14", True, 1.5, [], ""):
+        for value in ("2026-12-14T17:20:05", "2026-12-14", True, 1.5, [], "",
+                      # Out of the calendar once moved to UTC (#87 r1 F2).
+                      "0001-01-01T00:00:00+23:59", "9999-12-31T23:59:59-23:59"):
             with self.subTest(fetched=value):
                 rows = self.rows({}, wt_ok(pushed=True, ahead=0, fetched=value))
                 self.assertEqual(section_of(rows, "Branch")[1], "pushed, time not read: fetched is not a time")

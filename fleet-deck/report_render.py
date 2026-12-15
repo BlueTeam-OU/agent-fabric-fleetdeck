@@ -554,9 +554,13 @@ def fetched_time(value) -> datetime.datetime | None:
         return None
     try:
         t = datetime.datetime.fromisoformat(value.replace("Z", "+00:00") if value.endswith("Z") else value)
-    except ValueError:
+        if t.tzinfo is None or t.utcoffset() is None:
+            return None
+        # A stamp at the calendar's edge with an offset that carries it
+        # past year 1 or 9999 parses, and only its move to UTC overflows.
+        return t.astimezone(datetime.timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    return t.astimezone(datetime.timezone.utc) if t.tzinfo is not None and t.utcoffset() is not None else None
 
 
 def fetched_ending(reply: dict, login: str, now: datetime.datetime) -> str:
