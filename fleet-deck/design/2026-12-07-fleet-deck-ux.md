@@ -1974,12 +1974,15 @@ None is specified further until picked.
   a worktree, in a pane at the operator's usual size, still shows a
   `worktree …` row in sight W after its ask, or a `worktree ?` row
   whose ask ran out W unanswered rather than failing. The agent view
-  draws both kinds of `?` alike, and job detail cannot tell them
-  apart, since opening it sends a new ask of its own. The reason is
-  read from the answer the view's fetch left in fleet.py's cache,
-  without a new ask: `fabric-fleet --json --agent <login> --section
-  worktrees --max-age 3600` right after the view's reading, where a
-  job whose `why` is `no answer` ran out W (revised: #84 r2-r4). A
+  draws both kinds of `?` alike, and job detail is not relied on:
+  whether it shows the view's answer or one of its own is not
+  specified. The reason is read from the answer the view's fetch left
+  in fleet.py's cache, without a new ask: `fabric-fleet --json --agent
+  <login> --section worktrees --max-age 3600` right after the view's
+  reading, where a job whose `why` is `no answer` ran out W. A record
+  whose `at` is not the view's reading classifies no row. If the build
+  caches the view's asks under another name (a job selector, section
+  19), this command follows it (revised: #84 r2-r5). A
   snapshot, which
   asks every row it prints, is not this measure. Checked after
   python-dev's build, on the operator's deck, with the count of rows in
