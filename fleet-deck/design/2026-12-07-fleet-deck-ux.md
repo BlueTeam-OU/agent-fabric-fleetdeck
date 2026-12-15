@@ -596,8 +596,8 @@ Each job row gains a DIM second line:
   `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`). (revised:
   Q-P9 answered) The first step is the op beside the loop, so one
   account answers the rows' asks side by side; one ask for every job
-  comes only if the rows in sight still do not fit the wait (section 9,
-  Q-P9; H6). The first step changes nothing in what the deck asks or
+  comes only if the rows in sight are still not each answered within
+  W (section 9, Q-P9; H6; revised: #84 r4). The first step changes nothing in what the deck asks or
   shows. (#82 r1) The deck does not wait for one row's answer before it
   asks for the next row in sight, so a slow row delays only itself
   once the account answers side by side.
@@ -1581,7 +1581,8 @@ live account:
   fabric-coordinator's rule to set, not python-dev's. python-dev-01
   proposes the first, then a measure from the deck, and the second only
   if the rows in sight still do not fit the 120 s wait. This text takes
-  that order (H6). The second is not asked yet.
+  that order, and measures the fit as each row answered within W of
+  its ask (H6; revised: #84 r4). The second is not asked yet.
 
 `fetched` and the op beside the loop are asked of python-dev-01 in
 REQUEST 01a2766b-b8a7, taken as their j325; `fetched`'s source is
@@ -1973,9 +1974,13 @@ None is specified further until picked.
   a worktree, in a pane at the operator's usual size, still shows a
   `worktree …` row in sight W after its ask, or a `worktree ?` row
   whose ask ran out W unanswered rather than failing. The agent view
-  draws both kinds of `?` alike: job detail tells them apart, where
-  an ask that ran out W reads `not read: no answer` (revised: #84
-  r2-r3). A snapshot, which
+  draws both kinds of `?` alike, and job detail cannot tell them
+  apart, since opening it sends a new ask of its own. The reason is
+  read from the answer the view's fetch left in fleet.py's cache,
+  without a new ask: `fabric-fleet --json --agent <login> --section
+  worktrees --max-age 3600` right after the view's reading, where a
+  job whose `why` is `no answer` ran out W (revised: #84 r2-r4). A
+  snapshot, which
   asks every row it prints, is not this measure. Checked after
   python-dev's build, on the operator's deck, with the count of rows in
   sight, the time of the slowest answer and how many rows ran out W
@@ -2468,7 +2473,12 @@ is C2's text, now with "with no last value, the line alone".
   a change to fleet.py: rust-ui-dev's and python-dev's to settle when
   C1's row is built. python-dev-01's j325 (agent-fabric PR #896, the
   `worktree` op beside the account's loop; section 9's Q-P9) is the
-  account's half, not this one.
+  account's half, not this one. Side-by-side asks without a selector
+  would still ask the rows out of sight, so C.1a's rows-in-sight rule
+  needs a selector, or another filter, in any case.
+- C1's `worktree …` at a snapshot's end has no check (C1): once the
+  deck's asks are built, a fixture whose asks together outlast the
+  snapshot's 120 s is owed with it.
 - Still owed as `user` on the real deck: D.1, D.7 (another host's
   account, moveto's refusal) and D.11, D.1, D.3, D.12 and F17 in context (c), and the
   board snapshot with no `--width` (section 8, j1351).
