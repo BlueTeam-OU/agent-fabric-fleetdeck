@@ -920,10 +920,18 @@ account tabs as before.
   op sends no total yet), each disk (`WARN` at 90 % or more), the agents
   placed there, and the largest processes by login and program, never a
   command line. `job` draws the job's sections from its account's jobs
-  op. A section empty because its source does not carry it says so
+  op, and Branch and Worktree from the account's `worktree` op, asked
+  for that job alone and waited for within fleet.py's `worktrees` wait
+  (30 s): `none on record` where the job names none, `not read: <why>`
+  where the ask failed. `agent` asks the same op for every Working and
+  Delivered row that records a worktree, all at once, and draws each
+  row's second line from its answer: `worktree ?` for one unanswered
+  at that wait, `worktree …` for one still out when the snapshot's wait
+  ends. A section empty because its source does not carry it says so
   once, then points back: `not kept: …` for what a closed job's list
-  does not keep, `not sent yet: …` for an open job's branch, worktree,
-  creation time and PRs, which the ops do not send yet. Its title lines
+  does not keep, `not sent yet: …` for an open job's creation time and
+  PRs, and for its branch and worktree where the account's jobs op
+  predates them. Its title lines
   give way as **The agent's title** above says for job detail. `pr`
   reads nothing yet: each section reads `not
   read: no PR detail reader yet`.
