@@ -688,8 +688,9 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
     language-culture-en at width 44, height 12). With the sections'
     younger age the title is shorter and the row is back, so no age
     agrees with the screen. That reading still counts, and the line
-    keeps the older age with the row out of sight. Only there does a
-    reading of a row out of sight count. The younger age would name an
+    keeps the older age with the row out of sight. Only there, and on
+    the way the next bullet lays out, does a reading of a row out of
+    sight count. The younger age would name an
     age younger than a value the line governs. Scrolling the row back
     would move the view against the person's own scroll, which the
     selection rules above forbid. The older age only claims less than
@@ -701,14 +702,21 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
     row comes back into sight. The view still does not scroll for it,
     except that a row selected by ↑/↓ is kept in sight as the
     selection rules above say.
-  - **Not ruled here** (#89 r1 risk 2, r2 F6): an older age can also
-    be shorter in cells (`59 min ago`, then `1 h ago`) and so show a
-    row that the sections' age does not, whose reading may be older
-    still. Counting is decided on the layout with the sections' age
-    alone, so such a row's reading does not count, and the line can
-    then name an age younger than a value drawn. It needs the sections
-    10 to 59 min old on a narrow pane. Which layouts decide counting
-    in that case is ux-designer's open question (j330's follow-up).
+  - **A row drawn with the counted age counts too** (revised: #89 r3
+    F8, F9). An older age can be shorter in cells than the sections'
+    age (`10 s ago` is 8 cells, `1 h ago` and `2 d ago` 7), and a
+    shorter title can show a row that the sections' age does not,
+    whose reading may be older still. That happens whenever a reading
+    an hour or more old is in sight beside sections seconds or minutes
+    old, as after scrolling back to a row. So the line is laid out
+    with the age counted, every reading drawn there counts as well,
+    and where that brings an older one it is laid out again with it,
+    until a layout draws no reading older than its age. It ends: a
+    longer age draws no row the layout before it did not, and an age
+    of the same length draws the same rows, so it can go on only while
+    the age gets shorter, at most a few times. A row counted on the
+    way and then out of sight is kept and asked as the first
+    exception says. The line is never younger than a reading drawn.
   - **A row's `clean`, `dirty` or `missing` reading counts even where
     its worktree term is not drawn**: dropped behind ` · …`, or cut
     with the line down to the branch alone (Narrow width, above). The
@@ -1203,6 +1211,16 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
     asked, its answer being past the TTL; a fresh `clean` answer to
     that ask brings `j5` back into sight and line 1 to the younger
     age.
+  - Shorter older age (revised: #89 r3 F8): the narrow-pane fixture
+    with the sections read 10 s ago, `j3` holding a `clean` reading
+    answered 1 h ago, `j10` one answered 2 h ago, and every other row
+    one answered 1 s ago, on the same hosts and sizes, from the top.
+    Whenever `j10` is drawn, line 1's age is `2 h ago`, and whenever
+    `j3` is drawn and `j10` is not, `1 h ago`. It fails if line 1
+    states an age younger than a reading drawn. Across the sizes, the
+    case "`j10` drawn with the 7-cell age and not with the sections'
+    8-cell `10 s ago`" must occur at least once, or the fixture failed
+    to test the rule.
   - Term not drawn (revised: #89 r1 F1, F5): the C.1b fixture's job
     for login `alice` on host `h`, its `dirty` reading answered 3 min
     ago, the sections read 10 s ago and every other reading younger
