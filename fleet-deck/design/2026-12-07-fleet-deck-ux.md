@@ -976,15 +976,18 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   missing`, `worktree ?`, `worktree ?`, `worktree …` and `worktree -`.
   The op is asked six times, never for the null row, and the snapshot
   exits 0 when the wait ends. The held row never prints `clean` or `-`.
-  In the running view, with ten such rows and a pane
-  that shows five, the op is asked only for the rows in sight. With one
+  In the running view, with ten rows that each record a worktree and a
+  pane that shows five, the op is asked only for the rows in sight. With one
   reply held back, that row reads `worktree …`, never `clean`, until it
-  is released. (#82 r2-r4) The deck's asks for the rows in sight are
-  out together, in whatever order it sends them: the canned op answers
-  none of the five until it has received all five asks, and each row
-  then shows its canned state. A deck that waits for one answer before
-  its next ask never sends the second, its rows stay `worktree …`, and
-  the check fails at the 120 s wait (C1).
+  is released. (#82 r2-r5) The deck's asks for the rows in sight are
+  out together, and a slow row delays only itself (C1): the canned op
+  answers none of the five until it has received all five asks, in
+  whatever order they come; it then answers four and holds the third.
+  The four show their canned states while the third reads `worktree …`,
+  until it is released. The check fails if any of the four still reads
+  `worktree …` 120 s after the view opened: a deck that waits for one
+  answer before its next ask never gets one, and a deck that draws the
+  rows only once all five are answered shows none of them.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
