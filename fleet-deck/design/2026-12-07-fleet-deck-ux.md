@@ -585,9 +585,13 @@ Each job row gains a DIM second line:
   C.1a (30 s for the `worktrees` section's class at agent-fabric
   47e13baea): a row whose ask ran out W unanswered reads `worktree ?`,
   and one still being read when the snapshot's wait ends reads
-  `worktree …`; neither ever reads `clean` (revised: #84 r2). Checked
-  by C.1a. How many rows one
-  account can answer within that wait is not promised. Today its
+  `worktree …`; neither ever reads `clean` (revised: #84 r2). C.1a
+  checks the `?` case and that no unanswered row reads `clean`; the
+  `…` case at the snapshot's end is reached only by asks that together
+  outlast its 120 s, which no fixture forces until the deck's asks are
+  built (section 19, open), so it has no check yet (revised: #84 r3).
+  How many rows one account can answer within the snapshot's 120 s
+  wait, or each within W, is not promised. Today its
   control agent answers `worktree` asks in turn (agent-fabric
   `tools/fabric/control/agentd.py` :306, `BESIDE_LOOP_OPS`). (revised:
   Q-P9 answered) The first step is the op beside the loop, so one
@@ -1000,7 +1004,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   it has received all five asks, in whatever order they come; it then
   answers four and never answers the one for the third row in sight,
   counted from the top of the pane, whichever place its ask had in the
-  order received (#82 r6). At W - 10 s (20 s with W at 30 s) the four
+  order received (#82 r6). Times count from the view opening. At
+  W - 10 s (20 s with W at 30 s) the four
   show their canned states and the third row in sight reads
   `worktree …`. The check fails if any of the four still reads
   `worktree …` then: a deck that waits for one answer before its next
@@ -1960,17 +1965,21 @@ None is specified further until picked.
   asks how old the view is. Checked at the post-build review on a
   narrow pane.
 - H6. With the `worktree` op beside the account's loop, every row in
-  sight of one agent view is answered within 120 s of the view opening,
-  so one ask for every job is not needed (revised: Q-P9 answered; #82
+  sight of one agent view is answered within W of its ask (C.1a's W,
+  30 s at agent-fabric 47e13baea), so one ask for every job is not
+  needed (revised: #84 r3, was 120 s of the view opening) (revised: Q-P9 answered; #82
   r1). It would be falsified if, once that build is on the fleet, the
   running agent view of the account with the most open jobs recording
   a worktree, in a pane at the operator's usual size, still shows a
-  `worktree …` row in sight 120 s after it opened, or a `worktree ?`
-  row whose ask ran out its own wait (C.1a's W) unanswered rather than
-  failing (revised: #84 r2). A snapshot, which
+  `worktree …` row in sight W after its ask, or a `worktree ?` row
+  whose ask ran out W unanswered rather than failing. The agent view
+  draws both kinds of `?` alike: job detail tells them apart, where
+  an ask that ran out W reads `not read: no answer` (revised: #84
+  r2-r3). A snapshot, which
   asks every row it prints, is not this measure. Checked after
   python-dev's build, on the operator's deck, with the count of rows in
-  sight and the time of the slowest answer recorded. A failure counts
+  sight, the time of the slowest answer and how many rows ran out W
+  recorded. A failure counts
   only where the deck had those rows' asks out together (C1); if it
   did not, it is a finding to rust-ui-dev, not a reason for the one
   ask. Otherwise the one ask goes to fabric-coordinator for its budget
@@ -2452,10 +2461,14 @@ is C2's text, now with "with no last value, the line alone".
   together (C.1a). At agent-fabric 47e13baea fleet.py's `worktrees`
   section asks one job after another (`worktrees_read`, `for job in
   ids`), so C.1a's canned op, which answers none of the five until all
-  five asks arrive, would see one ask per W. How the deck sends them
-  together (one fleet.py call per row, or fleet.py asking side by side)
-  is rust-ui-dev's and python-dev's to settle when C1's row is built,
-  with agent-fabric #896 (section 9).
+  five asks arrive, would see one ask per W. The section also asks
+  every open job that records a worktree, not only the rows in sight
+  (C.1a wants those alone), and `fabric-fleet` has no per-job
+  selector. So either way, a job selector or side-by-side asks, needs
+  a change to fleet.py: rust-ui-dev's and python-dev's to settle when
+  C1's row is built. python-dev-01's j325 (agent-fabric PR #896, the
+  `worktree` op beside the account's loop; section 9's Q-P9) is the
+  account's half, not this one.
 - Still owed as `user` on the real deck: D.1, D.7 (another host's
   account, moveto's refusal) and D.11, D.1, D.3, D.12 and F17 in context (c), and the
   board snapshot with no `--width` (section 8, j1351).
