@@ -605,6 +605,9 @@ class AgentNav:
     context: str
     scroll: int = 0
     help: bool = False
+    # Item D's key, named on job detail only when the operator's config
+    # binds it (job_shell.bound_key): a key the footer names must work.
+    shell_key: str | None = None
     # C1: the job rows as last laid out, (body line, job id) in drawn
     # order, and the body's length and the lines of it in sight then.
     # None until the first layout: nothing is known to clamp a scroll to.
@@ -740,6 +743,8 @@ class AgentNav:
         return None
 
     def keys(self) -> str:
+        if self.depth and self.shell_key:
+            return vr.job_shell_keys(self.shell_key, self.context == IN_TAB)
         if self.depth:
             return vr.JOB_TAB_KEYS if self.context == IN_TAB else vr.JOB_KEYS
         if self.rows:
@@ -748,7 +753,8 @@ class AgentNav:
 
     def help_keys(self) -> tuple:
         if self.depth:
-            return vr.JOB_TAB_HELP if self.context == IN_TAB else vr.JOB_HELP
+            keys = vr.JOB_TAB_HELP if self.context == IN_TAB else vr.JOB_HELP
+            return (*keys[:-1], vr.shell_help(self.shell_key), keys[-1]) if self.shell_key else keys
         keys = {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
         # The context's own keys after the arrows' lines are the same either way.
         return (*vr.JOB_SELECT_HELP, *keys[len(vr.SCROLL_HELP):]) if self.rows else keys
@@ -834,7 +840,8 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
     nav = Nav(PRS if mode == "prs" else BOARD)
     agent_view = View(fleet, vr.AGENT_SECTIONS, login, store, results, lazy=in_tab) if mode == "agent" else None
     samples = vr.Samples()
-    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY)
+    # Read once at open: a key bound later is named by the next view.
+    agent_nav = AgentNav(IN_TAB if in_tab else OVERLAY, shell_key=job_shell.bound_key(env))
     # Unknown until herdr reports focus or a key arrives, unless `open`
     # says the pane was opened focused. herdr answers FOCUS_ON with the
     # pane's real focus; an older server reports changes only, and a pane
@@ -1474,11 +1481,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"fabric-view toggle: {e}", file=sys.stderr)
             return 1
     if mode == "bind-shell-key":
-        import job_shell  # noqa: PLC0415
         return job_shell.setup_main(rest, dict(os.environ))
     if mode in ("shell", "shell-pane") and not rest:
         # Item D: the action prefix+t fires, and the split it opens.
-        import job_shell  # noqa: PLC0415 — only these two commands need it
         env = dict(os.environ)
         if mode == "shell-pane":
             return job_shell.pane_main(env)

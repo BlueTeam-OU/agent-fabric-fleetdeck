@@ -82,6 +82,19 @@ TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, HARNESS_HELP,
 JOB_SELECT_HELP = (("↑ ↓, k j", "the previous, the next job; a line where no job is in sight"),
                    *SCROLL_HELP[1:], ("Enter", "open the selected job"))
 JOB_BACK_HELP = ("Esc, Backspace", "back to the agent view")
+
+
+def job_shell_keys(key: str, in_tab: bool) -> str:
+    """Job detail's footer with item D's key: four keys, as every footer.
+    `r` gives its place and stays in `?`; in the tab the footer had three."""
+    if in_tab:
+        return f"↑↓ scroll  Esc back  prefix+a harness  {key} shell  " + HELP_KEY
+    return f"↑↓ scroll  {key} shell  Esc back  q close  " + HELP_KEY
+
+
+def shell_help(key: str) -> tuple[str, str]:
+    # Proposed words: the wording is language-culture's (spec section 6).
+    return (key, "the account's shell in a new pane, this job's worktree path above it")
 JOB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, QUIT_HELP, SELF_HELP)
 JOB_TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, HARNESS_HELP,
                 ("q", "nothing here: the pane cannot close itself"), SELF_HELP)

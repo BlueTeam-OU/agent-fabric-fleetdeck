@@ -1220,5 +1220,22 @@ class HandOverFile(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.dirname(self.path)) and os.listdir(os.path.dirname(self.path)))
 
 
+class ShellKeyFooter(unittest.TestCase):
+    """Section 6: job detail names prefix+t only where the config binds it."""
+
+    def detail(self, context, key):
+        nav = fv.AgentNav(context, shell_key=key)
+        nav.depth.append(fv.Level(fv.JOB, "j7", 0))
+        return nav
+
+    def test_named_only_when_bound_and_only_on_job_detail(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            with self.subTest(context=context):
+                self.assertNotIn("prefix+t", self.detail(context, None).keys())
+                self.assertIn("prefix+t shell", self.detail(context, "prefix+t").keys())
+                self.assertIn("prefix+t", [k for k, _ in self.detail(context, "prefix+t").help_keys()])
+                self.assertNotIn("prefix+t", fv.AgentNav(context, shell_key="prefix+t").keys())
+
+
 if __name__ == "__main__":
     unittest.main()
