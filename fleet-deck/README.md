@@ -643,6 +643,22 @@ command = "fabric.fleet.prs"
 description = "pull requests in flight"
 ```
 
+`prefix+t` (`fabric.fleet.shell`) opens, from a job's detail, a new split
+running the job's account's own shell (`moveto <account>`, in its
+`~/projects`), with the job's worktree path printed above the prompt to
+`cd` into. Where it opens nothing, a herdr notice says why and what to
+do. Those notices are herdr toasts, which herdr drops while
+`ui.toast.delivery` is off (its default), so the key is bound by
+
+```sh
+fleet-deck/fabric-view bind-shell-key            # says whether it can be bound here
+fleet-deck/fabric-view bind-shell-key --write    # binds it, then reload-config
+```
+
+which binds it only where `ui.toast.delivery = "herdr"` is already set,
+and never changes that setting. How the view hands the job to the action
+is agent-fabric ADR-046 section 5 rule 4 and `job_shell.py`.
+
 The deck opens the board as a tab of its own, labelled `fleet`, in the
 first workspace, unless one exists anywhere (`--no-fleet-tab` turns this
 off). Like an account's pane, a fleet tab a person closes stays closed
