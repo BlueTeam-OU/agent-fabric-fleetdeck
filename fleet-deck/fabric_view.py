@@ -483,6 +483,13 @@ class Worktrees:
         out = [a.asked + self.wait_s for a in self.asks.values() if a.out]
         return min(out) if out else None
 
+    def refetch(self, login: str) -> None:
+        """`r`: each answered row of the login is due again, so the next
+        look asks the ones shown at once rather than after the TTL."""
+        for (who, _), a in self.asks.items():
+            if who == login and not a.out:
+                a.answered = float("-inf")
+
     def reads(self, login: str) -> dict[str, vr.WorktreeRead]:
         """{job: its last answer} for a login; a job asked and never
         answered is absent, drawn `…`."""
@@ -800,6 +807,10 @@ class AgentNav:
     # order, and the body's length and the lines of it in sight then.
     # None until the first layout: nothing is known to clamp a scroll to.
     rows: list[tuple[int, str]] = field(default_factory=list)
+    # The lines each row takes, in rows' order: a row with C1's second
+    # line is two. Selection keys on a row's first line; sight and the
+    # worktree asks on all of it.
+    spans: list[int] = field(default_factory=list)
     room: int = 1
     length: int | None = None
     # The selection is the job id, kept with its index: the id follows a
@@ -824,10 +835,12 @@ class AgentNav:
         """The job whose detail is shown, if that is the screen."""
         return self.depth[-1].ident if self.depth and self.depth[-1].kind == JOB else None
 
-    def place(self, rows: list[tuple[int, str]], room: int, length: int, open_read: bool = True) -> None:
+    def place(self, rows: list[tuple[int, str]], room: int, length: int, open_read: bool = True,
+              spans: list[int] | None = None) -> None:
         """The job rows as laid out; `open_read` says the open jobs list
         has answered, so the rows are as many as there will be."""
         self.rows, self.room, self.length = rows, max(1, room), length
+        self.spans = list(spans) if spans is not None and len(spans) == len(rows) else [1] * len(rows)
         ids = [job for _, job in rows]
         if not ids:
             self.job = None
@@ -849,15 +862,23 @@ class AgentNav:
         """The indexes of the job rows in sight at the current scroll."""
         return [i for i, (at, _) in enumerate(self.rows) if self.scroll <= at < self.scroll + self.room]
 
+    def drawn(self) -> list[int]:
+        """The indexes of the job rows with any line in sight: a row whose
+        second line alone shows is read too."""
+        return [i for i, (at, _) in enumerate(self.rows)
+                if at < self.scroll + self.room and at + self.spans[i] > self.scroll]
+
     def last_scroll(self) -> int:
         return 1 << 16 if self.length is None else max(0, self.length - self.room)
 
     def reveal(self) -> None:
         at = self.rows[self.index][0]
+        # The whole row where the room holds it, its first line always.
+        end = at + min(self.spans[self.index] if self.index < len(self.spans) else 1, self.room)
         if at < self.scroll:
             self.scroll = at
-        elif at >= self.scroll + self.room:
-            self.scroll = at - self.room + 1
+        elif end > self.scroll + self.room:
+            self.scroll = end - self.room
 
     def step(self, d: int) -> None:
         """↑/↓ among job rows (C1, R3): the next row from a selection in
@@ -1112,6 +1133,7 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
                 action = agent_nav.key(ev, page)
                 if action == REFETCH:
                     refetch_asked = agent_view
+                    worktrees.refetch(agent_view.agent)
                 elif action == QUIT:
                     return 0
                 elif action == BACK_TO_BOARD:
@@ -1175,7 +1197,8 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
         return lines
     layout = vr.agent_layout(a, samples, status(view, [a], focused, store), width, height, ascii_only, reads)
     # Placed before it is drawn: the row marked is the one a key acts on.
-    agent_nav.place(layout.jobs, layout.room, len(layout.body), vr.ok_data(a.sections.get("jobs")) is not None)
+    agent_nav.place(layout.jobs, layout.room, len(layout.body), vr.ok_data(a.sections.get("jobs")) is not None,
+                    layout.spans)
     lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
                                               agent_nav.keys(), width, height)
     return lines
@@ -1192,7 +1215,7 @@ def ask_shown(agent_nav: AgentNav, view: View, store: Store, worktrees: Worktree
     if agent_nav.depth:
         ids = [agent_nav.detail] if agent_nav.detail else []
     else:
-        ids = [agent_nav.rows[i][1] for i in agent_nav.in_sight()]
+        ids = [agent_nav.rows[i][1] for i in agent_nav.drawn()]
     worktrees.want(view.agent, asked_jobs(jobs_rec, ids), focused)
 
 

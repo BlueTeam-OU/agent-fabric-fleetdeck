@@ -1734,10 +1734,11 @@ def job_more_line(j: dict, read: WorktreeRead | None, width: int, ascii_only: bo
 
 def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, ascii_only: bool = False,
                see_top=frozenset(), places=None, job_rows: list[tuple[int, str]] | None = None,
-               worktrees: dict[str, WorktreeRead] | None = None) -> list[Line]:
+               worktrees: dict[str, WorktreeRead] | None = None, row_spans: list[int] | None = None) -> list[Line]:
     """`job_rows`, when given, gets (line, job id) of each job row drawn,
-    in order: the rows C1 selects among. `worktrees` holds each answered
-    `worktree` ask by job id; a job asked and not answered is absent."""
+    in order: the rows C1 selects among; `row_spans` the lines each takes.
+    `worktrees` holds each answered `worktree` ask by job id; a job asked
+    and not answered is absent."""
     s = a.sections
     out: list[Line] = []
     worktrees = worktrees or {}
@@ -1748,6 +1749,8 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
             # A row without an id cannot be opened, so it is not one to select.
             if job_rows is not None and isinstance(j.get("id"), str) and j["id"]:
                 job_rows.append((len(out) + len(lines), j["id"]))
+                if row_spans is not None:
+                    row_spans.append(2 if more else 1)
             lines.append(job_line(j, now, width))
             # A closed job gets none (C1): history, and 200+ rows.
             if more:
@@ -2038,6 +2041,8 @@ class AgentLayout:
     jobs: list[tuple[int, str]]
     # Body lines in sight at once.
     room: int
+    # The lines each job row takes, in `jobs`' order: 2 with C1's second line.
+    spans: list[int] = field(default_factory=list)
 
 
 def agent_layout(a: Agent, samples: Samples, st: Status, width: int, height: int | None,
@@ -2055,10 +2060,12 @@ def agent_layout(a: Agent, samples: Samples, st: Status, width: int, height: int
     top = title + above
     shown, more = banner_causes(causes, limit)
     rows: list[tuple[int, str]] = []
-    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more), rows, worktrees)
+    spans: list[int] = []
+    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more), rows, worktrees,
+                               spans)
     jobs = [(len(inside) + at, job) for at, job in rows]
     room = max(1, len(body) if height is None else height - len(top) - 1)
-    return AgentLayout(top, body, jobs, room)
+    return AgentLayout(top, body, jobs, room, spans)
 
 
 def selected_job_line(line: Line) -> Line:

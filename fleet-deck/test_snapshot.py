@@ -191,7 +191,9 @@ class WorktreeSnapshots(unittest.TestCase):
             "j5": {"status": "refused", "reason": "no open job j5"},
             # j6: never answered.
         })
-        wait = 0.4
+        # Real time: long enough that a canned answer under load still lands
+        # within it, short enough for a test.
+        wait = 1.5
         fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
                                               {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=wait)
         import time

@@ -951,6 +951,21 @@ class JobRows(unittest.TestCase):
         nav.key(fv.UP, 10)
         self.assertEqual((nav.scroll, nav.job), (48, "j1"))
 
+    def test_a_two_line_row_is_revealed_whole(self):
+        nav = fv.AgentNav(fv.FROM_BOARD)
+        nav.place([(2, "j1"), (4, "j2"), (6, "j3")], 5, 60, spans=[2, 2, 2])
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j2", 1), "j2's second line, line 5, in sight")
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j3", 3))
+        nav.key(fv.UP, 10)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j1", 2), "up: its first line at the top")
+        nav = fv.AgentNav(fv.FROM_BOARD, scroll=2)
+        nav.place([(2, "j1"), (4, "j2")], 1, 60, spans=[2, 2])
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j2", 4), "a room of one line holds the first line")
+
     def test_past_the_first_and_last_row_the_arrows_scroll_a_line(self):
         nav = placed(scroll=1)
         nav.key(fv.UP, 10)
@@ -1231,8 +1246,11 @@ class RunningWorktrees(unittest.TestCase):
         # The third row in sight, counted from the pane's top.
         third["id"] = "j3"
         rows = self.draw(worktrees, height)
-        self.assertEqual(sorted(received, key=lambda j: int(j[1:])), ["j1", "j2", "j3", "j4", "j5"],
-                         "the rows in sight, and only those")
+        in_sight = ["j1", "j2", "j3", "j4", "j5"]
+        self.assertEqual(sorted((job for _, job in worktrees.asks), key=lambda j: int(j[1:])), in_sight,
+                         "the rows in sight, and only those, all asked by the one look")
+        with cond:
+            self.assertTrue(cond.wait_for(lambda: len(received) >= 5, timeout=5), received)
         self.assertTrue(all("worktree … " in r for r in rows if r.startswith("        branch ")), rows)
         self.take(worktrees, 4)
         self.now[0] = self.W - 10
@@ -1247,8 +1265,22 @@ class RunningWorktrees(unittest.TestCase):
         rows = self.draw(worktrees, height)
         self.assertIn("        branch b3 · worktree ? · PR -", rows)
         self.assertFalse(any("worktree clean" in r for r in rows if r.startswith("        branch b3")))
-        self.assertEqual(sorted(set(received), key=lambda j: int(j[1:])), ["j1", "j2", "j3", "j4", "j5"],
+        self.assertEqual(sorted(set(received), key=lambda j: int(j[1:])), in_sight,
                          "no row out of sight was ever asked")
+        self.assertEqual(sorted((job for _, job in worktrees.asks), key=lambda j: int(j[1:])), in_sight)
+
+    def test_a_row_whose_second_line_alone_is_in_sight_is_asked(self):
+        jobs = [{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                 "worktree": f"/w/{n}"} for n in range(1, 5)]
+        self.put_jobs(jobs)
+        whole = fv.vr.agent_layout(fv.agents_of(self.placements, self.store, self.view.sections, {})[0],
+                                   fv.vr.Samples(), fv.status(self.view, [], True, self.store), 100, None)
+        self.assertEqual(whole.spans, [2, 2, 2, 2])
+        self.nav.scroll = whole.jobs[0][0] + 1        # j1's second line at the top
+        asked = []
+        worktrees = self.worktrees(lambda login, job, wait_s: asked.append(job))
+        self.draw(worktrees, len(whole.top) + 1 + 4)
+        self.assertEqual(sorted(job for _, job in worktrees.asks), ["j1", "j2", "j3"])
 
     def test_a_resting_pane_does_not_refresh_and_a_focused_one_does_after_the_ttl(self):
         self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
@@ -1269,6 +1301,11 @@ class RunningWorktrees(unittest.TestCase):
         self.assertEqual(worktrees.reads("alice")["j1"].reply["state"], "clean", "the last answer stays while out")
         self.take(worktrees, 1)
         self.assertEqual(asked, ["j1", "j1"])
+        # `r` makes the rows shown due again, before their TTL.
+        worktrees.refetch("alice")
+        worktrees.want("alice", ["j1"], True)
+        self.take(worktrees, 1)
+        self.assertEqual(asked, ["j1", "j1", "j1"])
 
     def test_an_answer_after_its_wait_stays_failed(self):
         self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
