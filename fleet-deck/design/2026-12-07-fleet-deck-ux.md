@@ -614,6 +614,59 @@ Each job row gains a DIM second line:
 - Closed jobs get no second line (history, and 200+ rows). They are
   still selectable.
 
+(revised: #87's choices, j329) Choices that #87 (rust-ui-dev-01 j403,
+head 09f2e02f) made where this text was silent, ruled here. Required:
+- **No PR term until the join exists.** Until jobs and PRs are joined
+  (Q-P4), the line has no `PR` term at all: it ends after the worktree
+  term. #87 draws `PR -`. On this line `branch -` and `worktree -` mean
+  "none on record", so a person reads `PR -` as "this job has no PR".
+  That is false for every job that has one, and it is printed on every
+  row (Nielsen's consistency heuristic: one mark, one meaning on one
+  line). Job detail already says the honest thing (`not sent yet: jobs
+  and PRs are not joined yet`). The term comes back, in the forms
+  above, when the join is built.
+- **Narrow width.** The branch is cut first, down to 16 cells of its
+  name, while that keeps the other terms whole. Then the worktree term
+  drops whole, and the line ends ` · …` (as #87 does). The cut keeps
+  the branch's **end**, with `…` in front: `branch …feat/j329-fleet-deck-87-confirm-or-change`.
+  Every branch on one agent's view begins with the same
+  `<host>/<login>/` (the fleet's branch rule), which the view's title
+  line already names. A cut that keeps the start (#87:
+  `branch develop-qzapp/ux-designer-01/f…`) therefore shows the same
+  text on every row and tells the rows apart by nothing. Where even 16
+  cells and ` · …` do not fit, the line is `branch …` and as much of
+  the end as fits, with no ` · …`; it never shows the start.
+- **`dirty` with no usable count reads `worktree dirty`**, with no
+  number. This covers a `changed` that is absent, not an integer, or
+  0: the op's contract gives `dirty` only with at least one changed
+  path (agent-fabric `tools/fabric/control/worktree.py` CONTRACT), so
+  `dirty 0 changed` contradicts itself. #87 draws `dirty 0 changed`.
+  Job detail reads `dirty` alone in the same cases.
+- **A reply the deck cannot read is a failure** (as #87 does): not an
+  object, a `status` other than `ok`, `failed` or `refused`, or a
+  `state` other than `clean`, `dirty` or `missing`. It reads
+  `worktree ?` here and `not read: <why>` in job detail, never `clean`.
+  The deck's own `<why>` words are proposals for language-culture.
+- **Re-asking** (as #87 does): a row in sight is asked again once its
+  answer is older than the `worktrees` section's TTL (60 s at
+  agent-fabric 47e13baea), only while the pane is focused. `r` makes
+  the rows in sight due at once. While a re-ask is out, the row keeps
+  its last reading. A re-ask that fails or runs out W replaces it with
+  `?`. An answer that comes after W does not replace the `?`: the
+  ask's own `--timeout` is W, so such an answer is a race, and the row
+  is read again at the next ask.
+- **Each worktree reading counts toward the status line's oldest
+  value.** Section 2 says the status line names the oldest value's age.
+  A kept reading can be up to TTL + W old (90 s), so leaving it out
+  lets the line state a younger age than a value on screen. #87 counts
+  only the sections' records.
+- **A row is in sight when either of its lines is** (as #87 does): a
+  row whose second line alone shows is asked, and so is one whose first
+  line alone shows. In C.1a, the pane shows whole rows, so the count
+  "the third row in sight" is unchanged.
+
+Acceptance C.1b, below, checks the first three.
+
 ### C2. Job detail
 
 Enter on a job row opens it, full screen in the same pane. Sections, in
@@ -726,6 +779,18 @@ order:
    job whose `worktree` is a non-empty string. With the key absent (an
    account whose agent-fabric predates the op) or `null` or empty, it
    is not asked, and the section reads as the next paragraphs say.
+   (revised: #87's choices, j329) `dirty` with no usable `changed`
+   (absent, not an integer, or 0) reads `dirty` alone, as in C1.
+   A path wider than the pane is broken, never cut: a cut path cannot
+   be used at all. It is broken only after a `/`, and a segment wider
+   than the pane on its own is broken at the pane's edge. It is never
+   broken at a space, which is part of the path (#87 breaks
+   `/home/u/my projects/` after `my`). Every part starts in the same
+   column as the first, with no extra indent. The cost is that a mouse
+   copy across the break carries a line break, so "copied whole" holds
+   only for a path that fits one line. Item D (`prefix+t`) is the way
+   into a path that does not. Whether a terminal's copy joins the parts
+   is still open (section 19).
 8. PR: one line per PR: `<repo>#<n> <title> · <verdict>`, selectable;
    Enter opens C3.
 9. Created and updated, as times.
@@ -1018,6 +1083,18 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   promised redraw time (revised: #84 r1-r2; a release at 130 s, then a
   wait read as 120 s, both fell after the ask's own 30 s, so a correct
   deck failed).
+- C.1b (revised: #87's choices, j329) On a fixture whose job records
+  the branch `develop-qzapp/ux-designer-01/feat/j329-fleet-deck-87-confirm-or-change`
+  and whose canned reply is dirty with `changed` 3, the second line reads:
+  - at `--width 120`: `        branch develop-qzapp/ux-designer-01/feat/j329-fleet-deck-87-confirm-or-change · worktree dirty 3 changed`, with no `PR` term;
+  - at `--width 80`: `        branch …/j329-fleet-deck-87-confirm-or-change · worktree dirty 3 changed`;
+  - at `--width 40`: `        branch …87-confirm-or-change · …`;
+  - at `--width 24`: `        branch …r-change`.
+
+  With `changed` 0, absent, or `"3"` (a string), the term reads
+  `worktree dirty`. The check fails if any width shows `PR -`,
+  `develop-qzapp/ux` after a cut, or `dirty 0 changed`. In C.1, the
+  terms are branch and worktree, with no PR term until Q-P4's join.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
@@ -1083,6 +1160,14 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   r2). Until then Branch shows the name and `…`,
   and Worktree the path and `…`, never `clean` or `not pushed`. On
   release, both show the first row's values.
+  (revised: #87's choices, j329) The path's break, on the first row's
+  fixture with `worktree` `/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x`,
+  at `--width 30`: Worktree's lines are `  /home/u/my projects/`, then
+  `  averyveryverylongsegmentwith` and `  outanyslashes/x` (the segment
+  broken at the pane's edge), then `  clean`. The check fails if a line
+  ends at the space after `my`, or if a part starts in another column
+  than the first. With `changed` 0 and state dirty, Worktree reads
+  `dirty`, never `dirty: 0 changed`.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
   ESC, U+202E and an OSC 8 link prints them neutralised.
 - C.4 Key sequences F9-F15 (section 7) hold in contexts (a), (b) and (c).
@@ -2626,6 +2711,16 @@ is C2's text, now with "with no last value, the line alone".
 - A 91-character path is wrapped by the terminal at 43 and at 87
   columns. It is still alone on its line; whether a mouse copy across
   the wrap gives the path whole, without a line break, is not checked.
+  (revised: j329) Job detail's Worktree path is broken by the deck
+  itself, after a `/` (C2 item 7). A break the deck draws is a real
+  line end, so a copy across it carries a line break. That limit is
+  written in item 7. Only D's banner, which the terminal wraps, is
+  still unchecked.
+- (revised: j329, settled by #87) The deck asks
+  `fabric-ctl <login> worktree <jN> --timeout W` itself, one ask per
+  row in sight, side by side. It never goes through fleet.py's
+  `worktrees` section, so fleet.py needs no change for C.1a. The
+  point below is kept as it was found.
 - C1 wants a view's `worktree` asks for the rows in sight out
   together (C.1a). At agent-fabric 47e13baea fleet.py's `worktrees`
   section asks one job after another (`worktrees_read`, `for job in
