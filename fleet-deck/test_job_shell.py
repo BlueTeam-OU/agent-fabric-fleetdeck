@@ -195,6 +195,29 @@ class Opening(Fixture):
         self.assertEqual(envs, ["FABRIC_SHELL_ACCOUNT=ab", "FABRIC_SHELL_JOB=j7",
                                 "FABRIC_SHELL_WORKTREE=/home/ab/projects/w t"])
 
+    def test_a_nul_in_the_path_still_opens_with_the_path_neutralised(self):
+        """#83 r1 F2: a NUL cannot be carried in argv; the press must still
+        end in a pane or a notice."""
+        js.write_selection(self.env, "ab", "j7")
+        self.assertEqual(self.press(jobs_rec({"id": "j7", "worktree": "/w/a\x00b"})).case, js.OPENED)
+        env = [a for a in self.calls[0] if a.startswith("FABRIC_SHELL_WORKTREE=")][0]
+        self.assertNotIn("\x00", env)
+        subprocess.run(["true", env])   # the OS takes it
+
+    def test_a_call_the_os_refuses_is_caught_not_a_traceback(self):
+        """action_main's own runner: an argument the OS cannot carry is a
+        failed call (the split-failed case), never a ValueError out."""
+        from types import SimpleNamespace
+        js.write_selection(self.env, "ab", "j7")
+        self.env["HERDR_BIN_PATH"] = "/bin/tr\x00ue"
+        fleet = SimpleNamespace(load_placements=lambda: {"ab": None}, fetch=lambda s, l, m: {"agents": [
+            {"login": "ab", "sections": {"jobs": jobs_rec({"id": "j7", "worktree": "/w"})}}]})
+        err = io.StringIO()
+        import contextlib
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(js.action_main(self.env, fleet), 0)
+        self.assertIn("split-failed", err.getvalue())
+
     def test_d6_absent_and_null_worktree_still_open(self):
         js.write_selection(self.env, "ab", "j7")
         for job, why in (({"id": "j7"}, "absent"), ({"id": "j7", "worktree": None}, "none"),

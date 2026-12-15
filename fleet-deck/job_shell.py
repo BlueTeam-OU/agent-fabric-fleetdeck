@@ -329,7 +329,10 @@ def notice(o: Outcome) -> tuple[str, str]:
 def pane_env(o: Outcome) -> dict[str, str]:
     env = {ENV_ACCOUNT: o.login or "", ENV_JOB: o.job or ""}
     if o.worktree is not None:
-        env[ENV_WORKTREE] = o.worktree
+        # Neutralised here as the pane would print it (rule 8): a NUL from
+        # another account's jobs data cannot travel in argv or environ at
+        # all, and the pane shows the same text either way.
+        env[ENV_WORKTREE] = vr.clean(o.worktree)
     else:
         env[ENV_NO_WORKTREE] = o.no_path or "absent"
     return env
@@ -409,7 +412,9 @@ def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None,
     def run(argv: list[str]) -> subprocess.CompletedProcess:
         try:
             r = subprocess.run(argv, capture_output=True, text=True, timeout=OPEN_TIMEOUT_S)
-        except (OSError, subprocess.TimeoutExpired) as e:
+        except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+            # ValueError: an argument the OS cannot carry. Said as a failed
+            # call, so the press still ends in a notice, never a traceback.
             r = subprocess.CompletedProcess(argv, 1, "", str(e))
         # herdr's answer, in the plugin's log: a notice herdr did not show
         # (toast delivery off, another toast up) is found there.
