@@ -10,8 +10,9 @@ origin:
 
 # ux-designer — remit in agent-fabric-fleetdeck
 
-The charter (agent-fabric `operator/identities/roles/ux-designer/charter.md`)
-is the function. This remit is what that function covers in this
+The charter (`identities/roles/ux-designer/charter.md` in
+blueteam-fabric, the operator repository beside agent-fabric) is the
+function. This remit is what that function covers in this
 repository. fabric-coordinator wrote it on the owner's word: the
 owner asked for a UX analysis of Fleet Deck and for this role to be
 placed here. A role that wants its remit changed proposes it.

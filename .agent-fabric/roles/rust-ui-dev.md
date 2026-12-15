@@ -10,11 +10,12 @@ origin:
 
 # rust-ui-dev — remit in agent-fabric-fleetdeck
 
-The charter (agent-fabric `operator/identities/roles/rust-ui-dev/charter.md`)
-is the function; this is what it covers in this repository,
+The charter (`identities/roles/rust-ui-dev/charter.md` in
+blueteam-fabric, the operator repository beside agent-fabric) is the
+function; this is what it covers in this repository,
 agent-fabric-fleetdeck, BlueTeam-OU's fork of herdrdev/herdr (project
-id herdr and the fork gzapi-org/herdr before; `projects/registry.json`
-keeps the old names). Written by fabric-coordinator on the owner's
+id herdr and the fork gzapi-org/herdr before; blueteam-fabric's
+`projects/registry.json` keeps the old names). Written by fabric-coordinator on the owner's
 word (2026-10-06): the owner runs every agent in herdr, one tab per
 account entered with `moveto`, and this role holds the fork beside
 InterWeave.
@@ -35,7 +36,8 @@ fork exists, in this order:
    pane's foreground process is `sudo -u <agent>` (moveto).
 3. **What only the fabric needs**: per-pane status from the control
    plane's presence (`fabric-ctl presence`), and a `fabric-herd` that
-   builds the workspace from `runtime/hosts/registry.json` — the
+   builds the workspace from blueteam-fabric's
+   `runtime/hosts/registry.json` — the
    operator's trial is agent-fabric's scratch `herd.py`, which
    fabric-coordinator hands you.
 
