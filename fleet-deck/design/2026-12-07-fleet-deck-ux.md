@@ -655,9 +655,11 @@ order:
    optional `fetched`: the last time the remote-tracking ref that
    `ahead` counts from moved, read from that ref's own log. That ref is
    the branch's pushed ref when `pushed` is true, else the ref the
-   remote's HEAD names (`origin/main`, never the log of `origin/HEAD`
-   itself, which a fetch does not move and `git remote set-head` moves
-   on its own). A clone writes no log for that ref, so until a fetch
+   remote's HEAD names (`origin/main`; the op's own fallback where the
+   clone has no `origin/HEAD`), never the log of `origin/HEAD` itself,
+   which a fetch does not move by default (unless
+   `remote.<name>.followRemoteHEAD` is `always`) and `git remote
+   set-head` moves on its own. A clone writes no log for that ref, so until a fetch
    moves it the time is the clone's own (the `clone:` entry of the
    remote HEAD's log): the clone read the remote then. It is never the
    time of the read, and never the time of a fetch that did not move
@@ -692,7 +694,11 @@ order:
    time. A fetch of the default branch alone, after the branch was
    pushed from another clone, can leave `not pushed as of <time>`
    wrong at that time; the deck cannot tell it from a true `not
-   pushed`.
+   pushed`. Likewise, on an account that turned ref logging off
+   (`core.logAllRefUpdates` false), a pushed ref made after the clone
+   has no log and takes the clone's time, from before the branch
+   existed: older, as promised, but not a time the line was true at.
+
 7. Worktree: the path on its own line, with nothing else on it, so it can
    be selected and copied whole; then its state (`clean`,
    `dirty: 3 changed` (revised: jobs op fields; the op counts changed
@@ -973,10 +979,10 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   In the running view, with ten such rows and a pane
   that shows five, the op is asked only for the rows in sight. With one
   reply held back, that row reads `worktree …`, never `clean`, until it
-  is released. (#82 r2) With the first row's reply in sight held back,
-  the other four rows in sight show their canned states before it is
-  released: the deck has not waited on the held row to ask for them
-  (C1).
+  is released. (#82 r2, r3) With the third row's reply in sight held
+  back, the other four rows in sight, above and below it, show their
+  canned states before it is released: the deck has not waited on the
+  held row to ask for them, in whatever order it asks (C1).
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
@@ -1465,8 +1471,9 @@ live account:
   the ref is seen, and a fetch that finds it unchanged leaves the time
   older than the account's knowledge, never newer. (#82 r2) A clone
   writes no log for that ref, only for `origin/HEAD`, whose own log a
-  fetch never moves and `git remote set-head` moves alone (reproduced
-  on git 2.56.1). So the default branch's ref is the one `origin/HEAD`
+  fetch does not move by default (unless
+  `remote.<name>.followRemoteHEAD` is `always`) and `git remote
+  set-head` moves alone (reproduced on git 2.56.1; #82 r3). So the default branch's ref is the one `origin/HEAD`
   names, never `origin/HEAD`'s log, and a ref with no log yet takes the
   clone's time from that log's `clone:` entry. `null` means the op
   cannot tell. How the op reads the logs is python-dev's.
