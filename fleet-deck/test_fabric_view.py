@@ -1467,48 +1467,72 @@ class RunningWorktrees(unittest.TestCase):
 
     def test_a_row_whose_reading_sets_the_age_is_asked_though_the_second_layout_hides_it(self):
         # With no fixed point the counted row (j5) is in sight only in the
-        # first layout; it is asked anyway, so the age it sets is refreshed
-        # and the next frame shows a young age with j5 back in sight
-        # (#87 r3 F5).
+        # first layout; it is asked as a row in sight is (past its TTL, or
+        # made due by `r`), so the age it sets is refreshed and the next
+        # frame shows a young age with j5 back in sight, the first row in
+        # sight unmoved (#87 r3 F5; C.1b's narrow-pane check). Every size of
+        # the age sweep where the case holds is run.
         import datetime
         utc = datetime.timezone.utc
         real = fv.utc_now
         fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
         self.addCleanup(lambda: setattr(fv, "utc_now", real))
         self.store.fetched = True
-        self.placements["alice"].host = "develop-qzapp-a-long-host-name"
         self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
                         "worktree": f"/w/{n}"} for n in range(1, 11)])
         clean = {"status": "ok", "state": "clean"}
-        asked = []
 
-        def op(login, job, wait_s):
-            asked.append(job)
-            return fv.vr.WorktreeRead(clean)
+        def frame(worktrees, width, height):
+            rows = self.draw(worktrees, height=height, width=width)
+            return " ".join(rows[:3]), [self.nav.rows[i][1] for i in self.nav.drawn()]
 
-        worktrees = fv.Worktrees(self.fleet, self.results, ask=op, clock=lambda: self.now[0],
-                                 wall=lambda: datetime.datetime(2026, 12, 14, 17, 59, 9, tzinfo=utc))
-        for n in range(1, 11):
-            at = "2026-12-14T17:49:10Z" if n == 5 else "2026-12-14T17:59:09Z"
-            answered = -600.0 if n == 5 else self.now[0]
-            worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(clean, at=at),
-                                                                answered, out=False)
-        worktrees.tokens = 10
-        width, height = 56, 26
-        rows = self.draw(worktrees, height=height, width=width)
-        drawn = [self.nav.rows[i][1] for i in self.nav.drawn()]
-        # The case itself: the old age is drawn and its row is not in sight.
-        self.assertIn("10 min ago", " ".join(rows[:3]))
-        self.assertNotIn("j5", drawn)
-        self.assertIn("j5", self.nav.counted)
-        # Read off the asks, which `want` writes before the thread starts,
-        # never off the list the thread appends to.
-        self.assertTrue(worktrees.asks[("alice", "j5")].out, "the row that set the age is asked")
-        self.assertFalse(worktrees.asks[("alice", "j6")].out, "never a row neither drawn nor counted")
-        self.take(worktrees, len(asked))
-        rows = self.draw(worktrees, height=height, width=width)
-        self.assertNotIn("10 min ago", " ".join(rows[:3]))
-        self.assertIn("j5", [self.nav.rows[i][1] for i in self.nav.drawn()])
+        def setup(j5_answered: float):
+            import queue
+            self.nav = fv.AgentNav(fv.OVERLAY)
+            # A queue of its own: an earlier size's answers never reach it.
+            self.results = queue.Queue()
+            worktrees = fv.Worktrees(self.fleet, self.results, ask=lambda *a: fv.vr.WorktreeRead(clean),
+                                     clock=lambda: self.now[0],
+                                     wall=lambda: datetime.datetime(2026, 12, 14, 17, 59, 9, tzinfo=utc))
+            for n in range(1, 11):
+                at = "2026-12-14T17:49:10Z" if n == 5 else "2026-12-14T17:59:09Z"
+                answered = j5_answered if n == 5 else self.now[0]
+                worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(clean, at=at),
+                                                                    answered, out=False)
+            worktrees.tokens = 10
+            return worktrees
+
+        cases = 0
+        for host in ("h", "develop-qzapp-a-long-host-name"):
+            self.placements["alice"].host = host
+            for height in range(12, 30):
+                for width in range(20, 61):
+                    where = f"{host} {width}x{height}"
+                    # Past its TTL: asked on the first frame.
+                    worktrees = setup(-600.0)
+                    top, drawn = frame(worktrees, width, height)
+                    if not ("10 min ago" in top and "j5" not in drawn and "j5" in self.nav.counted):
+                        continue
+                    cases += 1
+                    first = drawn[0] if drawn else None
+                    # Read off the asks, which `want` writes before the
+                    # thread starts, never off what the thread appends.
+                    self.assertTrue(worktrees.asks[("alice", "j5")].out, f"{where}: j5 asked")
+                    self.assertFalse(worktrees.asks[("alice", "j6")].out, f"{where}: j6 neither drawn nor counted")
+                    self.take(worktrees, 1)
+                    top, drawn = frame(worktrees, width, height)
+                    self.assertNotIn("10 min ago", top, where)
+                    self.assertIn("j5", drawn, where)
+                    self.assertEqual(drawn[0], first, f"{where}: the first row in sight is the same")
+                    # Under its TTL: asked only once `r` makes it due.
+                    worktrees = setup(self.now[0])
+                    frame(worktrees, width, height)
+                    self.assertFalse(worktrees.asks[("alice", "j5")].out, f"{where}: under the TTL, not asked")
+                    worktrees.refetch("alice")
+                    frame(worktrees, width, height)
+                    self.assertTrue(worktrees.asks[("alice", "j5")].out, f"{where}: `r` made it due")
+                    self.take(worktrees, 1)
+        self.assertGreater(cases, 0, "the sweep reaches the case")
 
     def test_a_hidden_row_that_set_no_age_is_not_asked(self):
         # j4's old reading, in sight in both layouts, sets the age and hides
