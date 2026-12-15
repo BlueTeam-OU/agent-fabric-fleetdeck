@@ -976,7 +976,11 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   with canned `worktree` replies `clean`, dirty with `changed` 3,
   `missing`, `failed`, `refused`, and one held back past 120 s. The rows
   print `worktree clean`, `worktree dirty 3 changed`, `worktree
-  missing`, `worktree ?`, `worktree ?`, `worktree …` and `worktree -`.
+  missing`, `worktree ?`, `worktree ?`, `worktree …` and `worktree -`;
+  the held row may read `worktree ?` instead where fleet.py's own wait
+  for that ask ends before the snapshot's (a C2 section waits 120 s,
+  `COST_CLASSES` in agent-fabric's `tools/fabric/fleet.py` at 47e13baea),
+  since both say the state is not known.
   The op is asked six times, never for the null row, and the snapshot
   exits 0 when the wait ends. The held row never prints `clean` or `-`.
   In the running view, with ten rows that each record a worktree and a
@@ -988,16 +992,18 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   answers none of the five until it has received all five asks, in
   whatever order they come; it then answers four and holds the one for
   the third row in sight, counted from the top of the pane, whichever
-  place its ask had in the order received (#82 r6). It releases that
-  answer 130 s after the view opened, past the check. At 120 s the four
-  show their canned states and the third row in sight reads
-  `worktree …`. The check fails if any of the four still reads
-  `worktree …` then: a deck that waits for one answer before its next
-  ask never gets one, and a deck that draws the rows only once all
-  five are answered shows none of them. It also fails if the held row
-  reads anything but `worktree …` before 130 s, or still reads it at
-  150 s, once its answer has been released (the 20 s is the fixture's
-  margin, not a promised redraw time).
+  place its ask had in the order received (#82 r6). It never releases
+  that answer. At 100 s the four show their canned states and the third
+  row in sight reads `worktree …`. The check fails if any of the four
+  still reads `worktree …` then: a deck that waits for one answer
+  before its next ask never gets one, and a deck that draws the rows
+  only once all five are answered shows none of them. It also fails if
+  the held row reads anything but `worktree …` before 100 s, or anything
+  but `worktree ?` at 150 s, once fleet.py's own wait for that ask (120
+  s for a C2 section, `COST_CLASSES` in agent-fabric's
+  `tools/fabric/fleet.py` at 47e13baea) has ended; the 30 s past it is the
+  fixture's margin, not a promised redraw time (revised: #84 r1; a
+  release at 130 s came after that wait, so a correct deck failed).
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
