@@ -515,6 +515,9 @@ description = "account shell for this job"
 '''
 BOUND, FREE, TAKEN, HELD, NO_TOAST, UNREADABLE_CONFIG, UNCHECKED = (
     "bound", "free", "taken", "held", "no-toast", "unreadable", "unchecked")
+# Bound, but which of the entry's keys herdr kept cannot be told: the footer
+# names none of them.
+PARTIAL = "partial"
 CHECK_TIMEOUT_S = 10
 
 
@@ -582,6 +585,8 @@ def disables(line: str, index: int) -> bool:
     field = f"keys.command[{index}]"
     if field not in line:
         return False
+    if f"kept {field}" in line and f"disabled {field}" in line:
+        return False    # the entry repeats a key: it still holds it
     if f"disabled {field}" in line:
         return True
     if f"kept {field}" in line:
@@ -617,11 +622,25 @@ def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool
         for i in mine:
             key = commands[i].get("key")
             keys = [k.strip() for k in (key if isinstance(key, list) else [key]) if isinstance(k, str) and k.strip()]
-            # herdr's lines name an entry, not which of a list's keys it
-            # disabled: an entry is named only when none of its lines
-            # disables it, so a key the footer names is one herdr kept.
-            if keys and not any(disables(line, i) for line in lines):
+            if not keys:
+                continue
+            said = [line for line in lines if disables(line, i)]
+            if not said:
                 return BOUND, keys[0]
+            # herdr checks each key of a list on its own and names the one
+            # it disables, but by its own normalised label (`prefix+T` is
+            # said `prefix+shift+t`), or quoted as written when it cannot
+            # read it. A key is named only when every such line is matched
+            # to another key of the entry; a key herdr keeps that cannot be
+            # told apart is bound but not named.
+            def names(line: str, k: str) -> bool:
+                return line.startswith(f"{k}:") or f'"{k}"' in line
+            if all(any(names(line, k) for k in keys) for line in said):
+                kept = [k for k in keys if not any(names(line, k) for line in said)]
+                if kept:
+                    return BOUND, kept[0]
+            elif len(said) < len(set(keys)):
+                return PARTIAL, "; ".join(said)
         return HELD, "; ".join(line for i in mine for line in lines if disables(line, i)) or "no key"
     if not unbound:
         return FREE, ""
@@ -676,6 +695,10 @@ def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
         return 1
     if state == BOUND:
         out.write(f"{SHELL_ACTION} is already bound to {detail}\n")
+        return 0
+    if state == PARTIAL:
+        out.write(f"{SHELL_ACTION} is bound in {path}, though herdr disables some of its keys: {detail}; "
+                  "the footer names none of them; nothing written\n")
         return 0
     if state == HELD:
         out.write(f"{SHELL_ACTION} is in {path}, but herdr disables its key: {detail}; nothing bound\n")

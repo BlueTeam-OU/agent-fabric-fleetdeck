@@ -363,7 +363,7 @@ class KeyStateLogic(unittest.TestCase):
 
     def test_only_a_line_that_disables_our_index_counts(self):
         """#83 r5 F15: herdr names the kept binding too, and warns about an
-        entry it keeps; a list's other key may be the one disabled."""
+        entry it keeps."""
         text = TOAST + shell("prefix+t") + '[[keys.command]]\nkey = "prefix+t"\ntype = "shell"\ncommand = "x"\n'
         kept = "prefix+t: kept keys.command[0].key, disabled keys.command[1].key"
         self.assertEqual(js.key_state(text, lambda _: [kept]), (js.BOUND, "prefix+t"))
@@ -372,6 +372,26 @@ class KeyStateLogic(unittest.TestCase):
         listed = TOAST + ('[[keys.command]]\nkey = ["", "prefix+t"]\ntype = "plugin_action"\n'
                           'command = "fabric.fleet.shell"\n')
         self.assertEqual(js.key_state(listed, lambda _: []), (js.BOUND, "prefix+t"))
+
+    def test_a_list_key_is_named_by_the_key_herdr_kept(self):
+        """#83 r6 F18: herdr names the key it disables, by its own label;
+        these are its lines, read from `config check` on this fork."""
+        def entry(keys):
+            return TOAST + (f'[[keys.command]]\nkey = {keys}\ntype = "plugin_action"\n'
+                            'command = "fabric.fleet.shell"\n')
+        both = entry('["prefix+y", "prefix+t"]')
+        self.assertEqual(js.key_state(both, lambda _: ["prefix+y: kept keys.new_tab, disabled keys.command[0].key"]),
+                         (js.BOUND, "prefix+t"))
+        twice = entry('["prefix+t", "prefix+t"]')
+        self.assertEqual(js.key_state(twice, lambda _: ["prefix+t: kept keys.command[0].key, "
+                                                        "disabled keys.command[0].key"]), (js.BOUND, "prefix+t"))
+        shifted = entry('["prefix+T", "prefix+t"]')
+        self.assertEqual(js.key_state(shifted, lambda _: ["prefix+shift+t: kept keys.new_tab, "
+                                                          "disabled keys.command[0].key"])[0], js.PARTIAL)
+        gone = entry('["Prefix+q", "prefix+t"]')
+        self.assertEqual(js.key_state(gone, lambda _: [
+            'invalid keybinding: keys.command[0].key = "Prefix+q"; disabling binding',
+            "prefix+t: kept keys.new_tab, disabled keys.command[0].key"])[0], js.HELD)
 
     def test_only_a_plugin_action_entry_is_the_action(self):
         """#83 r5 pre-existing: with another type herdr runs a shell
@@ -515,6 +535,11 @@ class KeySetup(unittest.TestCase):
             with self.subTest(key=key):
                 self.setup(TOAST + extra + shell(key))
                 self.assertEqual(js.bound_key(self.env), key)
+
+    def test_a_list_names_the_key_herdr_kept(self):
+        self.setup(TOAST + '[keys]\nnew_tab = "prefix+y"\n' + '[[keys.command]]\nkey = ["prefix+y", "prefix+t"]\n'
+                   'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        self.assertEqual(js.bound_key(self.env), "prefix+t")
 
     def test_a_key_held_by_another_is_left_alone_and_said(self):
         for text in (TOAST + '[keys]\nnew_tab = "prefix+t"\n',
