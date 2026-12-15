@@ -674,8 +674,30 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
   age. A reading kept while its re-ask is out, or in a pane that is not
   focused, or of a row scrolled back into sight after a while, can be
   older than every section, so leaving it out lets the line state a
-  younger age than a value on screen. #87 counts only the sections'
-  records.
+  younger age than a value on screen. (revised: j330) #87 counts them
+  at 8d645fa6; it counted only the sections' records when this was
+  ruled. Two exceptions, ruled for #87 (j330, REPLY 01a27b76 to
+  rust-ui-dev-01's QUESTION 01a27b75), both of which can make the line
+  read older, never younger:
+  - **A row is in sight as laid out with the sections' own age.** On a
+    narrow pane, an older reading's age can lengthen the title line,
+    move the host below it and take the last row in sight out of sight,
+    the very row holding that reading (#87 r2 F5; for example
+    language-culture-en at width 44, height 12). With the sections'
+    younger age the title is shorter and the row is back, so no age
+    agrees with the screen. That reading still counts, and the line
+    keeps the older age with the row out of sight. Only there does a
+    reading of a row out of sight count. The younger age would name an
+    age younger than a value the line governs. Scrolling the row back
+    would move the view against the person's own scroll, which the
+    selection rules above forbid. The older age only claims less than
+    is known.
+  - **A row's reading counts even where its worktree term is not
+    drawn**: dropped behind ` · …`, or cut with the line down to the
+    branch alone (Narrow width, above). The row shows no state, but it
+    is asked for, and its reading is the deck's to age. Counting only
+    the terms drawn would make the line's age hang on where the line
+    is cut, for no gain a person would notice.
 - **For the worktree ask, a row is in sight when either of its lines
   is** (as #87 does): a row whose second line alone shows is asked, and
   so is one whose first line alone shows. This is the ask's rule only.
@@ -1137,6 +1159,23 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   is marked due and asked, and its ask is held. The line still reads
   `oldest value 1 min ago`. Any other age fails: marking a row due
   does not age its reading.
+
+  (revised: j330) The two exceptions, on the same kind of fixture, the
+  clock standing:
+  - Narrow pane: one row holds a reading older than every section,
+    and the others readings younger than the sections. At every
+    width from 20 to 80 and every height from 8 to 24, the line's age
+    is that reading's whenever the row is in sight as laid out with
+    the sections' age, and the sections' age otherwise. It fails if
+    the line states an age younger than a reading drawn, or the older
+    age while the row is out of sight with the sections' age too. At
+    widths where the older age's title takes the row out of sight, the
+    view does not scroll: the first row in sight is the same with
+    either age.
+  - Term not drawn: the C.1b fixture's job, its reading answered
+    3 min ago, every other value younger. At widths 57, 40 and 24,
+    where its worktree term is not drawn, the line reads
+    `oldest value 3 min ago`. It fails at any younger age.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
