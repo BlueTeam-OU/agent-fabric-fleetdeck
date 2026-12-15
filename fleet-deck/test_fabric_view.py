@@ -1237,5 +1237,18 @@ class ShellKeyFooter(unittest.TestCase):
                 self.assertNotIn("prefix+t", fv.AgentNav(context, shell_key="prefix+t").keys())
 
 
+class PlacementsOf(unittest.TestCase):
+    """agent-fabric ea9eeafc7 dropped load_placements' root: the views read
+    a checkout from either side of it."""
+
+    def test_both_shapes(self):
+        from types import SimpleNamespace
+        roots = SimpleNamespace(engine_root=lambda: "/af")
+        old = SimpleNamespace(roots=roots, load_placements=lambda root: {"a": root})
+        new = SimpleNamespace(roots=roots, load_placements=lambda: {"b": None})
+        self.assertEqual(fv.placements_of(old), {"a": "/af"})
+        self.assertEqual(fv.placements_of(new), {"b": None})
+
+
 if __name__ == "__main__":
     unittest.main()

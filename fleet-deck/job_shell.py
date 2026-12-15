@@ -377,14 +377,15 @@ def action(env: dict[str, str], placed: Callable[[str], bool], read_jobs: Callab
     return o
 
 
-def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None) -> int:
+def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None,
+                load_placed: Callable[[], dict] | None = None) -> int:
     """`fabric-view shell`: the action as herdr runs it. Without fleet.py
     the file is still checked first; past it, the jobs are not read, with
     why_no_fleet as the cause."""
     placements = None
     if fleet is not None:
         try:
-            placements = fleet.load_placements(fleet.roots.engine_root())
+            placements = (load_placed or fleet.load_placements)()
         except Exception as e:  # noqa: BLE001 — said as the not-read case's cause
             why_no_fleet = f"the hosts registry could not be read: {e}"
 

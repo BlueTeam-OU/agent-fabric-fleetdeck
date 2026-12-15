@@ -42,7 +42,7 @@ class FakeFleet:
         self.placements_fail = placements_fail
         self.asked = []
 
-    def load_placements(self, root):
+    def load_placements(self):
         if self.placements_fail:
             raise FileNotFoundError("/af/runtime/hosts/registry.json")
         return {login: SimpleNamespace(host="develop-qzapp", kind="agent")
@@ -57,7 +57,7 @@ class FakeFleet:
             raise RuntimeError(f"{s}: fabric-ctl refused")
         if s == "plans":
             return {"agents": [], "plans": PLANS}
-        logins = [agent] if agent else list(self.load_placements("/af"))
+        logins = [agent] if agent else list(self.load_placements())
         rec = WATCHED if s == "proc" else FULL[s]
         doc = {"agents": [{"login": login, "sections": {s: rec}} for login in logins]}
         if s == "prs":

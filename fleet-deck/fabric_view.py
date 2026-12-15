@@ -41,6 +41,7 @@ herdr places outside the panes.
 from __future__ import annotations
 
 import datetime
+import inspect
 import json
 import os
 import queue
@@ -110,6 +111,17 @@ def import_fleet(root: str):
     sys.path.insert(0, tools)
     import fleet  # noqa: PLC0415 — found only once the root is known
     return fleet
+
+
+def placements_of(fleet) -> dict:
+    """fleet.py's placed agents. Its reader took the engine root until
+    agent-fabric ea9eeafc7 (2026-12-13) dropped the parameter, and the
+    checkout the views import may be on either side of that commit."""
+    try:
+        takes_root = bool(inspect.signature(fleet.load_placements).parameters)
+    except (TypeError, ValueError):
+        takes_root = False
+    return fleet.load_placements(fleet.roots.engine_root()) if takes_root else fleet.load_placements()
 
 
 def context_login(env: dict[str, str]) -> str | None:
@@ -810,7 +822,7 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
     ascii_only = "utf" not in (sys.stdout.encoding or "").lower()
     env = dict(os.environ)
     try:
-        placements = fleet.load_placements(fleet.roots.engine_root())
+        placements = placements_of(fleet)
     except Exception as e:  # noqa: BLE001
         return show_message(curses, screen, painter, "Fleet", f"The hosts registry could not be read:\n{e}")
     if mode == "agent" and login not in placements:
@@ -1153,7 +1165,7 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
                        from_cache=False, snapshot=True)
         return rr.pr_detail_lines(pr[0], pr[1], st, width, ascii_only)
     try:
-        placements = fleet.load_placements(fleet.roots.engine_root())
+        placements = placements_of(fleet)
     except Exception as e:  # noqa: BLE001 — said in one line, never a traceback
         raise SnapshotError(f"the hosts registry could not be read: {e}") from e
     if screen in ("agent", "job") and login not in placements:
@@ -1494,7 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
                 fleet, why = import_fleet(root), None
             except ImportError as e:
                 why = str(e)
-        return job_shell.action_main(env, fleet, why)
+        return job_shell.action_main(env, fleet, why, (lambda: placements_of(fleet)) if fleet else None)
     if mode not in ("board", "agent", "prs"):
         print(USAGE, file=sys.stderr)
         return 2
