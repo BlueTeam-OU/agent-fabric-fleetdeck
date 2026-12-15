@@ -1156,7 +1156,8 @@ ratified).
   and `--write` (binds it). A view reads the binding when it opens, so
   a key bound later is named by views opened after it: the setup's
   last line says so beside its `reload-config` (revised: #83, its
-  deviation 2).
+  deviation 2). The setup's words, one line per outcome, are in
+  "The words" below (revised: j324, language-culture-en's English).
 - The view hands over the job id, never a path, through a per-pane
   selection file the action reads (agent-fabric ADR-046 section 5
   rule 4; revised: D ratified). What the person sees of it:
@@ -1168,9 +1169,11 @@ ratified).
     and renews it on focus. Rule 4 names no age at which the action
     refuses a hand-over, so the action has none (revised: D ratified).
   - Every case where the action opens nothing gives a herdr notice
-    that says why and what to do. Each case's meaning is below; the
-    words are proposals, and the wording is language-culture's
-    (revised: D ratified). The action checks in the order listed, and
+    that says why and what to do. Each case's meaning is below, with
+    its words as language-culture-en gave them (REPLY 01a27912, N1-N6;
+    revised: j324). Every title starts `shell not opened: `, so the
+    person reads what failed before why; in these words "open" is said
+    of a job only and "opened" of the shell only. The action checks in the order listed, and
     the first case that holds is the one the person is told, so a pane
     whose view is gone is never sent "back to the agent view" it no
     longer has. Each notice is herdr's, not the view's footer, since
@@ -1193,30 +1196,34 @@ ratified).
     2026-12-14).
     - No selection file for the focused pane. Why: no job is open in
       this pane. What to do: open a job, then press the key again.
-      Proposed: `no job open in this pane: not opened` / `open a
-      job's detail, then press again`.
+      Words (N1): `shell not opened: no job is open in this pane` /
+      `open a job's detail in a fleet view, then try again`.
     - The file is there but not as the view writes it: another owner,
       other permissions (rule 4), or content the action cannot parse
       or that lacks a field rule 4 names (a view killed while
       writing). Why: the action did not find the hand-over the view
       keeps. What to do: open the job's detail again in a running
-      fleet view, which writes it again. Proposed: `this pane's job
-      could not be read: not opened` / `open the job again in a fleet
-      view`.
+      fleet view, which writes it again. Words (N2): `shell not
+      opened: this pane's job could not be read` / `open the job's
+      detail again in a fleet view, then try again`.
     - The process the file names is not running now with the start
       time the file names (rule 4, amended 2026-12-14): the view in
       this pane was killed, or the pane id was reused by another
       program. For the person this is the first case's state: no
       running view shows a job in this pane. Why: no job view runs in
       this pane. What to do: open the job in a running fleet view,
-      then press the key again. Proposed: `no job view runs in this
-      pane: not opened` / `open a job's detail, then press again`.
+      then press the key again. Words (N3): `shell not opened: no
+      fleet view is running in this pane` / `open a job's detail in a
+      running fleet view, then try again`.
     - The jobs data cannot be read at that moment (the account's
       control agent does not answer, or its jobs read fails). Why: the
       cause, in section 10's words for it. What to do: try again once
       the account answers, or meanwhile use the worktree path if job
-      detail shows it (below). Proposed: `jobs of <account> not read:
-      not opened` / `try again later: <cause>`.
+      detail shows it (below). Words (N4): `shell not opened: the jobs
+      of <login> could not be read` / `try again later. Or copy the
+      worktree path from the job's detail, if it shows one. Cause:
+      <cause>`. The cause is last, so herdr's cut at 240 takes only the
+      cause's end.
     - The login or job in the file is no longer listed in the jobs
       data (rule 4). The action reads the account's open jobs only,
       through its control agent, never rule 5's closed-jobs bridge, so
@@ -1227,17 +1234,26 @@ ratified).
       one above. Why: the agent or the job is not in the account's
       open jobs. What to do: go back to the agent view, whose list is
       current after `r`, or to the board if the login itself is gone.
-      Proposed: `<login> <id> is not an open job: not opened` / `back
-      to the agent view`. For a login no longer placed the remedy is
-      the board, since that login's agent view has nothing current to
-      go back to: same title, proposed body `back to the board: <login>
-      is no longer placed` (revised: #83 review; the one body built
-      sent this case to the agent view too).
+      For a login no longer placed the remedy is the board, since that
+      login's agent view has nothing current to go back to (revised:
+      #83 review; the one body built sent this case to the agent view
+      too). Words (N5), one title and two bodies: `shell not opened:
+      job <id> is not listed for <login>` / for a job gone, `go back to
+      the agent view, then press r to read its jobs again`; for a login
+      no longer placed, `go back to the board: <login> is no longer
+      placed`. Telling the two apart is the build's: the action must
+      know which check failed (placement, or the open-jobs read), and
+      say the body of that one (revised: j324). The title says "not
+      listed" where the condition is "not among the account's open
+      jobs", while a closed job is still listed in the agent view's
+      closed list; whether the title says "open" is asked of
+      language-culture (section 6, "The words", item W1).
     - Every check passed but herdr could not open the pane (the split
       failed). Why: herdr could not split, with herdr's error as the
       detail. What to do: try again; a pane too small to split needs
-      room first. Proposed: `herdr could not split this pane: not
-      opened` / `make room, then press again: <herdr's error>`.
+      room first. Words (N6): `shell not opened: herdr could not split
+      this pane` / `close a pane or make this one larger, then try
+      again. herdr said: <error>`.
   - The file's age is never a reason to refuse (rule 4: the process
     check, not the age, keeps a left-behind file from opening a pane;
     revised: rule 4 of 2026-12-14).
@@ -1258,20 +1274,20 @@ ratified).
     entry of its own, never inside a shell string: it is outside text,
     and nothing in it is run (section 2). herdr's plugin pane open takes
     no argument per call, so the build passes account, job and path as
-    environment entries (revised: #83, its deviation 1). Proposed: `job <id> worktree:` then the path on the
-    next line.
+    environment entries (revised: #83, its deviation 1). Words (P1):
+    `worktree of job <id>:` then the path alone on the next line.
   - No path to print: the pane still opens, since the account's shell
     is what the person would use anyway, and the line above the prompt
     says why in place of a path. Two cases, told apart by the jobs
     data's worktree field:
     - The field is absent: the account does not send it (C2's `not
       sent yet`). The worktree may well exist; the deck only lacks its
-      path, which the account's own job list gives. Proposed:
-      ``job <id>: worktree path not sent yet; `fabric-jobs show <id>` gives it``.
+      path, which the account's own job list gives. Words (P2):
+      ``job <id>: this account does not send the worktree path; run `fabric-jobs show <id>` to see it``.
     - The field is present and null (or empty), as the jobs op sends
       it for a job whose record has none: no worktree is on record
-      for the job (a queued job, for one). Proposed: `job <id> has no
-      worktree on record`.
+      for the job (a queued job, for one). Words (P3): `no worktree is
+      recorded for job <id>`.
 
     A worktree on record that is gone from disk is not told
     apart: the action reads only the jobs data, which carries the path
@@ -1280,8 +1296,11 @@ ratified).
   - When moveto, or the shell it entered, ends with a non-zero status,
     the pane stays open with one line under what moveto or the shell
     last printed: why it ended, as its status, and that Enter closes
-    the pane. Proposed: `<account>'s shell ended (status <n>); Enter
-    closes this pane`. So moveto's refusal (another host's account
+    the pane. Words (H1): `moveto <login> ended with status <n>;
+    press Enter to close this pane`. It names moveto, not the
+    account's shell, because when moveto refuses no shell ever ran;
+    the line sits under moveto's own words, so the name ties the two
+    (revised: j324, language-culture-en's point 3, accepted). So moveto's refusal (another host's account
     with no pinned sshd, rule 4) stays readable, a dropped ssh
     connection is said, and an `exit` after a failed command costs
     one Enter, never a dead pane with no word on it. A status of 0
@@ -1294,6 +1313,74 @@ ratified).
   returns where herdr returns it, and the view keeps its job and
   selection (F17, F18).
 - No undo is needed: opening a shell changes nothing.
+
+**The words (revised: j324).** language-culture-en gave every string
+of item D in REPLY 01a27912 (read against d2f63018, titles measured
+with a 25-character login and a 6-character id: the longest, N4, is
+73). The notices (N1-N6), the pane's lines (P1-P3) and the held line
+(H1) are in place above. The rest, verbatim; `<…>` is filled in by the
+build, and text of unbounded length is always last:
+- H2, the pane's own refusal when it is given no valid account (not a
+  case a person reaches through the action): empty, `no account
+  given`; otherwise `not a valid account name: <value>`.
+- K1, the `?` row: `open the account's shell in a new pane, with this
+  job's worktree path above the prompt`. K2, the footer: `shell`
+  (unchanged). K3, the description in the setup's `[[keys.command]]`
+  block: `open the account's shell for the selected job`.
+- `fabric-view bind-shell-key`, one line per outcome; every refusal
+  starts `prefix+t not bound: `:
+  - S1, the config cannot be read: `prefix+t not bound: <path> could
+    not be read (<error>)`.
+  - S2, toast delivery is not `"herdr"`: `prefix+t not bound: the
+    key's notices need ui.toast.delivery = "herdr" in <path>, and the
+    value is now <value>. Change that setting yourself, then run this
+    command again`. Unset, `<value>` is `off (the default)`.
+  - S3, not TOML: `prefix+t not bound: <path> is not valid TOML
+    (<error>)`.
+  - S4, herdr could not check it: ``prefix+t not bound: herdr could
+    not check <path>, or ignored the whole file. Run
+    `agent-fabric-fleetdeck config check` to see why``.
+  - S5, already bound: `fabric.fleet.shell is already bound to <key>;
+    nothing written`.
+  - S6, bound but some keys disabled: `the action fabric.fleet.shell
+    is bound in <path>, but herdr disables some of the keys it lists,
+    so the footer and the help screen show none of them. Nothing
+    written. To have the key shown, list one key only. herdr said:
+    <lines>`.
+  - S7, every key disabled: `prefix+t not bound: the action
+    fabric.fleet.shell is in <path>, but herdr disables every key it
+    lists. Bind it to a key herdr accepts, then run this command
+    again. herdr said: <lines>`.
+  - S8, `prefix+t` cannot be added: `prefix+t not bound: it cannot be
+    added to <path>. Reason: <reason>`. `<reason>` is either the
+    deck's own (`a [[keys.command]] table added at the end of the file
+    would not be valid TOML`) or herdr's lines on the key it would
+    disable; "Reason:" is true of both, where "herdr said:" is not
+    (language-culture-en's point 4, accepted).
+  - S9, free, without `--write`: `prefix+t can be bound: add the lines
+    below to <path>, or run this command again with --write:` then the
+    block.
+  - S10, written: ``prefix+t bound in <path>. Run
+    `agent-fabric-fleetdeck server reload-config`; fleet views opened
+    after that show the key in their footer``. This is the last line
+    this section already requires (#83, its deviation 2), which the
+    build lacks (language-culture-en's point 2, accepted; asked of
+    rust-ui-dev-01 as REQUEST 01a27893 item c).
+
+Two questions on these words are language-culture's, asked in
+REPLY to 01a27912; until answered the words above stand:
+- W1. N5's title says `is not listed for <login>`. The condition is
+  "not among the account's open jobs", and a closed job is still
+  listed, in the agent view's closed list, after `r`. Does the title
+  say "open" (as N1 reserves it, for a job), within 80 characters
+  with a 25-character login?
+- W2. K1 is 86 characters. In job detail's `?` the key column takes
+  18, so at 80 columns 62 are left and the row is cut with `…`
+  (`help_lines` fits each row; it does not wrap); the deck's width is
+  not yet measured and may be under 100 (section 8, "Width"). K1 also
+  promises a path the pane does not show for P2 and P3. Required: the
+  `?` row whole in 62 cells, true for a job without a path. The words
+  are language-culture's.
 
 **Acceptance for D (revised: rule 4 of 2026-12-14).** On a running
 deck as `user`, each a key sequence; focus is F17-F19. D.1, D.7 and
@@ -1352,6 +1439,12 @@ F17 run in each of C4's contexts (a), (b) and (c).
   closed, then press `ctrl+6 t` in its pane; in (a) and (b), D.3's
   fixture naming a job that has since closed: the killed-view notice,
   not the not-open-job one (revised: #83 review, as D.3).
+- D.13 Each notice, pane line and setup line reads as "The words"
+  gives it, for each case's fixture: N1-N6, P1-P3, H1, H2, and
+  `bind-shell-key` on a config for each of S1-S10. In D.5 the
+  not-placed login's notice carries the board body and the closed
+  job's the agent-view body, under one title. S10's line names that
+  views opened after `reload-config` show the key (revised: j324).
 
 **Until it is built (required now; revised: D ratified).** Job detail
 shows the worktree path alone on its line (C2 section 7). A person can
@@ -2444,7 +2537,8 @@ kept apart:
    61 in the account tab, not run there.
 2. The not-open-job notice sends a login no longer placed to the agent
    view; section 6 now proposes `back to the board: <login> is no
-   longer placed` for that case (words to language-culture).
+   longer placed` for that case (words to language-culture; given
+   as N5, section 6 "The words", j324).
 3. The setup's last line names `reload-config` but not that views open
    before it do not name the key until reopened (section 6).
 
