@@ -1,18 +1,21 @@
 ---
 role: rust-ui-dev
 class: remit
-project: herdr
-description: "What the native-client role covers in gzapi-org's herdr fork: the terminal workspace the owner runs the agents in."
+project: agent-fabric-fleetdeck
+description: "What the native-client role covers in agent-fabric-fleetdeck, BlueTeam-OU's fork of herdr: the terminal workspace the owner runs the agents in, and Fleet Deck on it."
 origin:
   - agent: user
     host: develop-qzapp
 ---
 
-# rust-ui-dev — remit in herdr
+# rust-ui-dev — remit in agent-fabric-fleetdeck
 
-The charter (agent-fabric `identities/roles/rust-ui-dev/charter.md`) is
-the function; this is what it covers in this repository, gzapi-org's
-fork of herdrdev/herdr. Written by fabric-coordinator on the owner's
+The charter (`identities/roles/rust-ui-dev/charter.md` in
+blueteam-fabric, the operator repository beside agent-fabric) is the
+function; this is what it covers in this repository,
+agent-fabric-fleetdeck, BlueTeam-OU's fork of herdrdev/herdr (project
+id herdr and the fork gzapi-org/herdr before; blueteam-fabric's
+`projects/registry.json` keeps the old names). Written by fabric-coordinator on the owner's
 word (2026-10-06): the owner runs every agent in herdr, one tab per
 account entered with `moveto`, and this role holds the fork beside
 InterWeave.
@@ -33,7 +36,8 @@ fork exists, in this order:
    pane's foreground process is `sudo -u <agent>` (moveto).
 3. **What only the fabric needs**: per-pane status from the control
    plane's presence (`fabric-ctl presence`), and a `fabric-herd` that
-   builds the workspace from `runtime/hosts/registry.json` — the
+   builds the workspace from blueteam-fabric's
+   `runtime/hosts/registry.json` — the
    operator's trial is agent-fabric's scratch `herd.py`, which
    fabric-coordinator hands you.
 
