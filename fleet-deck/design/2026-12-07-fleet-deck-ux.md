@@ -802,7 +802,8 @@ order:
    (absent, or not a positive integer) reads `dirty` alone, as in C1.
    A path wider than the line's room (the pane less the indent) is
    broken, never cut: a cut path cannot
-   be used at all. It is broken only after a `/`, and a segment wider
+   be used at all. It is broken only after a `/`, the last one that fits
+   the line, and a segment wider
    than the line's room (the pane less the indent) is broken at the
    pane's edge. It is never
    broken at a space, which is part of the path (#87 breaks
@@ -1130,7 +1131,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   failure 5 min ago, has just scrolled into sight, and its re-ask is
   out and held. Out of sight: row D holds a reading answered 10 min
   ago. The status line reads `oldest value 1 min ago`. It fails at
-  `10 s ago` (A left out), `5 min ago` (C's `?` counted) and `10 min
+  `40 s ago` (A left out), `10 s ago` (every worktree reading left
+  out, as #87 does), `5 min ago` (C's `?` counted) and `10 min
   ago` (D counted). Then `r` is pressed, the clock still standing: B
   is marked due and asked, and its ask is held. The line still reads
   `oldest value 1 min ago`. Any other age fails: marking a row due
@@ -1210,6 +1212,9 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   `/home/u/projects/fleetdk/wt-9` (29 cells, one more than the 28-cell
   room) at `--width 30` prints `  /home/u/projects/fleetdk/` then
   `  wt-9`. It fails if the path prints on one line, which is cut.
+  The path `/home/u/projects/fleetd/wt-9` (28 cells, exactly the room)
+  prints on one line, `  /home/u/projects/fleetd/wt-9`; it fails if
+  broken.
   With `changed` 0 and state dirty, Worktree reads
   `dirty`, never `dirty: 0 changed`.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
