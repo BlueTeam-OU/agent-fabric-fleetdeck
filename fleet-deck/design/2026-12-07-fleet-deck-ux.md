@@ -1171,9 +1171,12 @@ ratified).
   - Every case where the action opens nothing gives a herdr notice
     that says why and what to do. Each case's meaning is below, with
     its words as language-culture-en gave them (REPLY 01a27912, N1-N6;
-    revised: j324). Every title starts `shell not opened: `, so the
-    person reads what failed before why; in these words "open" is said
-    of a job only and "opened" of the shell only. The action checks in the order listed, and
+    revised: j324; N1 and N5 as REPLY 01a27919). Every title starts
+    `shell not opened: `, so the person reads what failed before why.
+    "Opened" is said of the shell only; in a title "open" is said of a
+    job only, as not closed (N5), so N1's title says a job detail is
+    "shown", and "open" in a body is the verb for a screen, as `Enter`
+    uses it. The action checks in the order listed, and
     the first case that holds is the one the person is told, so a pane
     whose view is gone is never sent "back to the agent view" it no
     longer has. Each notice is herdr's, not the view's footer, since
@@ -1196,7 +1199,8 @@ ratified).
     2026-12-14).
     - No selection file for the focused pane. Why: no job is open in
       this pane. What to do: open a job, then press the key again.
-      Words (N1): `shell not opened: no job is open in this pane` /
+      Words (N1): `shell not opened: no job detail is shown in this
+      pane` /
       `open a job's detail in a fleet view, then try again`.
     - The file is there but not as the view writes it: another owner,
       other permissions (rule 4), or content the action cannot parse
@@ -1238,16 +1242,15 @@ ratified).
       login's agent view has nothing current to go back to (revised:
       #83 review; the one body built sent this case to the agent view
       too). Words (N5), one title and two bodies: `shell not opened:
-      job <id> is not listed for <login>` / for a job gone, `go back to
+      <login> has no open job <id>` / for a job gone, `go back to
       the agent view, then press r to read its jobs again`; for a login
       no longer placed, `go back to the board: <login> is no longer
       placed`. Telling the two apart is the build's: the action must
       know which check failed (placement, or the open-jobs read), and
-      say the body of that one (revised: j324). The title says "not
-      listed" where the condition is "not among the account's open
-      jobs", while a closed job is still listed in the agent view's
-      closed list; whether the title says "open" is asked of
-      language-culture (section 6, "The words", item W1).
+      say the body of that one (revised: j324). The title says "open
+      job", since a closed job is still listed in the agent view's
+      closed list, and is true of both bodies: a login no longer
+      placed has no open jobs read at all (REPLY 01a27919, W1).
     - Every check passed but herdr could not open the pane (the split
       failed). Why: herdr could not split, with herdr's error as the
       detail. What to do: try again; a pane too small to split needs
@@ -1323,8 +1326,12 @@ build, and text of unbounded length is always last:
 - H2, the pane's own refusal when it is given no valid account (not a
   case a person reaches through the action): empty, `no account
   given`; otherwise `not a valid account name: <value>`.
-- K1, the `?` row: `open the account's shell in a new pane, with this
-  job's worktree path above the prompt`. K2, the footer: `shell`
+- K1, the `?` row: `open the shell of this job's account in a new
+  pane` (50 characters: whole in the 62 cells job detail's `?` leaves
+  beside its 18-cell key column at 80 columns, since `help_lines`
+  cuts and does not wrap; and true whether the pane then shows a
+  path, P1, or why not, P2 or P3, which its own first line says;
+  REPLY 01a27919, W2). K2, the footer: `shell`
   (unchanged). K3, the description in the setup's `[[keys.command]]`
   block: `open the account's shell for the selected job`.
 - `fabric-view bind-shell-key`, one line per outcome; every refusal
@@ -1367,20 +1374,10 @@ build, and text of unbounded length is always last:
     build lacks (language-culture-en's point 2, accepted; asked of
     rust-ui-dev-01 as REQUEST 01a27893 item c).
 
-Two questions on these words are language-culture's, asked in
-REPLY to 01a27912; until answered the words above stand:
-- W1. N5's title says `is not listed for <login>`. The condition is
-  "not among the account's open jobs", and a closed job is still
-  listed, in the agent view's closed list, after `r`. Does the title
-  say "open" (as N1 reserves it, for a job), within 80 characters
-  with a 25-character login?
-- W2. K1 is 86 characters. In job detail's `?` the key column takes
-  18, so at 80 columns 62 are left and the row is cut with `…`
-  (`help_lines` fits each row; it does not wrap); the deck's width is
-  not yet measured and may be under 100 (section 8, "Width"). K1 also
-  promises a path the pane does not show for P2 and P3. Required: the
-  `?` row whole in 62 cells, true for a job without a path. The words
-  are language-culture's.
+The first English said `job <id> is not listed for <login>` for N5,
+false for a closed job, and gave K1 in 86 characters, cut at 80
+columns and promising a path P2 and P3 do not show; both were asked
+back (W1, W2) and answered in REPLY 01a27919, as above.
 
 **Acceptance for D (revised: rule 4 of 2026-12-14).** On a running
 deck as `user`, each a key sequence; focus is F17-F19. D.1, D.7 and
