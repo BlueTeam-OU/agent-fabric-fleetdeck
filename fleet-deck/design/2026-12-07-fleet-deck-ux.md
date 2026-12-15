@@ -726,8 +726,11 @@ scroll. `[` and `]` jump to the previous and next section heading.
 States: a section whose data is not read reads `…`, and a failed one
 `not read: <why>` (or `see top`, E). When the job is no longer listed at
 a refresh, the screen keeps its last values in DIM under a line
-`<job id> is no longer listed by <login>'s jobs (as of <time>)`. Esc
-still goes back.
+`<job id> is no longer listed by <login>'s jobs (as of <time>)`: the
+line first, then the values. With no last value to keep, the line
+alone (revised: #83, its deviation 3, which is this text). Esc still
+goes back. D's key stays named there: pressing it gives D's
+not-open-job notice, which is the answer the person needs.
 
 A section can also be empty because its source does not carry it.
 That is neither `…` nor a failure, and each reason is said once
@@ -1122,7 +1125,17 @@ ratified).
   a **new** pane, a split beside the view. A key pressed inside the view
   reaches only the view, which may not fire an action (ADR-046 rule 4),
   so the key is herdr's, not the view's (revised: plan R1). The footer
-  names `prefix+t` only when the operator's configuration binds it.
+  and `?` name the key only where herdr keeps it bound to the action,
+  spelled as the operator's configuration spells it (`prefix+t` as the
+  setup writes it); herdr's own `config check` is what says it is kept.
+  A binding that lists several keys, of which herdr disables some, is
+  bound but named nowhere, since which key herdr kept cannot be read
+  back; `?` and the README still say what the action does. The setup
+  is `fabric-view bind-shell-key` (says whether the key can be bound)
+  and `--write` (binds it). A view reads the binding when it opens, so
+  a key bound later is named by views opened after it: the setup's
+  last line says so beside its `reload-config` (revised: #83, its
+  deviation 2).
 - The view hands over the job id, never a path, through a per-pane
   selection file the action reads (agent-fabric ADR-046 section 5
   rule 4; revised: D ratified). What the person sees of it:
@@ -1194,7 +1207,11 @@ ratified).
       open jobs. What to do: go back to the agent view, whose list is
       current after `r`, or to the board if the login itself is gone.
       Proposed: `<login> <id> is not an open job: not opened` / `back
-      to the agent view`.
+      to the agent view`. For a login no longer placed the remedy is
+      the board, since that login's agent view has nothing current to
+      go back to: same title, proposed body `back to the board: <login>
+      is no longer placed` (revised: #83 review; the one body built
+      sent this case to the agent view too).
     - Every check passed but herdr could not open the pane (the split
       failed). Why: herdr could not split, with herdr's error as the
       detail. What to do: try again; a pane too small to split needs
@@ -1216,9 +1233,11 @@ ratified).
     with nothing else on it, the worktree's path, escapes stripped
     (rule 8), as job detail shows it (C2, section 5 item 7), so it can
     be copied with the mouse or `ctrl+6 [` and pasted after `cd`. The
-    path reaches the pane's command as an argument, never inside a
-    shell string: it is outside text, and nothing in it is run
-    (section 2). Proposed: `job <id> worktree:` then the path on the
+    path reaches the pane's command as an argument or as an environment
+    entry of its own, never inside a shell string: it is outside text,
+    and nothing in it is run (section 2). herdr's plugin pane open takes
+    no argument per call, so the build passes account, job and path as
+    environment entries (revised: #83, its deviation 1). Proposed: `job <id> worktree:` then the path on the
     next line.
   - No path to print: the pane still opens, since the account's shell
     is what the person would use anyway, and the line above the prompt
@@ -1264,17 +1283,23 @@ F17 run in each of C4's contexts (a), (b) and (c).
   path lands in the worktree.
 - D.2 `ctrl+6 t` on the board, Hosts or the agent view gives the
   no-job notice and opens nothing.
-- D.3 On a job detail, kill the view (`kill -9` its process from
-  another pane), focus its pane, press `ctrl+6 t`: the killed-view
-  notice, nothing opens. Fixture: a selection file for the focused
-  pane id naming a process that is not running, or one running with
-  another start time; same notice.
+- D.3 Fixture: a selection file for the focused pane id naming a
+  process that is not running, or one running with another start
+  time: the killed-view notice, nothing opens. A live kill does not
+  reach this case where the view is its pane's own program: `kill -9`
+  of the view closes its pane with it and leaves its file behind
+  (#83 review, live), so the live half is a reused pane id: kill the
+  view, then, if herdr gives a new pane that id, press `ctrl+6 t`
+  there (revised: #83 review; the earlier "focus its pane" named a
+  pane that no longer exists).
 - D.4 Fixture: the focused pane's file with mode 0644, owned by
   another login, not parseable, or without the process fields: the
   could-not-be-read notice.
 - D.5 Fixture: the account's control agent not answering: the
   not-read notice with its cause; then a job closed since its detail
-  was opened, and a login no longer placed: the not-open-job notice.
+  was opened, and a login no longer placed: the not-open-job notice,
+  whose body sends the first to the agent view and the second to the
+  board.
 - D.6 A job whose account does not send its worktree field: the pane
   opens, and the line above the prompt says the path is not sent. A
   queued job whose worktree field is `null`: the pane opens, and the
@@ -1376,6 +1401,25 @@ to the rest, is lost). When the `?` list is
 taller than the pane, its last key line reads `… <n> more keys: the
 pane is too short to list them` (built in phase 1, kept): any key still
 closes it, and a taller pane shows the rest.
+
+**Every footer, not the board's alone (required; revised: #83
+review).** The rule above holds for every screen's footer: on a pane
+narrower than the line it stays one line, gives up keys whole from its
+right, and never gives up `? keys`, the only way to the rest. At
+a3931725 no footer does: the board's too is cut from its end
+(`view_render.py` `footer_lines`, `fit(BOARD_KEYS, width)`), as are job
+detail's, the agent view's, the PRs view's and the plans', so `? keys`
+goes first on each. Item D made job detail
+the widest: `↑↓ scroll  prefix+t shell  Esc back  q close  ? keys` is
+52 cells (47 before D) and the account tab's (C4 (c)) `↑↓ scroll  Esc back
+prefix+a harness  prefix+t shell  ? keys` 61 (45 before), and
+`prefix+t` itself halves the view's pane, so the cut is met on the
+press that D exists for. Job detail drops `q close` (overlay) or
+`prefix+a harness` (account tab) first, then `Esc back`, then `↑↓ scroll`,
+then D's key; D's key outlasts the arrows, since the arrows are any
+pane's habit and the footer is the only place outside `?` that says D
+exists. Check: at 40 columns each footer ends in `? keys` and holds no
+key cut short.
 
 **Width (open).** "The current one" is the operator's deck width, which
 I have not measured. Every narrow rule above is a drop order, and its
@@ -2303,3 +2347,69 @@ host when their agents share one; the PRs and plan stale forms are now
 in section 10; session's two sources are one section, so their shared
 cause alone is no banner, as section 10's word list says.
 
+
+## 19. Review of #83 (item D) as merged, a3931725
+
+**What was reviewed, and how.** Section 6, D.1-D.12 and F17-F19
+against master a3931725 (#83, head 1a1cb3b6). Three kinds of evidence,
+kept apart:
+- (R) Read: `fleet-deck/job_shell.py`, `fabric_view.py` (`HandOver`,
+  `AgentNav.keys`, `bound_key`), `view_render.py` footers.
+- (T) The tests: `python3 -m unittest test_job_shell test_fabric_view
+  test_report_render`, 198 run, OK (9 skipped).
+- (L) Live, as ux-designer-01, not `user`: a private session of the
+  installed binary (0.10.0) with this tree's plugin linked, a scratch
+  config with `ui.toast.delivery = "herdr"`, keys sent through the
+  client's terminal (`ctrl+6 t`), panes, focus and toasts read through
+  herdr's CLI. This login is no host operator, so its own open jobs
+  are not read: a real press on a job detail ends at the not-read
+  notice. The split's own step was therefore also run by hand with
+  the argv `split_argv` builds (marked "stand-in"): the pane, moveto,
+  geometry, focus and close are real; the action's checks on an open
+  job are not.
+
+| case | result | evidence |
+|---|---|---|
+| setup | pass | (L) without `ui.toast.delivery` binds nothing and names the setting; with it, says the key is free, and `--write` binds it; reload applied clean |
+| D.1 | pass (stand-in), in C4 contexts (a) from the board and (b) the overlay | (L) a focused split: `job j271 worktree:`, the path alone on the next line, moveto's banner, a prompt in `~/projects`; `cd` to the path lands there. The real path (open job, as `user`) not run |
+| D.2, F19 | pass | (L) on the board and on the agent view: `no job open in this pane: not opened` / `open a job's detail, then press again`; no pane, focus unchanged |
+| D.3 | fixture pass; live half revised | (L) a killed view closes its pane, so D.3's old live step had no pane to press in (revised above); the fixture gives the killed-view notice |
+| D.4, D.9, D.10, D.12 | pass | (T), (R) in the checked order |
+| D.5 | not-read: pass; not-open: (T) | (L) a real press with jobs unread gives `jobs of ux-designer-01 not read: not opened` / `try again later: <cause>`, remedy first. The unplaced login's body is revised (section 6) |
+| D.6 | (T), and rust-ui-dev-01's (L) | not run here |
+| D.7 | pass, but moveto's refusal not run | (L) `cd /nonexistent; exit` held the pane on `ux-designer-01's shell ended (status 1); Enter closes this pane`; Enter closed it; `exit` closed at once |
+| D.8 | titles: (T); reader half blocked | no screen reader run against herdr's toasts |
+| D.11 | by construction (R) | the action calls no `pane run`/`send`; not run on a real account tab |
+| F17 | pass with a finding | (L) the split takes focus; the view keeps its job; unfocused it leads with `PAUSED`. The split halves the view: 174 to 87 columns in the tab, and in the overlay it un-zooms it to about 41 columns, where the footer reads `↑↓ scroll  prefix+t shell  Esc back  q c…` (finding 1) |
+| F18 | pass | (L) after `exit`, and after Enter on a held pane, focus returned to the view's pane, same job |
+
+**Findings, to rust-ui-dev-01.**
+1. The footer loses `? keys` at the width D's own split gives (section
+   8, "Every footer", now required for every footer). Live: under 52
+   columns on job detail in the overlay, 61 in the account tab.
+2. The not-open-job notice sends a login no longer placed to the agent
+   view; section 6 now proposes `back to the board: <login> is no
+   longer placed` for that case (words to language-culture).
+3. The setup's last line names `reload-config` but not that views open
+   before it do not name the key until reopened (section 6).
+
+**Rulings on #83's three deviations.** 1, environment entries for
+account, job and path: accepted, section 6 revised. 2, the footer
+names the key only where herdr's `config check` keeps it, a partly
+disabled list named nowhere: accepted as the person-facing behaviour,
+section 6 revised; whether a view may run `config check` under ADR-046
+rule 4 is fabric-coordinator's to say, not this text's. 3, the
+no-longer-listed job draws its line, then its last values DIM: this
+is C2's text, now with "with no last value, the line alone".
+
+**Open, not findings.**
+- The overlay stays un-zoomed after D's pane closes (live). Whether it
+  should zoom back is herdr's behaviour and not specified here; a
+  hypothesis to check with the operator: a person who opened the
+  overlay full-screen expects it back full-screen.
+- A 91-character path is wrapped by the terminal at 43 and at 87
+  columns. It is still alone on its line; whether a mouse copy across
+  the wrap gives the path whole, without a line break, is not checked.
+- Still owed as `user` on the real deck: D.1, D.7 (another host's
+  account, moveto's refusal) and D.11, D.1 and F17 in context (c), and the
+  board snapshot with no `--width` (section 8, j1351).
