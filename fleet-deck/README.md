@@ -685,7 +685,9 @@ account tabs as before.
   `p` and `P` switch between board, compare, plan and PRs, and Esc leaves
   PRs for the screen it was opened from. In compare, ←/→ (or h/l, Tab)
   and 1-7 choose the metric; the chosen one is bracketed in the footer.
-  `r` refetches the screen's sections once. `q` closes the pane, as does
+  `r` refetches the screen's sections once, and in the agent view makes
+  each job row's worktree ask due, so the rows in sight are asked again
+  at once. `q` closes the pane, as does
   Esc on an overlay or the popup. On the board, `n` and `N` jump to the
   next and the previous agent that needs you, `s` switches between the
   needs-you order and the registry's, and `v` between the full board and a
@@ -704,6 +706,19 @@ account tabs as before.
   The selection is the job: it follows a job that moves section at a
   refresh, and a job that leaves the lists hands it to the row now at
   its place. With no job row, the arrows scroll as on every screen.
+  A Working or Delivered row has a dim second line, `branch <name> ·
+  worktree <state>`: the state is `clean`, `dirty N changed` (`dirty`
+  alone where the count is not one), or `missing`; `…` while its ask is
+  out, and `?` where the ask failed, was refused or ran out its wait.
+  `-` is none on record: `branch -` for a job that records no branch,
+  `worktree -` for one that records no worktree, which is never asked.
+  It has no PR term until jobs and PRs are joined. On a narrow pane the
+  branch is cut from its start, `branch …<end>`, then the worktree term
+  goes and the line ends ` · …`. The pane starts one
+  `fabric-ctl <login> worktree <jN>` per job row in sight that records a
+  worktree, all at once, and asks again once an answer is older than
+  fleet.py's `worktrees` TTL, only while the pane is focused. A reading
+  shown with a state counts toward the status line's oldest value.
 - **Job detail.** Enter on a job row in sight opens its detail in the
   same pane, the nine sections `snapshot job` prints, its title lines
   kept at the top while the sections scroll; its age is that of the two
