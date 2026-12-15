@@ -653,19 +653,26 @@ order:
    An unknown value is never shown as `not pushed` or `ahead 0`.
    (revised: Q-P8 answered; #82 r1) Each line then ends with the op's
    optional `fetched`: the last time the remote-tracking ref that
-   `ahead` counts from moved (the pushed ref when `pushed` is true, else
-   the default branch's), read from that ref's own log. It is never the
+   `ahead` counts from moved, read from that ref's own log. That ref is
+   the branch's pushed ref when `pushed` is true, else the ref the
+   remote's HEAD names (`origin/main`, never the log of `origin/HEAD`
+   itself, which a fetch does not move and `git remote set-head` moves
+   on its own). A clone writes no log for that ref, so until a fetch
+   moves it the time is the clone's own (the `clone:` entry of the
+   remote HEAD's log): the clone read the remote then. It is never the
    time of the read, and never the time of a fetch that did not move
-   that ref. The ending
-   reads, one case each:
+   that ref (#82 r2). The ending reads, one case each:
    - `fetched` a time: `as of 17:20Z`, the hour and minute in UTC, cut
      to the minute and never rounded up, with the date first (`as of
      2026-12-12 17:20Z`) when it is not today's UTC date;
-   - `fetched` null (the op cannot tell, for one, the ref has no log):
-     `, time not known` in place of `as of …`, so `pushed, time not
-     known`;
-   - `fetched` present but not a UTC time: `, time not read: fetched is
-     not a time`; the push and ahead words stay, since they were read;
+   - `fetched` null (the op cannot tell: the ref has no log and there
+     is no clone entry, or `ahead` has no ref to count from): `, time
+     not known` in place of `as of …`, so `pushed, time not known`;
+   - `fetched` an ISO 8601 time with another offset: shown converted
+     to UTC, as above;
+   - `fetched` present but not a time with a zone (any other string, a
+     number): `, time not read: fetched is not a time`; the push and
+     ahead words stay, since they were read;
    - the key absent (an account whose op predates it): `as of
      <login>'s last fetch`, with no time.
 
@@ -674,12 +681,11 @@ order:
    The time can be older than the account's knowledge, never newer: a
    fetch that finds the ref unchanged leaves its log as it was, so the
    line then says less than is known. A fetch of other refs (a PR's
-   ref, another remote, another branch) or with `--no-write-fetch-head`
-   does not move the time, and a fetch from the main checkout or a
+   ref, another remote, another branch) does not move the time, and a fetch from the main checkout or a
    sibling worktree that moves the ref moves it too, since the
    remote-tracking refs and their logs are the repository's, not the
-   worktree's. A time the op cannot
-   read for any reason other than a missing log fails the op, and
+   worktree's. A time the op cannot read for any reason other than a
+   missing log fails the op, and
    Branch reads `not read: <why>` as above.
    Left open, deliberately: `not pushed` rests on a pushed ref that is
    absent, which no log dates, so it reads with the default branch's
@@ -967,7 +973,10 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   In the running view, with ten such rows and a pane
   that shows five, the op is asked only for the rows in sight. With one
   reply held back, that row reads `worktree …`, never `clean`, until it
-  is released.
+  is released. (#82 r2) With the first row's reply in sight held back,
+  the other four rows in sight show their canned states before it is
+  released: the deck has not waited on the held row to ask for them
+  (C1).
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
@@ -1009,7 +1018,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   | strings | the same, `fetched` 1797283320 (a number) | name; `pushed, time not read: fetched is not a time` |
   | strings | ok, clean, `pushed` false, `ahead` 4, `fetched` 2026-12-14T17:20:05Z | name; `not pushed, ahead 4 of the default branch as of 17:20Z` |
   | strings | ok, clean, `pushed` null, `ahead` 1, `fetched` 2026-12-14T17:20:05Z | name; `push state unknown, ahead 1 of the default branch as of 17:20Z` |
-  | strings | ok, clean, `pushed` false, `ahead` null, `fetched` 2026-12-14T17:20:05Z | name; `not pushed, ahead unknown as of 17:20Z` |
+  | strings | ok, clean, `pushed` false, `ahead` null, `fetched` null | name; `not pushed, ahead unknown, time not known` |
+  | strings | ok, clean, `pushed` true, `ahead` 0, `fetched` 2026-12-14T18:20:05+01:00 | name; `pushed as of 17:20Z` |
   | strings | ok, `missing`, `fetched` 2026-12-14T17:20:05Z | name alone |
   | branch `null`, worktree string | ok, clean, `pushed` null, `ahead` 3, `fetched` 2026-12-14T17:20:05Z | `none on record` |
 
@@ -1450,12 +1460,16 @@ live account:
   and leaves the refs the op counts from where they were (review of
   #82, round 1, F1, reproduced on git 2.56.1). A Branch line would then
   claim more than is known. So `fetched` is instead the time the ref
-  `ahead` counts from last moved, from that ref's own log (C2 item 6). The log is the
-  repository's, so a fetch from any worktree that moves the ref is
-  seen, and a fetch that finds it unchanged leaves the time older than
-  the account's knowledge, never newer. A clone writes the first entry,
-  so `null` now means the op cannot tell (no log), not "never fetched".
-  How the op reads the log is python-dev's.
+  `ahead` counts from last moved, from that ref's own log (C2 item 6).
+  The log is the repository's, so a fetch from any worktree that moves
+  the ref is seen, and a fetch that finds it unchanged leaves the time
+  older than the account's knowledge, never newer. (#82 r2) A clone
+  writes no log for that ref, only for `origin/HEAD`, whose own log a
+  fetch never moves and `git remote set-head` moves alone (reproduced
+  on git 2.56.1). So the default branch's ref is the one `origin/HEAD`
+  names, never `origin/HEAD`'s log, and a ref with no log yet takes the
+  clone's time from that log's `clone:` entry. `null` means the op
+  cannot tell. How the op reads the logs is python-dev's.
 - Q-P9: two separate changes, both feasible. First, the `worktree` op
   runs beside the loop (`BESIDE_LOOP_OPS`): it is read only
   (`--no-optional-locks`, no fetch, no write), so it does not race the
