@@ -1390,19 +1390,75 @@ class RunningWorktrees(unittest.TestCase):
             why="no answer within 30 s", at="2026-12-14T17:54:10Z"), -300.0, out=False)
         worktrees.asks[("alice", "j9")] = fv.WorktreeAsk(3, -600.0, fv.vr.WorktreeRead(
             clean, at="2026-12-14T17:49:10Z"), -600.0, out=False)
-        worktrees.tokens = 3
+        # j3, answered 40 s ago, is under the TTL: only `r` makes it due, so
+        # it is what shows the due flag acting (#87 r2 F7; C.1b's row B).
+        worktrees.asks[("alice", "j3")] = fv.WorktreeAsk(4, -40.0, fv.vr.WorktreeRead(
+            clean, at="2026-12-14T17:58:30Z"), -40.0, out=False)
+        worktrees.tokens = 4
         rows = self.draw(worktrees, height=20)
         self.assertNotIn("j9", [self.nav.rows[i][1] for i in self.nav.drawn()], "j9 is out of sight")
         self.assertIn("j2", [self.nav.rows[i][1] for i in self.nav.drawn()])
+        self.assertIn("j3", [self.nav.rows[i][1] for i in self.nav.drawn()])
+        self.assertNotIn("j3", asked, "under the TTL, not asked before `r`")
         self.assertTrue(rows[0].endswith("· live · oldest value 1 min ago"), rows[0])
         # `r` makes the answered rows due; it does not age their readings.
         worktrees.refetch("alice")
         rows = self.draw(worktrees, height=20)
         self.assertTrue(rows[0].endswith("· live · oldest value 1 min ago"), rows[0])
         self.assertIn("j2", asked, "the due row in sight is asked again")
+        self.assertIn("j3", asked, "`r` made the row under the TTL due")
         self.assertNotIn("j9", asked, "never the one out of sight")
         self.assertTrue(worktrees.asks[("alice", "j9")].due)
         self.assertEqual(worktrees.asks[("alice", "j9")].answered, -600.0)
+
+    def test_the_age_drawn_is_never_younger_than_a_reading_in_sight_at_any_size(self):
+        # An older age can lengthen the title on a narrow pane and take the
+        # last row out of sight (#87 r2 F5). The age stays the older one
+        # only there, where the sections' age would bring that row back.
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+
+        def worktrees(old: bool):
+            w = self.worktrees(lambda *a: fv.vr.WorktreeRead(why="not asked here"))
+            for n in range(1, 11):
+                at = "2026-12-14T17:49:10Z" if old and n == 5 else "2026-12-14T17:59:09Z"
+                w.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, -1.0, fv.vr.WorktreeRead(clean, at=at), -1.0,
+                                                            out=False)
+            w.tokens = 10
+            return w
+
+        def drawn(old: bool, width: int, height: int) -> tuple[bool, list[str]]:
+            self.nav = fv.AgentNav(fv.OVERLAY)
+            lines = fv.agent_screen(self.nav, self.view, self.placements, self.store, fv.vr.Samples(), True,
+                                    width, height, False, worktrees(old))
+            top = " ".join(fv.vr.line_text(line) for line in lines[:3])
+            return "10 min ago" in top, [self.nav.rows[i][1] for i in self.nav.drawn()]
+
+        seen = set()
+        for host in ("h", "develop-qzapp-a-long-host-name"):
+            self.placements["alice"].host = host
+            for height in range(12, 30):
+                for width in range(20, 61):
+                    counted, rows = drawn(True, width, height)
+                    if "j5" in rows:
+                        self.assertTrue(counted, f"{host} {width}x{height}: j5's reading in sight, age younger")
+                        seen.add("in sight, counted")
+                    elif counted:
+                        # Only where no layout is a fixed point: with the
+                        # sections' age j5 comes back into sight.
+                        self.assertIn("j5", drawn(False, width, height)[1],
+                                      f"{host} {width}x{height}: j5 out of sight counted")
+                        seen.add("no fixed point, older kept")
+                    else:
+                        seen.add("out of sight, not counted")
+        self.assertEqual(seen, {"in sight, counted", "no fixed point, older kept", "out of sight, not counted"})
 
     def test_job_detail_counts_its_one_reading(self):
         import datetime

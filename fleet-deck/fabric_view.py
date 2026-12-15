@@ -1224,10 +1224,14 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
 
     lines = draw(st)
     # Which rows are in sight is known only once laid out, and the status
-    # line is drawn with the layout: when a reading in sight is older than
-    # every section, the screen is laid out again with its age (spec C1,
-    # revised j329). The body does not depend on the status, so the rows
-    # stay where they were.
+    # line is drawn with the layout (spec C1, revised j329): when a reading
+    # in sight is older than every section, the screen is laid out again
+    # with its age. The body is the same, but the room need not be: on a
+    # narrow pane the older age's longer title can move the host below it
+    # and take the last row out of sight (#87 r2 F5). That case has no
+    # fixed point (the younger age's shorter title shows the row again), and
+    # the older age is kept: it claims less than is known, where the
+    # younger one would name an age younger than a value the pane can show.
     in_sight = asked_jobs(a.sections.get("jobs"), [agent_nav.rows[i][1] for i in agent_nav.drawn()])
     counted = vr.with_readings(st, [reads.get(job) for job in in_sight])
     return lines if counted is st else draw(counted)
