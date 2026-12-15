@@ -511,9 +511,9 @@ type = "plugin_action"
 command = "{SHELL_ACTION}"
 description = "account shell for this job"
 '''
-BOUND, FREE, TAKEN, NO_TOAST, UNREADABLE_CONFIG = "bound", "free", "taken", "no-toast", "unreadable"
-# The action is bound, but to keys herdr rejects or disables.
-UNUSABLE = "unusable"
+BOUND, FREE, TAKEN, HELD, NO_TOAST, UNREADABLE_CONFIG, UNCHECKED = (
+    "bound", "free", "taken", "held", "no-toast", "unreadable", "unchecked")
+CHECK_TIMEOUT_S = 10
 
 
 def config_path(env: dict[str, str]) -> str:
@@ -524,133 +524,78 @@ def config_path(env: dict[str, str]) -> str:
     return os.path.join(base, "agent-fabric-fleetdeck", "config.toml")
 
 
-def key_state(text: str) -> tuple[str, str]:
-    """(state, detail) of the shell key in a config's text."""
+def herdr_check(env: dict[str, str]) -> Callable[[str], list[str] | None]:
+    """Ask herdr itself which bindings of a config it disables: `config
+    check` prints one line per disabled binding, naming it as
+    `keys.command[<n>]` (src/config/keybinds.rs reject_binding). It reads a
+    file and calls no server, so a view may ask it. None where herdr cannot
+    be asked: then nothing is named, never a guess.
+
+    herdr's rules (the prefix and its reserved keys, aliases, keys that take
+    typing, the order of who keeps a key) are herdr's to apply; a copy of
+    them here drifted from them review after review on #83."""
+    herdr = env.get("HERDR_BIN_PATH") or shutil.which("agent-fabric-fleetdeck")
+
+    def check(text: str) -> list[str] | None:
+        if not herdr:
+            return None
+        import tempfile  # noqa: PLC0415 — only the key's setup and footer ask herdr
+        try:
+            with tempfile.TemporaryDirectory(prefix="fabric-shell-key-") as d:
+                path = os.path.join(d, "config.toml")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                r = subprocess.run([herdr, "config", "check"], capture_output=True, text=True,
+                                   timeout=CHECK_TIMEOUT_S, env={**env, "HERDR_CONFIG_PATH": path})
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return None
+        return (r.stdout + r.stderr).splitlines()
+    return check
+
+
+def mentions(lines: list[str], index: int) -> list[str]:
+    """herdr's lines about the custom command at that index. The closing
+    bracket keeps [1] from matching [10]."""
+    return [line for line in lines if f"keys.command[{index}]" in line]
+
+
+def key_state(text: str, check: Callable[[str], list[str] | None]) -> tuple[str, str]:
+    """(state, detail) of the shell key in a config's text: BOUND with the
+    key as spelled, HELD (the action's own keys all disabled by herdr, with
+    its words), FREE or TAKEN for prefix+t when the action is unbound."""
     import tomllib  # noqa: PLC0415 — only the key's setup and footer read the config
     try:
         cfg = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
         return UNREADABLE_CONFIG, str(e)
-    keys = (cfg.get("keys") or {}).get("command") if isinstance(cfg.get("keys"), dict) else None
-    entries = [k for k in keys if isinstance(k, dict)] if isinstance(keys, list) else []
     toast = ((cfg.get("ui") or {}).get("toast") or {}) if isinstance(cfg.get("ui"), dict) else {}
     delivery = toast.get("delivery") if isinstance(toast, dict) else None
     if delivery != "herdr":
         return NO_TOAST, str(delivery or "off (the default)")
-    # Who holds each key, in herdr's order: its named `[keys]` fields are
-    # registered before any custom command, and an earlier command before a
-    # later one; a later claim on a held key is disabled
-    # (src/config/keybinds.rs). A key is a string or a list of them.
-    named = cfg.get("keys") if isinstance(cfg.get("keys"), dict) else {}
-    # `prefix+<a prefix key>` is reserved: herdr disables it (reject_binding).
-    # The prefix keys are the config's, else herdr's default (model.rs).
-    prefixes = {k for f in ("prefix", "extra_prefixes") for k, _ in key_list(named.get(f))} \
-        or {key_combo("ctrl+6")}
-    reserved = {f"prefix+{p}" for p in prefixes}
-    holder: dict[str, str] = {k: "keys.prefix (reserved)" for k in reserved}
-    for name, value in named.items():
-        # navigate_* keys live in a registry of their own in herdr, and the
-        # prefix fields are the prefix, not an action: neither holds a key a
-        # command could take. An unknown field is counted: a key it might
-        # hold is refused, never bound over.
-        if name not in ("command", "prefix", "extra_prefixes") and not name.startswith("navigate"):
-            for k, _ in key_list(value):
-                holder.setdefault(k, f"keys.{name}")
-    mine = None
-    for entry in entries:
-        command = str(entry.get("command"))
-        for k, spelled in key_list(entry.get("key")):
-            if command == SHELL_ACTION and holder.setdefault(k, command) == command and mine is None:
-                mine = spelled
-            else:
-                holder.setdefault(k, command)
-    if mine is not None:
-        return BOUND, mine
-    if any(e.get("command") == SHELL_ACTION for e in entries):
-        held = [(k, s) for e in entries if e.get("command") == SHELL_ACTION for k, s in key_list(e.get("key"))]
-        if not held:
-            spelled = [str(v) for e in entries if e.get("command") == SHELL_ACTION
-                       for v in (e.get("key") if isinstance(e.get("key"), list) else [e.get("key")])]
-            return UNUSABLE, ", ".join(spelled) or "none"
-        return TAKEN, ", ".join(f"{s} by {holder[k]}" for k, s in held if k in holder)
-    shell_key = key_combo(SHELL_KEY)
-    if shell_key in holder:
-        return TAKEN, holder[shell_key]
-    return FREE, ""
-
-
-def key_list(value) -> list[tuple[str, str]]:
-    """A binding's keys, one string or a list: each as herdr compares it
-    (key_combo) and as the operator spelled it, which a footer names."""
-    values = value if isinstance(value, list) else [value]
-    return [(combo, v.strip()) for v in values if isinstance(v, str) and (combo := key_combo(v))]
-
-
-# herdr's modifier tokens and their aliases (parse_modifier_token), and the
-# named keys whose spellings it reads as one (parse_key_combo).
-MODIFIERS = {"ctrl": "ctrl", "control": "ctrl", "shift": "shift", "alt": "alt", "option": "alt", "meta": "alt",
-             "cmd": "super", "command": "super", "super": "super", "hyper": "hyper"}
-NAMED_KEYS = {"space": " ", " ": " ", "enter": "enter", "return": "enter", "esc": "esc", "escape": "esc",
-              "tab": "tab", "backspace": "backspace", "bs": "backspace", "left": "left", "right": "right",
-              "up": "up", "down": "down", "minus": "-", "comma": ",", "period": ".", "slash": "/",
-              "backslash": "\\", "quote": "'", "double_quote": '"', "double-quote": '"', "semicolon": ";",
-              "colon": ":", "percent": "%", "ampersand": "&", "backtick": "`", "plus": "+"}
-
-
-def key_combo(spelled: str) -> str:
-    """A key as herdr's parse_binding_string and parse_key_combo
-    (src/config/keybinds.rs) read it, or "" for one herdr rejects or
-    disables, which therefore binds nothing:
-    - `prefix+` only as that exact lowercase leading literal (`Prefix+t` is
-      no key);
-    - every other token a modifier, by herdr's aliases and in any case and
-      position (`t+ctrl` is `ctrl+t`), except exactly one key;
-    - a named key by its aliases in any case; `f<n>` with n 0-255;
-      a single uppercase letter read as shift plus that letter;
-    - a direct (unprefixed) printable key with no modifier but shift is
-      disabled, as it would take typing (reject_binding).
-    Reserving `prefix+<the prefix key>` needs the config's prefix: that is
-    key_state's."""
-    s = spelled.strip()
-    prefix = s.startswith("prefix+")
-    body = s[len("prefix+"):] if prefix else s
-    if body == "+":
-        tokens, key = [], "+"
-    elif body.endswith("++"):
-        tokens, key = body[:-2].split("+"), "+"
-        if not all(MODIFIERS.get(m.strip().lower()) for m in tokens):
-            return ""
-    else:
-        tokens, key = body.split("+"), None
-    modifiers = set()
-    for token in (tok.strip() for tok in tokens):
-        if not token:
-            return ""
-        if (canon := MODIFIERS.get(token.lower())) is not None:
-            modifiers.add(canon)
-        elif key is None:
-            key = token
-        else:
-            return ""       # a second key: herdr refuses the binding
-    if not key:
-        return ""
-    if len(key) == 1:
-        if key.isascii() and key.isupper():
-            modifiers.add("shift")
-            key = key.lower()
-    elif key.lower() in NAMED_KEYS:
-        key = NAMED_KEYS[key.lower()]
-        if key == "tab" and "shift" in modifiers:
-            modifiers.discard("shift")
-            key = "backtab"
-    elif key[:1] in "fF" and key[1:].isascii() and key[1:].isdigit() and int(key[1:]) <= 255:
-        key = f"f{int(key[1:])}"
-    else:
-        return ""
-    printable = len(key) == 1 and key.isprintable()
-    if not prefix and printable and not modifiers - {"shift"}:
-        return ""
-    return ("prefix+" if prefix else "") + "+".join([*sorted(modifiers), key])
+    keys = cfg.get("keys") if isinstance(cfg.get("keys"), dict) else {}
+    commands = keys.get("command") if isinstance(keys.get("command"), list) else []
+    mine = [i for i, e in enumerate(commands) if isinstance(e, dict) and e.get("command") == SHELL_ACTION]
+    if mine:
+        lines = check(text)
+        if lines is None:
+            return UNCHECKED, "herdr could not be asked"
+        for i in mine:
+            if not mentions(lines, i):
+                key = commands[i].get("key")
+                key = key[0] if isinstance(key, list) and key else key
+                if isinstance(key, str) and key.strip():
+                    return BOUND, key.strip()
+        return HELD, "; ".join(line for i in mine for line in mentions(lines, i)) or "no key"
+    # Unbound: would prefix+t, appended, be kept? Only herdr can say.
+    try:
+        tomllib.loads(text + KEY_BLOCK)
+    except tomllib.TOMLDecodeError:
+        return TAKEN, "the config would not hold it appended as a [[keys.command]] table"
+    lines = check(text + KEY_BLOCK)
+    if lines is None:
+        return UNCHECKED, "herdr could not be asked"
+    said = mentions(lines, len(commands))
+    return (TAKEN, "; ".join(said)) if said else (FREE, "")
 
 
 def bound_key(env: dict[str, str]) -> str | None:
@@ -658,7 +603,7 @@ def bound_key(env: dict[str, str]) -> str | None:
     the action, with notices that can be seen."""
     try:
         with open(config_path(env), encoding="utf-8") as f:
-            state, detail = key_state(f.read())
+            state, detail = key_state(f.read(), herdr_check(env))
     except OSError:
         return None
     return detail if state == BOUND else None
@@ -678,7 +623,7 @@ def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
     except OSError as e:
         out.write(f"{path}: {e.strerror or e}: nothing bound\n")
         return 1
-    state, detail = key_state(text)
+    state, detail = key_state(text, herdr_check(env))
     if state == NO_TOAST:
         out.write(f"{SHELL_KEY} not bound: its notices need ui.toast.delivery = \"herdr\" in {path} "
                   f"(now {detail}), which is yours to set; then run this again\n")
@@ -686,31 +631,22 @@ def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
     if state == UNREADABLE_CONFIG:
         out.write(f"{path} could not be read as TOML ({detail}): nothing bound\n")
         return 1
+    if state == UNCHECKED:
+        out.write(f"{detail} (agent-fabric-fleetdeck config check): nothing bound\n")
+        return 1
     if state == BOUND:
         out.write(f"{SHELL_ACTION} is already bound to {detail}\n")
         return 0
-    if state == UNUSABLE:
-        out.write(f"{SHELL_ACTION} is bound in {path} to {detail}, which herdr cannot bind "
-                  f"(a misspelt prefix+, two keys, or a key that would take typing): nothing bound; fix that key\n")
-        return 1
-    if state == TAKEN and " by " in detail:
-        # The action has keys of its own, each held first by another binding.
-        out.write(f"{SHELL_ACTION} is bound in {path} to {detail}, which herdr keeps for the first: "
-                  "nothing bound; bind it to a free key\n")
+    if state == HELD:
+        out.write(f"{SHELL_ACTION} is in {path}, but herdr disables its key: {detail}; nothing bound\n")
         return 1
     if state == TAKEN:
-        out.write(f"{SHELL_KEY} is bound to {detail} in {path}: nothing bound; bind {SHELL_ACTION} to a free key\n")
+        out.write(f"{SHELL_KEY} cannot be bound in {path}: {detail}; nothing bound\n")
         return 1
     if args != ["--write"]:
         out.write(f"{SHELL_KEY} is free and notices are delivered: add this to {path}, "
                   f"or run again with --write:\n{KEY_BLOCK}")
         return 0
-    # Appended only where the whole still parses: a config holding
-    # keys.command as an inline array would not take a [[keys.command]].
-    if key_state(text + KEY_BLOCK)[0] != BOUND:
-        out.write(f"{path} would not hold the binding appended as a [[keys.command]] table: nothing bound; "
-                  f"add it by hand:\n{KEY_BLOCK}")
-        return 1
     with open(path, "a", encoding="utf-8") as f:
         f.write(KEY_BLOCK)
     out.write(f"{SHELL_KEY} bound in {path}; run `agent-fabric-fleetdeck server reload-config`\n")

@@ -333,14 +333,50 @@ class Pane(unittest.TestCase):
         self.assertNotEqual(rc, 0)
 
 
+HERDR = os.environ.get("FLEETDECK_TEST_HERDR") or os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "target", "debug", "agent-fabric-fleetdeck")
+TOAST = '[ui.toast]\ndelivery = "herdr"\n'
+
+
+def shell(key: str) -> str:
+    return f'[[keys.command]]\nkey = "{key}"\ntype = "plugin_action"\ncommand = "fabric.fleet.shell"\n'
+
+
+class KeyStateLogic(unittest.TestCase):
+    """key_state's own reading of herdr's answer, with herdr stood in for:
+    which index is ours, the appended block's index, and no answer."""
+
+    def test_ours_is_bound_unless_herdr_names_its_index(self):
+        text = TOAST + '[[keys.command]]\nkey = "prefix+y"\ntype = "shell"\ncommand = "x"\n' + shell("prefix+q")
+        self.assertEqual(js.key_state(text, lambda _: []), (js.BOUND, "prefix+q"))
+        said = "prefix+q: kept keys.new_tab, disabled keys.command[1].key"
+        self.assertEqual(js.key_state(text, lambda _: [said]), (js.HELD, said))
+        self.assertEqual(js.key_state(text, lambda _: ["… keys.command[10].key"])[0], js.BOUND)
+
+    def test_unbound_asks_about_the_appended_index(self):
+        text = TOAST + '[[keys.command]]\nkey = "prefix+y"\ntype = "shell"\ncommand = "echo done by me"\n'
+        asked = []
+        state = js.key_state(text, lambda t: asked.append(t) or ["prefix+t: kept keys.x, disabled keys.command[1].key"])
+        self.assertEqual(state[0], js.TAKEN)
+        self.assertTrue(asked[0].endswith(js.KEY_BLOCK))
+        self.assertEqual(js.key_state(text, lambda _: ["… keys.command[0].key"]), (js.FREE, ""))
+
+    def test_no_answer_names_nothing(self):
+        self.assertEqual(js.key_state(TOAST + shell("prefix+t"), lambda _: None)[0], js.UNCHECKED)
+        self.assertEqual(js.key_state(TOAST, lambda _: None)[0], js.UNCHECKED)
+
+
+@unittest.skipUnless(os.access(HERDR, os.X_OK), f"no herdr build at {HERDR} (set FLEETDECK_TEST_HERDR)")
 class KeySetup(unittest.TestCase):
-    """D.8's second half: the key is bound only where notices are shown,
-    and the toast setting is never changed."""
+    """D.8's second half against herdr's own `config check`: the key is
+    bound only where notices are shown and herdr keeps it; the toast
+    setting is never changed. These cases are herdr's rules, asked of
+    herdr, so each is a fact about the build under test."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self.tmp.name, "config.toml")
-        self.env = {"HERDR_CONFIG_PATH": self.path}
+        self.env = {"HERDR_CONFIG_PATH": self.path, "HERDR_BIN_PATH": HERDR, "PATH": os.environ.get("PATH", "")}
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -362,107 +398,60 @@ class KeySetup(unittest.TestCase):
                 self.assertIsNone(js.bound_key(self.env))
 
     def test_herdr_delivery_binds_once_on_write(self):
-        text = '[ui.toast]\ndelivery = "herdr"\n'
-        rc, said, after = self.setup(text)
-        self.assertEqual((rc, after), (0, text), "without --write nothing is written")
-        rc, said, after = self.setup(text, "--write")
-        self.assertEqual(rc, 0)
-        self.assertTrue(after.startswith(text) and after.endswith(js.KEY_BLOCK))
+        rc, said, after = self.setup(TOAST)
+        self.assertEqual((rc, after), (0, TOAST), "without --write nothing is written")
+        rc, said, after = self.setup(TOAST, "--write")
+        self.assertEqual(rc, 0, said)
+        self.assertTrue(after.startswith(TOAST) and after.endswith(js.KEY_BLOCK))
         self.assertEqual(js.bound_key(self.env), "prefix+t")
         rc, said, again = self.setup(after, "--write")
         self.assertEqual((rc, again), (0, after))
         self.assertIn("already bound", said)
 
-    def test_a_named_action_on_the_key_takes_it_and_the_footer_names_nothing(self):
-        """#83 r1 F6: herdr's [keys] fields win over custom commands."""
-        base = '[ui.toast]\ndelivery = "herdr"\n[keys]\nnew_tab = "prefix+t"\n'
-        rc, said, after = self.setup(base, "--write")
-        self.assertEqual((rc, after), (1, base))
-        self.assertIn("keys.new_tab", said)
-        bound = base + js.KEY_BLOCK
-        self.setup(bound)
-        self.assertIsNone(js.bound_key(self.env), "a binding herdr disables is never named")
-
-    def test_list_valued_keys_match_and_report_a_key_not_a_list(self):
-        text = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = ["prefix+y", "prefix+t"]\n'
-                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
-        self.setup(text)
-        self.assertEqual(js.bound_key(self.env), "prefix+y")
-        other = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = ["prefix+t"]\n'
-                 'type = "plugin_action"\ncommand = "x.y"\n')
-        self.assertEqual(self.setup(other, "--write")[0], 1)
-
-    def test_an_uppercase_letter_is_shift_as_herdr_reads_it(self):
-        """#83 r2 F9: prefix+T is shift+t to herdr, never prefix+t."""
-        self.assertEqual(js.key_combo("prefix+T"), "prefix+shift+t")
-        self.assertEqual(js.key_combo("ctrl+alt+Tab"), js.key_combo("alt+ctrl+tab"))
-
-    def test_keys_herdr_rejects_or_aliases(self):
-        """#83 r2b F11: herdr takes `prefix+` only lowercase, and reads its
-        modifier and key aliases as one key."""
-        self.assertEqual(js.key_combo("Prefix+t"), "")
-        self.assertEqual(js.key_combo("prefix+x+t"), "")
-        self.assertEqual(js.key_combo("control+t"), js.key_combo("ctrl+t"))
-        self.assertEqual(js.key_combo("option+t"), js.key_combo("alt+t"))
-        self.assertEqual(js.key_combo("cmd+t"), js.key_combo("super+t"))
-        self.assertEqual(js.key_combo("prefix+Return"), js.key_combo("prefix+enter"))
-        self.assertNotEqual(js.key_combo("prefix+t"), js.key_combo("t"))
-        bad = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "Prefix+t"\n'
-               'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
-        self.setup(bad)
-        self.assertIsNone(js.bound_key(self.env), "a binding herdr disables is never named")
-        for named in ('new_tab = "Prefix+t"', 'navigate_pane_left = "prefix+t"'):
-            with self.subTest(named=named):
-                rc, said, _ = self.setup(f'[ui.toast]\ndelivery = "herdr"\n[keys]\n{named}\n', "--write")
-                self.assertEqual(rc, 0, said)
-        mine = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+T"\n'
-                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
-        self.setup(mine)
-        self.assertEqual(js.bound_key(self.env), "prefix+T", "the footer names the key as it is bound")
-        other = '[ui.toast]\ndelivery = "herdr"\n[keys]\nnew_tab = "prefix+T"\n'
-        rc, said, after = self.setup(other, "--write")
-        self.assertEqual(rc, 0, said)
-        self.assertEqual(js.bound_key(self.env), "prefix+t")
-
-    def test_herdr_reads_a_modifier_anywhere_and_f_keys_as_numbers(self):
-        """#83 r3 F12."""
-        self.assertEqual(js.key_combo("t+ctrl"), js.key_combo("ctrl+t"))
-        self.assertEqual(js.key_combo("prefix+t+ctrl"), js.key_combo("prefix+ctrl+t"))
-        self.assertEqual(js.key_combo("prefix+f05"), js.key_combo("prefix+f5"))
-        for bad in ("prefix+foo", "prefix+f256", "prefix+f\u0665", "prefix+t+u", "prefix++t", "ctrl++x"):
-            with self.subTest(bad=bad):
-                self.assertEqual(js.key_combo(bad), "")
-        mine = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+t+ctrl"\n'
-                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
-        rc, said, _ = self.setup(mine)
-        self.assertEqual((rc, js.bound_key(self.env)), (0, "prefix+t+ctrl"), said)
-
-    def test_keys_herdr_disables_are_never_named_and_say_why(self):
-        """#83 r3 pre-existing: a direct unmodified key takes typing, and
-        prefix+<the prefix key> is reserved; herdr disables both."""
-        for key, prefix in (("t", ""), ("T", ""), ("prefix+ctrl+6", ""), ("prefix+f12", 'prefix = "f12"\n')):
-            with self.subTest(key=key):
-                text = (f'[ui.toast]\ndelivery = "herdr"\n[keys]\n{prefix}[[keys.command]]\nkey = "{key}"\n'
-                        'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+    def test_keys_herdr_disables_are_never_named(self):
+        """#83 r1 F6, r2 F9, r2b F11, r3 F12, r4 F13: each was a rule of
+        herdr's copied here wrongly; herdr now answers for itself."""
+        for text in (TOAST + '[keys]\nnew_tab = "prefix+t"\n' + shell("prefix+t"),
+                     TOAST + shell("Prefix+t"),
+                     TOAST + shell("t"),
+                     TOAST + '[keys]\nprefix = "ctrl+b"\n' + shell("ctrl+b"),
+                     TOAST + '[keys]\nprefix = "t"\n' + shell("prefix+t")):
+            with self.subTest(text=text):
                 rc, said, _ = self.setup(text)
-                self.assertIsNone(js.bound_key(self.env))
+                self.assertIsNone(js.bound_key(self.env), said)
                 self.assertEqual(rc, 1)
-        rc, said, _ = self.setup('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "Prefix+t"\n'
-                                 'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
-        self.assertIn("which herdr cannot bind", said)
-        self.assertNotIn("prefix+t is bound to", said)
+                self.assertIn("herdr disables its key", said)
+
+    def test_keys_herdr_keeps_are_named_as_spelled(self):
+        for key, extra in (("prefix+t+ctrl", ""), ("prefix+T", ""), ("prefix+ctrl+6", '[keys]\nprefix = "n"\n')):
+            with self.subTest(key=key):
+                self.setup(TOAST + extra + shell(key))
+                self.assertEqual(js.bound_key(self.env), key)
+
+    def test_a_key_held_by_another_is_left_alone_and_said(self):
+        for text in (TOAST + '[keys]\nnew_tab = "prefix+t"\n',
+                     TOAST + '[keys]\nprefix = "t"\n',
+                     TOAST + '[[keys.command]]\nkey = "prefix+t"\ntype = "shell"\ncommand = "echo done by me"\n'):
+            with self.subTest(text=text):
+                rc, said, after = self.setup(text, "--write")
+                self.assertEqual((rc, after), (1, text), said)
+                self.assertIn("prefix+t cannot be bound", said)
+
+    def test_a_free_key_beside_a_navigate_field_is_bound(self):
+        rc, said, _ = self.setup(TOAST + '[keys]\nnavigate_pane_left = "alt+h"\n', "--write")
+        self.assertEqual(rc, 0, said)
 
     def test_an_inline_command_array_is_not_appended_to(self):
-        text = '[ui.toast]\ndelivery = "herdr"\n[keys]\ncommand = []\n'
+        text = TOAST + '[keys]\ncommand = []\n'
         rc, said, after = self.setup(text, "--write")
         self.assertEqual((rc, after), (1, text))
 
-    def test_a_key_taken_by_another_command_is_left_alone(self):
-        text = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+t"\n'
-                'type = "plugin_action"\ncommand = "x.y"\n')
-        rc, said, after = self.setup(text, "--write")
-        self.assertEqual((rc, after), (1, text))
-        self.assertIn("x.y", said)
+    def test_herdr_missing_binds_and_names_nothing(self):
+        self.env["HERDR_BIN_PATH"] = os.path.join(self.tmp.name, "no-herdr")
+        self.env["PATH"] = self.tmp.name
+        rc, said, after = self.setup(TOAST, "--write")
+        self.assertEqual((rc, after), (1, TOAST))
+        self.assertIsNone(js.bound_key(self.env))
 
 
 if __name__ == "__main__":
