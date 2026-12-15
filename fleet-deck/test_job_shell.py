@@ -399,7 +399,6 @@ class KeyStateLogic(unittest.TestCase):
     def test_setup_leaves_a_partly_bound_action_as_it_is(self):
         """#83 r7 risk: PARTIAL must not fall through to appending a second
         binding."""
-        import contextlib  # noqa: F401
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "config.toml")
             text = TOAST + ('[[keys.command]]\nkey = ["t", "prefix+t"]\ntype = "plugin_action"\n'
