@@ -1484,7 +1484,8 @@ live account:
 
 `fetched` and the op beside the loop are asked of python-dev-01 in
 REQUEST 01a2766b-b8a7, taken as their j325; `fetched`'s source is
-revised as above in REQUEST 01a27674-6a33. Neither is built yet.
+revised as above in REQUEST 01a27674-6a33 and corrected in
+REQUEST 01a277e3-01a5. Neither is built yet.
 
 **Questions for rust-ui-dev.**
 - The language and plugin form: the owner's direction is quoted in
