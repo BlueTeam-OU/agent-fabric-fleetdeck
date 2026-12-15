@@ -411,7 +411,7 @@ class KeySetup(unittest.TestCase):
                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
         self.setup(bad)
         self.assertIsNone(js.bound_key(self.env), "a binding herdr disables is never named")
-        for named in ('new_tab = "Prefix+t"', 'navigate_left = "prefix+t"'):
+        for named in ('new_tab = "Prefix+t"', 'navigate_pane_left = "prefix+t"'):
             with self.subTest(named=named):
                 rc, said, _ = self.setup(f'[ui.toast]\ndelivery = "herdr"\n[keys]\n{named}\n', "--write")
                 self.assertEqual(rc, 0, said)
@@ -423,6 +423,34 @@ class KeySetup(unittest.TestCase):
         rc, said, after = self.setup(other, "--write")
         self.assertEqual(rc, 0, said)
         self.assertEqual(js.bound_key(self.env), "prefix+t")
+
+    def test_herdr_reads_a_modifier_anywhere_and_f_keys_as_numbers(self):
+        """#83 r3 F12."""
+        self.assertEqual(js.key_combo("t+ctrl"), js.key_combo("ctrl+t"))
+        self.assertEqual(js.key_combo("prefix+t+ctrl"), js.key_combo("prefix+ctrl+t"))
+        self.assertEqual(js.key_combo("prefix+f05"), js.key_combo("prefix+f5"))
+        for bad in ("prefix+foo", "prefix+f256", "prefix+f\u0665", "prefix+t+u", "prefix++t", "ctrl++x"):
+            with self.subTest(bad=bad):
+                self.assertEqual(js.key_combo(bad), "")
+        mine = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+t+ctrl"\n'
+                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        rc, said, _ = self.setup(mine)
+        self.assertEqual((rc, js.bound_key(self.env)), (0, "prefix+t+ctrl"), said)
+
+    def test_keys_herdr_disables_are_never_named_and_say_why(self):
+        """#83 r3 pre-existing: a direct unmodified key takes typing, and
+        prefix+<the prefix key> is reserved; herdr disables both."""
+        for key, prefix in (("t", ""), ("T", ""), ("prefix+ctrl+6", ""), ("prefix+f12", 'prefix = "f12"\n')):
+            with self.subTest(key=key):
+                text = (f'[ui.toast]\ndelivery = "herdr"\n[keys]\n{prefix}[[keys.command]]\nkey = "{key}"\n'
+                        'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+                rc, said, _ = self.setup(text)
+                self.assertIsNone(js.bound_key(self.env))
+                self.assertEqual(rc, 1)
+        rc, said, _ = self.setup('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "Prefix+t"\n'
+                                 'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        self.assertIn("which herdr cannot bind", said)
+        self.assertNotIn("prefix+t is bound to", said)
 
     def test_an_inline_command_array_is_not_appended_to(self):
         text = '[ui.toast]\ndelivery = "herdr"\n[keys]\ncommand = []\n'

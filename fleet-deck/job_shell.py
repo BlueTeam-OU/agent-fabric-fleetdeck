@@ -512,6 +512,8 @@ command = "{SHELL_ACTION}"
 description = "account shell for this job"
 '''
 BOUND, FREE, TAKEN, NO_TOAST, UNREADABLE_CONFIG = "bound", "free", "taken", "no-toast", "unreadable"
+# The action is bound, but to keys herdr rejects or disables.
+UNUSABLE = "unusable"
 
 
 def config_path(env: dict[str, str]) -> str:
@@ -539,11 +541,19 @@ def key_state(text: str) -> tuple[str, str]:
     # registered before any custom command, and an earlier command before a
     # later one; a later claim on a held key is disabled
     # (src/config/keybinds.rs). A key is a string or a list of them.
-    holder: dict[str, str] = {}
-    for name, value in (cfg.get("keys") or {}).items() if isinstance(cfg.get("keys"), dict) else ():
-        # navigate_* keys live in a registry of their own in herdr, never
-        # holding a key a command could take.
-        if name != "command" and not name.startswith("navigate"):
+    named = cfg.get("keys") if isinstance(cfg.get("keys"), dict) else {}
+    # `prefix+<a prefix key>` is reserved: herdr disables it (reject_binding).
+    # The prefix keys are the config's, else herdr's default (model.rs).
+    prefixes = {k for f in ("prefix", "extra_prefixes") for k, _ in key_list(named.get(f))} \
+        or {key_combo("ctrl+6")}
+    reserved = {f"prefix+{p}" for p in prefixes}
+    holder: dict[str, str] = {k: "keys.prefix (reserved)" for k in reserved}
+    for name, value in named.items():
+        # navigate_* keys live in a registry of their own in herdr, and the
+        # prefix fields are the prefix, not an action: neither holds a key a
+        # command could take. An unknown field is counted: a key it might
+        # hold is refused, never bound over.
+        if name not in ("command", "prefix", "extra_prefixes") and not name.startswith("navigate"):
             for k, _ in key_list(value):
                 holder.setdefault(k, f"keys.{name}")
     mine = None
@@ -558,7 +568,11 @@ def key_state(text: str) -> tuple[str, str]:
         return BOUND, mine
     if any(e.get("command") == SHELL_ACTION for e in entries):
         held = [(k, s) for e in entries if e.get("command") == SHELL_ACTION for k, s in key_list(e.get("key"))]
-        return TAKEN, ", ".join(f"{s} by {holder[k]}" for k, s in held if k in holder) or "no key"
+        if not held:
+            spelled = [str(v) for e in entries if e.get("command") == SHELL_ACTION
+                       for v in (e.get("key") if isinstance(e.get("key"), list) else [e.get("key")])]
+            return UNUSABLE, ", ".join(spelled) or "none"
+        return TAKEN, ", ".join(f"{s} by {holder[k]}" for k, s in held if k in holder)
     shell_key = key_combo(SHELL_KEY)
     if shell_key in holder:
         return TAKEN, holder[shell_key]
@@ -585,27 +599,39 @@ NAMED_KEYS = {"space": " ", " ": " ", "enter": "enter", "return": "enter", "esc"
 
 def key_combo(spelled: str) -> str:
     """A key as herdr's parse_binding_string and parse_key_combo
-    (src/config/keybinds.rs) tell keys apart, or "" for one herdr rejects
-    and disables: `prefix+` only as that exact lowercase leading literal;
-    modifiers by herdr's aliases, in any order and case; a named key by its
-    aliases, in any case; a single uppercase letter read as shift plus that
-    letter, so `prefix+T` is not `prefix+t`, and `Prefix+t` is no key."""
+    (src/config/keybinds.rs) read it, or "" for one herdr rejects or
+    disables, which therefore binds nothing:
+    - `prefix+` only as that exact lowercase leading literal (`Prefix+t` is
+      no key);
+    - every other token a modifier, by herdr's aliases and in any case and
+      position (`t+ctrl` is `ctrl+t`), except exactly one key;
+    - a named key by its aliases in any case; `f<n>` with n 0-255;
+      a single uppercase letter read as shift plus that letter;
+    - a direct (unprefixed) printable key with no modifier but shift is
+      disabled, as it would take typing (reject_binding).
+    Reserving `prefix+<the prefix key>` needs the config's prefix: that is
+    key_state's."""
     s = spelled.strip()
     prefix = s.startswith("prefix+")
     body = s[len("prefix+"):] if prefix else s
     if body == "+":
-        mods, key = [], "+"
+        tokens, key = [], "+"
     elif body.endswith("++"):
-        mods, key = body[:-2].split("+"), "+"
+        tokens, key = body[:-2].split("+"), "+"
+        if not all(MODIFIERS.get(m.strip().lower()) for m in tokens):
+            return ""
     else:
-        *mods, key = body.split("+")
+        tokens, key = body.split("+"), None
     modifiers = set()
-    for m in mods:
-        canon = MODIFIERS.get(m.strip().lower())
-        if canon is None:
-            return ""       # two keys, an empty token, or a misspelt `prefix`
-        modifiers.add(canon)
-    key = key.strip()
+    for token in (tok.strip() for tok in tokens):
+        if not token:
+            return ""
+        if (canon := MODIFIERS.get(token.lower())) is not None:
+            modifiers.add(canon)
+        elif key is None:
+            key = token
+        else:
+            return ""       # a second key: herdr refuses the binding
     if not key:
         return ""
     if len(key) == 1:
@@ -617,9 +643,12 @@ def key_combo(spelled: str) -> str:
         if key == "tab" and "shift" in modifiers:
             modifiers.discard("shift")
             key = "backtab"
-    elif key.lower().startswith("f") and key[1:].isdigit():
-        key = key.lower()
+    elif key[:1] in "fF" and key[1:].isascii() and key[1:].isdigit() and int(key[1:]) <= 255:
+        key = f"f{int(key[1:])}"
     else:
+        return ""
+    printable = len(key) == 1 and key.isprintable()
+    if not prefix and printable and not modifiers - {"shift"}:
         return ""
     return ("prefix+" if prefix else "") + "+".join([*sorted(modifiers), key])
 
@@ -660,6 +689,15 @@ def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
     if state == BOUND:
         out.write(f"{SHELL_ACTION} is already bound to {detail}\n")
         return 0
+    if state == UNUSABLE:
+        out.write(f"{SHELL_ACTION} is bound in {path} to {detail}, which herdr cannot bind "
+                  f"(a misspelt prefix+, two keys, or a key that would take typing): nothing bound; fix that key\n")
+        return 1
+    if state == TAKEN and " by " in detail:
+        # The action has keys of its own, each held first by another binding.
+        out.write(f"{SHELL_ACTION} is bound in {path} to {detail}, which herdr keeps for the first: "
+                  "nothing bound; bind it to a free key\n")
+        return 1
     if state == TAKEN:
         out.write(f"{SHELL_KEY} is bound to {detail} in {path}: nothing bound; bind {SHELL_ACTION} to a free key\n")
         return 1
