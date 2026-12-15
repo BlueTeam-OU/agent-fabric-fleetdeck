@@ -426,9 +426,12 @@ def agents_of(placements, store: Store, sections: tuple[str, ...], whys: dict[st
     return out
 
 
-def status(view: View, agents: list[vr.Agent], focused: bool, store: Store) -> vr.Status:
-    records = [r for a in agents for s, r in a.sections.items() if s in view.sections]
-    return vr.Status(focused=focused, fetching=tuple(s for s in view.sections if s in view.refresher.running),
+def status(view: View, agents: list[vr.Agent], focused: bool, store: Store,
+           sections: tuple[str, ...] | None = None) -> vr.Status:
+    """The status of the view's sections, or of `sections` among them."""
+    sections = view.sections if sections is None else tuple(s for s in sections if s in view.sections)
+    records = [r for a in agents for s, r in a.sections.items() if s in sections]
+    return vr.Status(focused=focused, fetching=tuple(s for s in sections if s in view.refresher.running),
                      now=utc_now(), oldest=vr.oldest_at(records),
                      from_cache=not store.fetched, snapshot=view.snapshot)
 
@@ -580,6 +583,19 @@ FROM_BOARD, OVERLAY, IN_TAB = "from-board", "overlay", "in-tab"
 BACK_TO_BOARD = "back-to-board"
 
 
+# The levels below the agent view (C4). PR detail (C3) is the next: a
+# level pushed from a PR line, kind and id beside JOB's, and popped by the
+# same Esc.
+JOB = "job"
+
+
+@dataclass
+class Level:
+    kind: str
+    ident: str
+    scroll: int = 0
+
+
 @dataclass
 class AgentNav:
     """Where a person is in the agent view, moved by keys. Pure, like Nav:
@@ -603,6 +619,17 @@ class AgentNav:
     # arrives first: closed jobs read before open ones would otherwise
     # pin it to a closed row (F9).
     moved: bool = False
+    # C4's depth: the screens opened over the agent view, innermost last.
+    # Each keeps its own scroll, and the agent view's stays as it was.
+    depth: list[Level] = field(default_factory=list)
+    # Going back reveals the row that was opened: it may have moved
+    # section while its detail was shown (F12 with F10).
+    reveal_next: bool = False
+
+    @property
+    def detail(self) -> str | None:
+        """The job whose detail is shown, if that is the screen."""
+        return self.depth[-1].ident if self.depth and self.depth[-1].kind == JOB else None
 
     def place(self, rows: list[tuple[int, str]], room: int, length: int) -> None:
         self.rows, self.room, self.length = rows, max(1, room), length
@@ -615,6 +642,10 @@ class AgentNav:
         elif not (self.index < len(ids) and ids[self.index] == self.job):
             self.index = ids.index(self.job) if self.job in ids else min(self.index, len(ids) - 1)
         self.job = ids[self.index]
+        if self.reveal_next:
+            self.reveal_next = False
+            self.scroll = min(self.scroll, self.last_scroll())
+            self.reveal()
 
     def selected_row(self) -> int | None:
         return self.rows[self.index][0] if self.job is not None else None
@@ -664,6 +695,8 @@ class AgentNav:
             return None
         if ev == "r":
             return REFETCH
+        if self.depth:
+            return self.deeper_key(ev, page)
         if self.context == IN_TAB and ev in ("q", "Q", ESCAPE):
             # Nothing to close: ended, the pane would be a bare shell where
             # the agent's screen was. The chord leaves it.
@@ -675,17 +708,43 @@ class AgentNav:
         if ev in (UP, DOWN, "k", "j") and self.rows:
             self.step(-1 if ev in (UP, "k") else 1)
             return None
+        if ev == ENTER:
+            # Only a selection the person can see: Enter on a row a page
+            # key has scrolled away would open a job not on screen.
+            if self.job is not None and self.index in self.in_sight():
+                self.depth.append(Level(JOB, self.job))
+                self.moved = True
+            return None
         # A page key scrolls and leaves the selection where it is (R3), so
         # it may leave it out of sight.
         self.scroll = min(move(self.scroll, ev, page, 1 << 16), self.last_scroll())
         return None
 
+    def deeper_key(self, ev: str, page: int) -> str | None:
+        """A key on a screen opened over the agent view: Esc and Backspace
+        go back one level in every context (C4), and `q` closes the pane
+        where it does at the top."""
+        if ev in (ESCAPE, BACK):
+            level = self.depth.pop()
+            if level.kind == JOB and not self.depth:
+                self.job, self.moved, self.reveal_next = level.ident, True, True
+            return None
+        if ev in ("q", "Q"):
+            return None if self.context == IN_TAB else QUIT
+        level = self.depth[-1]
+        level.scroll = move(level.scroll, ev, page, 1 << 16)
+        return None
+
     def keys(self) -> str:
+        if self.depth:
+            return vr.JOB_TAB_KEYS if self.context == IN_TAB else vr.JOB_KEYS
         if self.rows:
             return {IN_TAB: vr.TAB_JOB_KEYS, OVERLAY: vr.OVERLAY_JOB_KEYS}.get(self.context, vr.AGENT_JOB_KEYS)
         return {IN_TAB: vr.TAB_KEYS, OVERLAY: vr.OVERLAY_KEYS}.get(self.context, vr.AGENT_KEYS)
 
     def help_keys(self) -> tuple:
+        if self.depth:
+            return vr.JOB_TAB_HELP if self.context == IN_TAB else vr.JOB_HELP
         keys = {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
         # The context's own keys after the arrows' lines are the same either way.
         return (*vr.JOB_SELECT_HELP, *keys[len(vr.SCROLL_HELP):]) if self.rows else keys
@@ -774,16 +833,8 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         resting = paused(in_tab, focused, agent_view)
         if resting:
             lines = [[(PAUSED_LINE, vr.DIM)]]
-        elif agent_view is not None and agent_nav.help:
-            lines = vr.help_lines(agent_view.agent, agent_nav.help_keys(), width, height, ascii_only)
         elif agent_view is not None:
-            a = agents_of({agent_view.agent: placements[agent_view.agent]}, store, agent_view.sections,
-                          agent_view.whys, fleet)[0]
-            layout = vr.agent_layout(a, samples, status(agent_view, [a], focused, store), width, height, ascii_only)
-            # Placed before it is drawn: the row marked is the one a key acts on.
-            agent_nav.place(layout.jobs, layout.room, len(layout.body))
-            lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
-                                                      agent_nav.keys(), width, height)
+            lines = agent_screen(agent_nav, agent_view, placements, store, samples, focused, width, height, ascii_only)
         else:
             lines = screen_lines(nav, current, placements, store, focused, width, height, ascii_only)
         painter.paint(lines)
@@ -833,6 +884,31 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
             refetch_asked.refetch()
             refetch_asked = None
         (agent_view or view_of(nav.screen)).tick(focused)
+
+
+def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samples: vr.Samples,
+                 focused: bool | None, width: int, height: int, ascii_only: bool) -> list[vr.Line]:
+    """The agent pane's screen at its depth: the agent view, a job's
+    detail over it, or `?` over either."""
+    if agent_nav.help:
+        title = view.agent + (f" {agent_nav.detail}" if agent_nav.detail else "")
+        return vr.help_lines(title, agent_nav.help_keys(), width, height, ascii_only)
+    a = agents_of({view.agent: placements[view.agent]}, store, view.sections, view.whys, view.fleet)[0]
+    if agent_nav.detail is not None:
+        level = agent_nav.depth[-1]
+        # Its age is its two lists', as `snapshot job` gives it: the agent
+        # view's other sections are not on this screen.
+        lines, level.scroll = rr.job_screen(
+            a.login, a.host, level.ident, a.sections.get("jobs"), a.sections.get("closed_jobs"),
+            status(view, [a], focused, store, JOB_SECTIONS), level.scroll, width, height,
+            agent_nav.keys(), ascii_only)
+        return lines
+    layout = vr.agent_layout(a, samples, status(view, [a], focused, store), width, height, ascii_only)
+    # Placed before it is drawn: the row marked is the one a key acts on.
+    agent_nav.place(layout.jobs, layout.room, len(layout.body))
+    lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
+                                              agent_nav.keys(), width, height)
+    return lines
 
 
 def paused(in_tab: bool, focused: bool | None, view: "View | None") -> bool:

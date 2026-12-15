@@ -295,6 +295,20 @@ class JobDetail(unittest.TestCase):
         return [vr.line_text(line) for line in
                 rr.job_lines("architect-cto-01", "develop-qzapp", job, jobs, closed, status(snapshot=True), width)]
 
+    def test_in_a_pane_the_title_stays_and_the_sections_scroll_under_it(self):
+        whole = self.lines()
+        top = len(rr.job_parts("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True), 100)[0])
+        lines, scroll = rr.job_screen("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True),
+                                      3, 100, 10, vr.JOB_KEYS)
+        rows = text(lines)
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows[:top], whole[:top])
+        self.assertEqual(rows[top:9], whole[top + 3:top + 3 + 9 - top])
+        self.assertEqual((rows[-1], scroll), (vr.JOB_KEYS, 3))
+        _, scroll = rr.job_screen("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True),
+                                  999, 100, 10, vr.JOB_KEYS)
+        self.assertEqual(scroll, len(whole) - top - (9 - top), "clamped to the last page")
+
     def test_the_nine_sections_in_order_with_what_is_not_sent_said(self):
         rows = self.lines()
         self.assertTrue(rows[0].startswith("architect-cto-01 @ develop-qzapp · j40 · active · normal · snapshot"), rows[0])

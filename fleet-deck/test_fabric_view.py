@@ -989,5 +989,137 @@ class JobRows(unittest.TestCase):
         self.assertEqual(placed(fv.IN_TAB).keys(), fv.vr.TAB_JOB_KEYS)
         self.assertEqual(placed(fv.OVERLAY).keys(), fv.vr.OVERLAY_JOB_KEYS)
 
+
+class Depth(unittest.TestCase):
+    """C4: agent view, then job detail, in each of the three contexts."""
+
+    def opened(self, context, job_steps=1):
+        nav = placed(context)
+        for _ in range(job_steps):
+            nav.key(fv.DOWN, 10)
+        self.assertIsNone(nav.key(fv.ENTER, 10))
+        self.assertEqual(nav.detail, ["j1", "j2", "j3", "j4"][job_steps])
+        return nav
+
+    def test_enter_opens_the_selected_job(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            nav = self.opened(context)
+            self.assertEqual(nav.keys(), fv.vr.JOB_TAB_KEYS if context == fv.IN_TAB else fv.vr.JOB_KEYS)
+            self.assertIn(fv.vr.JOB_BACK_HELP, nav.help_keys())
+
+    def test_enter_without_a_job_row_in_sight_opens_nothing(self):
+        nav = placed(rows=())
+        nav.key(fv.ENTER, 10)
+        self.assertIsNone(nav.detail)
+        nav = placed()
+        nav.key(fv.END, 10)
+        nav.key(fv.ENTER, 10)
+        self.assertIsNone(nav.detail, "the selection is out of sight")
+
+    def test_esc_and_backspace_go_back_one_level_in_every_context(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            for back in (fv.ESCAPE, fv.BACK):
+                nav = self.opened(context)
+                self.assertIsNone(nav.key(back, 10), (context, back))
+                self.assertIsNone(nav.detail, (context, back))
+
+    def test_at_the_top_level_todays_behaviour_stays(self):
+        for context, ev, does in ((fv.FROM_BOARD, fv.ESCAPE, fv.BACK_TO_BOARD), (fv.FROM_BOARD, fv.BACK, fv.BACK_TO_BOARD),
+                                  (fv.FROM_BOARD, "h", fv.BACK_TO_BOARD), (fv.FROM_BOARD, "q", fv.QUIT),
+                                  (fv.OVERLAY, fv.ESCAPE, fv.QUIT), (fv.OVERLAY, fv.BACK, None), (fv.OVERLAY, "q", fv.QUIT),
+                                  (fv.IN_TAB, fv.ESCAPE, None), (fv.IN_TAB, fv.BACK, None), (fv.IN_TAB, "q", None)):
+            nav = self.opened(context)
+            nav.key(fv.ESCAPE, 10)
+            self.assertEqual(nav.key(ev, 10), does, (context, ev))
+
+    def test_q_closes_at_any_depth_except_in_the_tab(self):
+        for context, does in ((fv.FROM_BOARD, fv.QUIT), (fv.OVERLAY, fv.QUIT), (fv.IN_TAB, None)):
+            for ev in ("q", "Q"):
+                nav = self.opened(context)
+                self.assertEqual(nav.key(ev, 10), does, (context, ev))
+                self.assertEqual(nav.detail, "j2", "q in the tab leaves the screen as it was")
+
+    def test_going_back_selects_the_job_that_was_opened(self):
+        nav = self.opened(fv.FROM_BOARD, job_steps=3)
+        nav.key(fv.ESCAPE, 10)
+        nav.place(nav.rows, nav.room, nav.length)
+        self.assertEqual(nav.job, "j4")
+        # F12 with F10: it moved section while shown, and far below the view.
+        nav = self.opened(fv.FROM_BOARD)
+        nav.key(fv.ESCAPE, 10)
+        nav.place([(2, "j1"), (3, "j3"), (40, "j2")], 10, 60)
+        self.assertEqual((nav.job, nav.selected_row()), ("j2", 40))
+        self.assertIn(40, range(nav.scroll, nav.scroll + nav.room), "back in sight")
+        # F12 with F11: it left the lists while shown.
+        nav = self.opened(fv.FROM_BOARD)
+        nav.key(fv.BACK, 10)
+        nav.place([(2, "j1"), (3, "j3")], 10, 60)
+        self.assertEqual(nav.job, "j3")
+
+    def test_job_detail_scrolls_and_the_agent_views_scroll_waits_beneath(self):
+        nav = placed(scroll=1)
+        nav.key(fv.ENTER, 10)
+        for ev, at in ((fv.DOWN, 1), ("j", 2), (fv.PAGE_DOWN, 12), (fv.UP, 11), (fv.HOME, 0), (fv.END, 1 << 16)):
+            nav.key(ev, 10)
+            self.assertEqual(nav.depth[-1].scroll, at, ev)
+        self.assertEqual((nav.scroll, nav.job), (1, "j1"))
+        self.assertIsNone(nav.key(fv.ENTER, 10), "Enter is PR detail's, not built")
+        self.assertEqual(len(nav.depth), 1)
+
+    def test_help_and_a_refresh_keep_the_depth_and_scroll(self):
+        nav = self.opened(fv.IN_TAB)
+        nav.key(fv.PAGE_DOWN, 10)
+        nav.key("?", 10)
+        self.assertIsNone(nav.key(fv.ESCAPE, 10), "Esc closes only the help")
+        self.assertEqual((nav.detail, nav.depth[-1].scroll), ("j2", 10))
+        self.assertEqual(nav.key("r", 10), fv.REFETCH)
+        self.assertEqual((nav.detail, nav.depth[-1].scroll), ("j2", 10))
+
+
+
+class AgentScreen(unittest.TestCase):
+    """The pane's screen at each depth, from the store's records."""
+
+    def setUp(self):
+        import queue
+        from types import SimpleNamespace
+        from test_view_render import CLOSED, JOBS
+        fleet = SimpleNamespace(SECTIONS={s: SimpleNamespace(ttl=30, derives=()) for s in ("jobs", "closed_jobs")})
+        self.store = fv.Store()
+        self.store.put("jobs", {"alice": JOBS})
+        self.store.put("closed_jobs", {"alice": CLOSED})
+        self.placements = {"alice": SimpleNamespace(host="h", kind="agent")}
+        self.view = fv.View(fleet, fv.vr.AGENT_SECTIONS, "alice", self.store, queue.Queue())
+        self.nav = fv.AgentNav(fv.OVERLAY)
+
+    def draw(self, height=40):
+        return [fv.vr.line_text(l) for l in fv.agent_screen(self.nav, self.view, self.placements, self.store,
+                                                            fv.vr.Samples(), True, 100, height, False)]
+
+    def test_enter_draws_the_jobs_detail_and_esc_the_agent_view_with_it_selected(self):
+        rows = self.draw()
+        self.assertEqual([r for r in rows if r.startswith("> ")][0][:6], "> j34 ")
+        self.assertEqual(rows[-1], fv.vr.OVERLAY_JOB_KEYS)
+        self.nav.key(fv.DOWN, 10)
+        self.nav.key(fv.ENTER, 10)
+        rows = self.draw()
+        self.assertTrue(rows[0].startswith("alice @ h · j40 · active"), rows[0])
+        self.assertIn("Project and topic", rows)
+        self.assertEqual(rows[-1], fv.vr.JOB_KEYS)
+        self.nav.key("?", 10)
+        self.assertTrue(self.draw()[0].startswith("Keys · alice j40"))
+        self.nav.key("?", 10)
+        self.nav.key(fv.ESCAPE, 10)
+        self.assertEqual([r for r in self.draw() if r.startswith("> ")][0][:6], "> j40 ")
+
+    def test_job_detail_scroll_is_clamped_where_it_is_drawn(self):
+        self.draw()
+        self.nav.key(fv.ENTER, 10)
+        self.nav.key(fv.END, 10)
+        self.draw(height=10)
+        self.assertLess(self.nav.depth[-1].scroll, 100)
+        self.assertGreater(self.nav.depth[-1].scroll, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

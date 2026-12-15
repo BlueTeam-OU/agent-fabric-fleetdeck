@@ -631,9 +631,26 @@ def open_list_line(jobs_rec: dict | None, source: dict | None, named=frozenset()
 
 def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
               width: int, ascii_only: bool = False) -> list[Line]:
-    """One job's nine sections, in the spec's order. A job no list could be
-    read for draws every section as not read, under one banner: the one
-    refusal blocks them all."""
+    """One job's nine sections, in the spec's order, every line: a
+    snapshot."""
+    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    return [fit_line(line, width) for line in top + body]
+
+
+def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
+               scroll: int, width: int, height: int, keys: str, ascii_only: bool = False) -> tuple[list[Line], int]:
+    """Job detail in a pane, and the scroll it was drawn at: the title
+    lines stay at the top, as every view's status line, and the sections
+    scroll under them."""
+    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
+
+
+def job_parts(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
+              width: int, ascii_only: bool = False) -> tuple[list[Line], list[Line]]:
+    """(title lines, sections) of one job. A job no list could be read for
+    draws every section as not read, under one banner: the one refusal
+    blocks them all."""
     j_ = sep(ascii_only)
     dot = j_.strip()
     job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
@@ -739,7 +756,7 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
         section(title, created + [[(f"  updated {when}", NORMAL)]])
     else:
         section("Created and updated", missing("Created and updated"))
-    return [fit_line(line, width) for line in top + [[("", NORMAL)]] + body]
+    return top, [[("", NORMAL)]] + body
 
 
 # ── PR detail (spec C3) ─────────────────────────────────────────────

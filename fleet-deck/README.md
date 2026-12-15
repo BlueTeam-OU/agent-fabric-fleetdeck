@@ -704,6 +704,15 @@ account tabs as before.
   The selection is the job: it follows a job that moves section at a
   refresh, and a job that leaves the lists hands it to the row now at
   its place. With no job row, the arrows scroll as on every screen.
+- **Job detail.** Enter on a job row in sight opens its detail in the
+  same pane, the nine sections `snapshot job` prints, its title lines
+  kept at the top while the sections scroll; its age is that of the two
+  job lists. Esc or Backspace goes back one level, to the agent view
+  with that job selected, wherever it now is, on the board's agent view,
+  the overlay and the account tab's agent pane alike; there the agent
+  view keeps today's keys. `q` closes the pane at any depth, except in
+  the account tab's agent pane, where it does nothing. A refresh, `?` or
+  a pause keeps the detail and its scroll.
 - **The agent pane.** In an agent's tab, `prefix+a` (`ctrl+6 a`) shows
   the agent's screen, as `ctrl+6` F4 or a click on `agent` in the second
   row does, and `prefix+a` again shows the harness. The difference: a row
@@ -897,7 +906,7 @@ account tabs as before.
   fleet-deck snapshot plan
   fleet-deck snapshot prs
   fleet-deck snapshot hosts              # one block a host (no pane yet)
-  fleet-deck snapshot job <login> <jN>   # one job's detail (no pane yet)
+  fleet-deck snapshot job <login> <jN>   # Enter on that job in the agent view
   fleet-deck snapshot pr <repo>#<n>      # one PR's detail (no pane yet)
   ```
 
