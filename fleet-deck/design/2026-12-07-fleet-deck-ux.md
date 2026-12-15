@@ -581,7 +581,8 @@ PR term, both ruled out below.)
   `worktree` op, one job per ask. Until one ask can answer every job
   (section 9, Q-P9), the deck asks only for rows in sight (and a
   row out of sight that the oldest value counts, "A row is in sight as
-  laid out with the sections' own age", below), and a row
+  laid out with the sections' own age" and "A row drawn with the
+  counted age counts too", below), and a row
   reads `worktree …` until its answer arrives. A snapshot asks for every
   row it prints. In both cases the deck asks only for a row whose job
   records a worktree (a non-empty string, as in C2 item 7); every other
@@ -679,8 +680,8 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
   younger age than a value on screen. (revised: j330) #87 counts them
   at 8d645fa6; it counted only the sections' records when this was
   ruled. Two exceptions, ruled for #87 (j330, REPLY 01a27b76 to
-  rust-ui-dev-01's QUESTION 01a27b75), both of which can make the line
-  read older, never younger:
+  rust-ui-dev-01's QUESTION 01a27b75), and a rule the first one needs
+  (#89 r3), all of which can make the line read older, never younger:
   - **A row is in sight as laid out with the sections' own age.** On a
     narrow pane, an older reading's age can lengthen the title line,
     move the host below it and take the last row in sight out of sight,
@@ -706,9 +707,9 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
     F8, F9). An older age can be shorter in cells than the sections'
     age (`10 s ago` is 8 cells, `1 h ago` and `2 d ago` 7), and a
     shorter title can show a row that the sections' age does not,
-    whose reading may be older still. That happens whenever a reading
-    an hour or more old is in sight beside sections seconds or minutes
-    old, as after scrolling back to a row. So the line is laid out
+    whose reading may be older still. That happens whenever a reading's
+    age has fewer cells than the sections' age, for example `1 h ago`
+    beside `10 s ago`, as after scrolling back to a row (#89 r4 F9). So the line is laid out
     with the age counted, every reading drawn there counts as well,
     and where that brings an older one it is laid out again with it,
     until a layout draws no reading older than its age. It ends: a
@@ -728,8 +729,9 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
 - **For the worktree ask, a row is in sight when either of its lines
   is** (as #87 does): a row whose second line alone shows is asked, and
   so is one whose first line alone shows. This is the ask's rule only.
-  A row counted out of sight under the oldest value's first exception
-  (above) is asked too (#89 r2).
+  A row counted out of sight under the oldest value's first exception,
+  or on the way its next bullet lays out (above), is asked too (#89
+  r2, r4).
   The selection rules above (↑/↓ after a scroll) still key on a row's
   first line. In C.1a, the pane shows whole rows, so the count "the
   third row in sight" is unchanged.
@@ -1189,8 +1191,8 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   `oldest value 1 min ago`. Any other age fails: marking a row due
   does not age its reading.
 
-  (revised: j330) The two exceptions, on the same kind of fixture, the
-  clock standing:
+  (revised: j330) The two exceptions and the rule between them, on the
+  same kind of fixture, the clock standing:
   - Narrow pane (revised: #89 r1 F4, the fixture of #87's
     `test_the_age_drawn_is_never_younger_than_a_reading_in_sight_at_any_size`):
     login `alice`, ten queued job rows `j1` to `j10`, each with a
@@ -1220,7 +1222,12 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
     states an age younger than a reading drawn. Across the sizes, the
     case "`j10` drawn with the 7-cell age and not with the sections'
     8-cell `10 s ago`" must occur at least once, or the fixture failed
-    to test the rule.
+    to test the rule. (revised: #89 r4 F10) Then again with `j10`
+    answered 10 h ago (8 cells): wherever `j10` is drawn with `1 h ago`
+    and not with `10 s ago`, line 1 reads `10 h ago` with `j10` out of
+    sight, the first row in sight is the same as with `1 h ago`, and
+    `j10` is asked, its answer being past the TTL. That case must occur
+    at least once. It fails at `1 h ago`, or if `j10` is not asked.
   - Term not drawn (revised: #89 r1 F1, F5): the C.1b fixture's job
     for login `alice` on host `h`, its `dirty` reading answered 3 min
     ago, the sections read 10 s ago and every other reading younger
