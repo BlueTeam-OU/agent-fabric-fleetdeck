@@ -1270,5 +1270,31 @@ class PlacementsOf(unittest.TestCase):
         self.assertEqual(fv.placements_of(new), {"b": None})
 
 
+class ExitOnSignals(unittest.TestCase):
+    """#83 r1 F3: a pane closed by herdr (SIGHUP, then SIGTERM) still runs
+    the view's finally, which removes the hand-over."""
+
+    def test_sighup_and_sigterm_run_finally(self):
+        import signal as sg
+        import subprocess as sp
+        import sys
+        import tempfile
+        here = os.path.dirname(os.path.abspath(__file__))
+        for sig in (sg.SIGHUP, sg.SIGTERM):
+            with self.subTest(sig=sig), tempfile.TemporaryDirectory() as d:
+                mark = os.path.join(d, "finally")
+                code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import fabric_view as fv\n"
+                        "fv.exit_on_signals()\n"
+                        "try:\n    print('ready', flush=True); time.sleep(30)\n"
+                        "finally:\n    open(sys.argv[2], 'w').close()\n")
+                env = {k: v for k, v in os.environ.items() if not k.startswith("HERDR")}
+                p = sp.Popen([sys.executable, "-c", code, here, mark], stdout=sp.PIPE, env=env)
+                self.assertEqual(p.stdout.readline().strip(), b"ready")
+                p.send_signal(sig)
+                p.wait(10)
+                p.stdout.close()
+                self.assertTrue(os.path.exists(mark), f"finally did not run on {sig}")
+
+
 if __name__ == "__main__":
     unittest.main()

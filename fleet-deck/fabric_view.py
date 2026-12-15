@@ -802,9 +802,18 @@ class HandOver:
         self.kept = None
 
 
+def exit_on_signals() -> None:
+    """SIGTERM and SIGHUP end the view through sys.exit, so `run`'s finally
+    removes the hand-over. herdr closes a pane with SIGHUP first
+    (src/pane.rs shutdown_pane_processes), and Python's default for it
+    ends the process without running a finally."""
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(0))
+
+
 def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = False) -> int:
     """The view in its pane, its hand-over removed however it ends: a
-    return, `q`, SIGTERM (sys.exit in main), or an exception."""
+    return, `q`, SIGTERM or SIGHUP (exit_on_signals), or an exception."""
     handover = HandOver(os.environ)
     try:
         return _run(curses, screen, fleet, mode, login, in_tab, handover)
@@ -1548,14 +1557,17 @@ def main(argv: list[str] | None = None) -> int:
 
     import curses  # noqa: PLC0415 — `open` and the refusals above need no terminal
     os.environ.setdefault("ESCDELAY", "25")
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    exit_on_signals()
     try:
         return curses.wrapper(lambda screen: run(curses, screen, fleet, mode, login, in_tab))
     except KeyboardInterrupt:
         return 0
     finally:
-        sys.stdout.write(closing(in_tab))
-        sys.stdout.flush()
+        try:
+            sys.stdout.write(closing(in_tab))
+            sys.stdout.flush()
+        except OSError:
+            pass    # a hung-up terminal: nothing left to restore
 
 
 def initial_focus(env) -> bool | None:
