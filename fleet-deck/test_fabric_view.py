@@ -1501,12 +1501,41 @@ class RunningWorktrees(unittest.TestCase):
         self.assertIn("10 min ago", " ".join(rows[:3]))
         self.assertNotIn("j5", drawn)
         self.assertIn("j5", self.nav.counted)
-        self.assertIn("j5", asked, "the row that set the age is asked")
-        self.assertNotIn("j6", asked, "never a row neither drawn nor counted")
+        # Read off the asks, which `want` writes before the thread starts,
+        # never off the list the thread appends to.
+        self.assertTrue(worktrees.asks[("alice", "j5")].out, "the row that set the age is asked")
+        self.assertFalse(worktrees.asks[("alice", "j6")].out, "never a row neither drawn nor counted")
         self.take(worktrees, len(asked))
         rows = self.draw(worktrees, height=height, width=width)
         self.assertNotIn("10 min ago", " ".join(rows[:3]))
         self.assertIn("j5", [self.nav.rows[i][1] for i in self.nav.drawn()])
+
+    def test_a_hidden_row_that_set_no_age_is_not_asked(self):
+        # j4's old reading, in sight in both layouts, sets the age and hides
+        # j5; j5 has never been asked and set nothing, so it waits until it
+        # is in sight (#87 r4 F7; C1 asks only for the rows in sight).
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.placements["alice"].host = "develop-qzapp-a-long-host-name"
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+        worktrees = self.worktrees(lambda *a: fv.vr.WorktreeRead(clean))
+        for n in range(1, 5):
+            at = "2026-12-14T17:49:10Z" if n == 4 else "2026-12-14T17:59:09Z"
+            worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, 0.0, fv.vr.WorktreeRead(clean, at=at), 0.0,
+                                                                out=False)
+        worktrees.tokens = 4
+        rows = self.draw(worktrees, height=26, width=56)
+        self.assertIn("10 min ago", " ".join(rows[:3]))
+        drawn = [self.nav.rows[i][1] for i in self.nav.drawn()]
+        self.assertEqual(drawn[-1], "j4", "the case itself: the older age's title hides j5")
+        self.assertEqual(self.nav.counted, ["j4"])
+        self.assertNotIn(("alice", "j5"), worktrees.asks, "never asked, set nothing: not asked")
 
     def test_job_detail_counts_its_one_reading(self):
         import datetime

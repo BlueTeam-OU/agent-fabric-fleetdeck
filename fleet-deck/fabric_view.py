@@ -844,10 +844,11 @@ class AgentNav:
     # Going back reveals the row that was opened: it may have moved
     # section while its detail was shown (F12 with F10).
     reveal_next: bool = False
-    # The job rows whose worktree readings the status line's age was told
-    # from, as agent_screen last counted them: on a pane with no fixed
-    # point they are in sight only in the first layout, and are asked with
-    # the rows drawn, or the age they set would never be refreshed.
+    # The job rows whose worktree readings made the status line's age older
+    # than the sections', as agent_screen last counted them: on a pane with
+    # no fixed point they are in sight only in the first layout, and are
+    # asked with the rows drawn, or the age they set would never be
+    # refreshed.
     counted: list[str] = field(default_factory=list)
 
     @property
@@ -1237,12 +1238,15 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
     # fixed point (the younger age's shorter title shows the row again), and
     # the older age is kept: it claims less than is known, where the
     # younger one would name an age younger than a value the pane can show.
-    # The rows counted are asked as well as the rows drawn (ask_shown), so
-    # a reading that sets the age from a row the second layout hides is
-    # still refreshed: once fresh it no longer lengthens the title, and the
-    # next frame finds the fixed point (#87 r3 F5).
+    # The rows whose readings make the age older than the sections' are
+    # asked as well as the rows drawn (ask_shown), so a reading that sets
+    # the age from a row the second layout hides is still refreshed: once
+    # fresh it no longer lengthens the title, and the next frame finds the
+    # fixed point (#87 r3 F5). Only those rows: one the first layout showed
+    # with no such reading set nothing, and is asked only once in sight
+    # (#87 r4 F7; C1 asks for the rows in sight).
     in_sight = asked_jobs(a.sections.get("jobs"), [agent_nav.rows[i][1] for i in agent_nav.drawn()])
-    agent_nav.counted = in_sight
+    agent_nav.counted = [job for job in in_sight if vr.with_readings(st, [reads.get(job)]) is not st]
     counted = vr.with_readings(st, [reads.get(job) for job in in_sight])
     return lines if counted is st else draw(counted)
 
