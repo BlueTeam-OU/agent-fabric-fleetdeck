@@ -457,7 +457,7 @@ class JobDetail(unittest.TestCase):
 # Spec C.2a's fixtures: one open job's jobs-op record and canned `worktree`
 # op replies, at the fixture's clock.
 C2A_NOW = datetime.datetime(2026, 12, 14, 18, 0, tzinfo=datetime.timezone.utc)
-C2A_LOGIN = "rust-ui-dev-01"
+C2A_LOGIN = "rust-ui-dev-02"  # a placed agent of test_snapshot.FakeFleet
 BRANCH = "develop-qzapp/rust-ui-dev-01/feat/j403-fleet-deck-c1-c2-read-the"
 WORKTREE = "/home/rust-ui-dev-01/projects/herdr-j403-fleet-deck-c1-c2-read-the"
 ABSENT = object()
