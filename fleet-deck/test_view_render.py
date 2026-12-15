@@ -1829,6 +1829,58 @@ class JobSelection(unittest.TestCase):
         a = vr.Agent("a", "h", "agent", {"jobs": None, "closed_jobs": None})
         self.assertEqual(vr.agent_layout(a, vr.Samples(), status(), 80, 20).jobs, [])
 
+    def test_working_and_delivered_rows_have_a_dim_second_line_closed_rows_none(self):
+        layout = vr.agent_layout(fleet()[0], vr.Samples(), status(), 100, None)
+        body = texts(layout.body)
+        for at, job in layout.jobs:
+            closed = job in ("j39", "j38")
+            nxt = body[at + 1]
+            self.assertEqual(nxt.startswith("        branch "), not closed, (job, nxt))
+            if not closed:
+                # The fixture's jobs op predates the fields: nothing known.
+                self.assertEqual(nxt, "        branch - · worktree - · PR -")
+                self.assertEqual({s for _, s in layout.body[at + 1]}, {vr.DIM})
+
+    def test_the_second_line_takes_the_worktree_read(self):
+        data = JOBS["data"]
+        jobs = [dict(j, branch="feat/x", worktree="/w") for j in data["jobs"]["jobs"]]
+        a = vr.Agent("a", "h", "agent", {"jobs": ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": jobs}})})
+        reads = {"j34": vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": 3}),
+                 "j40": vr.WorktreeRead({"status": "failed", "error": "x"})}
+        body = texts(vr.agent_layout(a, vr.Samples(), status(), 100, None, worktrees=reads).body)
+        self.assertIn("        branch feat/x · worktree dirty 3 changed · PR -", body)
+        self.assertIn("        branch feat/x · worktree ? · PR -", body)
+        self.assertIn("        branch feat/x · worktree … · PR -", body, "j42: asked, not answered")
+
+    def test_the_worktree_term_never_reads_clean_for_what_was_not_read(self):
+        job = {"id": "j1", "worktree": "/w"}
+        cases = ((None, vr.UNREAD), (vr.WorktreeRead(why="no answer within 30 s"), "?"),
+                 (vr.WorktreeRead({"status": "refused", "reason": "r"}), "?"),
+                 (vr.WorktreeRead({"status": "ok", "state": "odd"}), "?"),
+                 (vr.WorktreeRead({"status": "ok", "state": "clean", "changed": 0}), "clean"),
+                 (vr.WorktreeRead({"status": "ok", "state": "missing"}), "missing"),
+                 (vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": True}), "dirty"))
+        for read, term in cases:
+            self.assertEqual(vr.worktree_term(job, read), term, read)
+        for worktree in (None, "", 3):
+            self.assertEqual(vr.worktree_term({"worktree": worktree}, vr.WorktreeRead({"status": "ok", "state": "clean"})),
+                             vr.NONE, "never asked: unknown")
+        self.assertEqual(vr.worktree_term({}, None), vr.NONE)
+
+    def test_narrow_the_terms_go_pr_then_worktree_and_the_line_ends_cut(self):
+        job = {"id": "j1", "branch": "develop-qzapp/ux-designer-01/for/rust-ui-dev-01/fleet-deck-ux", "worktree": "/w"}
+        read = vr.WorktreeRead({"status": "ok", "state": "clean", "changed": 0})
+        seen = []
+        for width in range(120, 19, -1):
+            line = vr.line_text(vr.fit_line(vr.job_more_line(job, read, width), width))
+            self.assertLessEqual(vr.cells(line), width)
+            terms = tuple(t for t in ("branch", "worktree", "PR") if f" {t} " in f" {line} ")
+            seen.append(terms)
+            if terms != ("branch", "worktree", "PR"):
+                self.assertTrue(line.endswith("…"), (width, line))
+        order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
+        self.assertEqual(order, [("branch", "worktree", "PR"), ("branch", "worktree"), ("branch",)])
+
     def test_the_job_footers_keep_four_keys_and_help(self):
         for keys in (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS, vr.JOB_KEYS, vr.JOB_TAB_KEYS):
             self.assertTrue(keys.endswith(vr.HELP_KEY), keys)

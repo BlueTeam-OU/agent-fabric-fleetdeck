@@ -1635,20 +1635,123 @@ def job_line(j: dict, now: datetime.datetime, width: int) -> Line:
     return [(head, NORMAL), (fit(str(j.get("title") or ""), max(0, width - cells(clean(head)))), NORMAL)]
 
 
+# ── a job's worktree (spec C1, C2 items 6 and 7) ────────────────────
+
+@dataclass(frozen=True)
+class WorktreeRead:
+    """One job's ask of its account's `worktree` op, as answered: the op's
+    reply (agent-fabric control/worktree.py, CONTRACT), or why none was
+    read (the ask ran out its wait, fabric-ctl failed, the control agent
+    did not answer). A job asked and not answered yet has no WorktreeRead:
+    None in its place is `…`."""
+    reply: object = None
+    why: str | None = None
+
+
+WORKTREE_STATES = ("clean", "dirty", "missing")
+
+
+def recorded(value) -> str | None:
+    """A jobs op `branch` or `worktree` that names one: a non-empty string.
+    null, empty and any other type are none on record."""
+    return value if isinstance(value, str) and value else None
+
+
+def worktree_asked(job: dict) -> bool:
+    """Whether the deck asks the `worktree` op for this job: only one whose
+    record names a worktree, since the op refuses any other."""
+    return recorded(job.get("worktree")) is not None
+
+
+def worktree_answer(read: WorktreeRead) -> tuple[dict | None, str | None]:
+    """(the op's `ok` reply, None) or (None, why it was not read). Pessimistic:
+    a reply this deck cannot read whole is a failure, never `clean`."""
+    if read.why is not None:
+        return None, read.why
+    reply = read.reply
+    if not isinstance(reply, dict):
+        return None, "the worktree answer is not an object"
+    status = reply.get("status")
+    if status == "refused":
+        return None, str(reply.get("reason") or "the worktree op refused")
+    if status == "failed":
+        return None, str(reply.get("error") or "the worktree op failed")
+    if status != "ok":
+        return None, f"the worktree op answered {str(status)!r}"
+    if reply.get("state") not in WORKTREE_STATES:
+        return None, f"the worktree op's state {str(reply.get('state'))!r} is not one the deck knows"
+    return reply, None
+
+
+def changed_count(reply: dict) -> int | None:
+    n = reply.get("changed")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def worktree_term(job: dict, read: WorktreeRead | None) -> str:
+    """C1's `worktree` term: `-` with no ask, `…` until the answer, `?` for
+    one that failed or was refused, else the state."""
+    if not worktree_asked(job):
+        return NONE
+    if read is None:
+        return UNREAD
+    reply, _ = worktree_answer(read)
+    if reply is None:
+        return NOT_READ
+    if reply["state"] == "dirty":
+        n = changed_count(reply)
+        # A count the reply did not carry is not guessed: `dirty` alone.
+        return "dirty" if n is None else f"dirty {n} changed"
+    return reply["state"]
+
+
+# A cut branch keeps at least this much of its name before a term goes
+# whole instead: C1's own example cuts a long branch and keeps the rest.
+BRANCH_LEAST = 16
+JOB_MORE_INDENT = " " * 8
+
+
+def job_more_line(j: dict, read: WorktreeRead | None, width: int, ascii_only: bool = False) -> Line:
+    """C1's DIM second line of a Working or Delivered job row: branch,
+    worktree and PR. No job ↔ PR join is made yet (spec Q-P4), so the PR
+    term is `-` until one is. On a narrow pane the terms go whole from the
+    end, PR then worktree, and the line then ends ` · …` where they were;
+    the branch is cut first, down to BRANCH_LEAST cells, as long as that
+    keeps the others whole."""
+    j_ = sep(ascii_only)
+    branch = clean(recorded(j.get("branch")) or NONE)
+    rest = [f"worktree {worktree_term(j, read)}", f"PR {NONE}"]
+    for keep in range(len(rest), -1, -1):
+        tail = "".join(j_ + t for t in rest[:keep]) + ("" if keep == len(rest) else j_ + UNREAD)
+        room = width - cells(JOB_MORE_INDENT) - cells("branch ") - cells(tail)
+        if cells(branch) <= room:
+            return [(JOB_MORE_INDENT + "branch " + branch + tail, DIM)]
+        if room >= min(BRANCH_LEAST, cells(branch)):
+            return [(JOB_MORE_INDENT + "branch " + fit(branch, room) + tail, DIM)]
+    # Narrower than the branch's least: the line is cut, and fit_line marks it.
+    return [(JOB_MORE_INDENT + "branch " + branch, DIM)]
+
+
 def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, ascii_only: bool = False,
-               see_top=frozenset(), places=None, job_rows: list[tuple[int, str]] | None = None) -> list[Line]:
+               see_top=frozenset(), places=None, job_rows: list[tuple[int, str]] | None = None,
+               worktrees: dict[str, WorktreeRead] | None = None) -> list[Line]:
     """`job_rows`, when given, gets (line, job id) of each job row drawn,
-    in order: the rows C1 selects among."""
+    in order: the rows C1 selects among. `worktrees` holds each answered
+    `worktree` ask by job id; a job asked and not answered is absent."""
     s = a.sections
     out: list[Line] = []
+    worktrees = worktrees or {}
 
-    def job_lines_of(jobs: list[dict]) -> list[Line]:
+    def job_lines_of(jobs: list[dict], more: bool = True) -> list[Line]:
         lines = []
         for j in jobs:
             # A row without an id cannot be opened, so it is not one to select.
             if job_rows is not None and isinstance(j.get("id"), str) and j["id"]:
                 job_rows.append((len(out) + len(lines), j["id"]))
             lines.append(job_line(j, now, width))
+            # A closed job gets none (C1): history, and 200+ rows.
+            if more:
+                lines.append(job_more_line(j, worktrees.get(j.get("id")), width, ascii_only))
         return lines
 
     states = s.get("states")
@@ -1727,7 +1830,7 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
     title = f"Closed jobs ({total})" if isinstance(total, int) else "Closed jobs"
     out.append(heading(title, rec, now))
     out += not_read(rec, width, see_top, places, "Closed jobs")
-    out += job_lines_of([j for j in closed if isinstance(j, dict)])
+    out += job_lines_of([j for j in closed if isinstance(j, dict)], more=False)
     if isinstance(total, int) and total > len(closed):
         out.append([(f"  and {total - len(closed)} older", DIM)])
     if data is not None and not closed and not total:
@@ -1938,7 +2041,7 @@ class AgentLayout:
 
 
 def agent_layout(a: Agent, samples: Samples, st: Status, width: int, height: int | None,
-                 ascii_only: bool = False) -> AgentLayout:
+                 ascii_only: bool = False, worktrees: dict[str, WorktreeRead] | None = None) -> AgentLayout:
     """A height of None is as tall as the body."""
     causes = shared_causes((name, rec.get("why") or "no answer") for name in AGENT_SECTIONS
                            if failed(rec := a.sections.get(name)))
@@ -1952,7 +2055,7 @@ def agent_layout(a: Agent, samples: Samples, st: Status, width: int, height: int
     top = title + above
     shown, more = banner_causes(causes, limit)
     rows: list[tuple[int, str]] = []
-    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more), rows)
+    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more), rows, worktrees)
     jobs = [(len(inside) + at, job) for at, job in rows]
     room = max(1, len(body) if height is None else height - len(top) - 1)
     return AgentLayout(top, body, jobs, room)
@@ -1980,11 +2083,13 @@ def layout_lines(layout: AgentLayout, scroll: int, selected: int | None, keys: s
 
 
 def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int, height: int | None,
-                keys: str = AGENT_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
+                keys: str = AGENT_KEYS, ascii_only: bool = False,
+                worktrees: dict[str, WorktreeRead] | None = None) -> tuple[list[Line], int]:
     """The agent view and the scroll it was drawn at, clamped to the body,
     with no row selected (a snapshot). A height of None is as tall as the
     body."""
-    return layout_lines(agent_layout(a, samples, st, width, height, ascii_only), scroll, None, keys, width, height)
+    return layout_lines(agent_layout(a, samples, st, width, height, ascii_only, worktrees), scroll, None, keys,
+                        width, height)
 
 
 # ── hosts (spec B) ──────────────────────────────────────────────────
