@@ -1121,15 +1121,20 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   `develop-qzapp/ux` after a cut, or `dirty 0 changed`. In C.1, the
   terms are branch and worktree, with no PR term until Q-P4's join.
 
-  Oldest value, in the running view on fixtures with an injected clock:
-  the sections were read 10 s ago, one row in sight shows a reading
-  answered 70 s ago (its re-ask held out), and a row scrolled out of
-  sight holds one answered 10 min ago, and a row in sight reads
-  `worktree ?` from a failure 5 min ago. The status line reads
-  `oldest value 1 min ago`. It fails at `10 s ago` (the reading left
-  out), `5 min ago` (the `?` counted) and `10 min ago` (the row out of
-  sight counted). After `r`, until the re-asks answer, it still reads
-  `1 min ago`: marking a row due does not age its reading.
+  Oldest value, in the running view on fixtures with an injected clock
+  that stands still for the whole check, the pane focused, and every
+  ask the fixture holds sent less than W before (so none runs out). The
+  sections were read 10 s ago. In sight: row A shows a reading answered
+  70 s ago, its re-ask out and held; row B shows one answered 40 s ago,
+  under the TTL, with no ask out; row C reads `worktree ?` from a
+  failure 5 min ago, has just scrolled into sight, and its re-ask is
+  out and held. Out of sight: row D holds a reading answered 10 min
+  ago. The status line reads `oldest value 1 min ago`. It fails at
+  `10 s ago` (A left out), `5 min ago` (C's `?` counted) and `10 min
+  ago` (D counted). Then `r` is pressed, the clock still standing: B
+  is marked due and asked, and its ask is held. The line still reads
+  `oldest value 1 min ago`. Any other age fails: marking a row due
+  does not age its reading.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
@@ -1201,7 +1206,11 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   `  averyveryverylongsegmentwith` and `  outanyslashes/x` (the segment
   broken at the pane's edge), then `  clean`. The check fails if a line
   ends at the space after `my`, or if a part starts in another column
-  than the first. With `changed` 0 and state dirty, Worktree reads
+  than the first. At the room's boundary, the path
+  `/home/u/projects/fleetdk/wt-9` (29 cells, one more than the 28-cell
+  room) at `--width 30` prints `  /home/u/projects/fleetdk/` then
+  `  wt-9`. It fails if the path prints on one line, which is cut.
+  With `changed` 0 and state dirty, Worktree reads
   `dirty`, never `dirty: 0 changed`.
 - C.3 `snapshot pr <repo>#<n>` prints C3's five sections. A body holding
   ESC, U+202E and an OSC 8 link prints them neutralised.
