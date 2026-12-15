@@ -57,6 +57,14 @@ OVERLAY_KEYS = "↑↓ scroll  r refetch  q close  " + HELP_KEY
 # harness is the toggle's chord (README, Views). The chord stays in the
 # footer: it is the only way out of the pane.
 TAB_KEYS = "↑↓ scroll  r refetch  prefix+a harness  " + HELP_KEY
+# With a job row to select (C1), the arrows move the selection and Enter
+# opens it: those two take the footer's first places, and `r` moves to `?`.
+AGENT_JOB_KEYS = "↑↓ job  Enter open  Esc back  q close  " + HELP_KEY
+OVERLAY_JOB_KEYS = "↑↓ job  Enter open  q close  " + HELP_KEY
+TAB_JOB_KEYS = "↑↓ job  Enter open  prefix+a harness  " + HELP_KEY
+# Job detail (C2), at depth in every context (C4).
+JOB_KEYS = "↑↓ scroll  r refetch  Esc back  q close  " + HELP_KEY
+JOB_TAB_KEYS = "↑↓ scroll  Esc back  prefix+a harness  " + HELP_KEY
 
 # The keys every scrolling screen takes, as `move` reads them.
 SCROLL_HELP = (("↑ ↓, k j", "scroll a line"), ("PgUp PgDn", "scroll a page"),
@@ -66,8 +74,17 @@ REFETCH_HELP = ("r", "refetch this screen's sections")
 SELF_HELP = ("?", "this list; any key closes it")
 AGENT_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc, Backspace, h", "back to the board"), QUIT_HELP, SELF_HELP)
 OVERLAY_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc", "close the overlay"), QUIT_HELP, SELF_HELP)
-TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, ("prefix+a", "the harness (FleetDeck's chord, not this pane's)"),
+HARNESS_HELP = ("prefix+a", "the harness (FleetDeck's chord, not this pane's)")
+TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, HARNESS_HELP,
             ("q, Esc", "nothing here: the pane cannot close itself"), SELF_HELP)
+# The arrows' line where a job row can be selected (C1, R3): the rest of
+# SCROLL_HELP still scrolls.
+JOB_SELECT_HELP = (("↑ ↓, k j", "the previous, the next job; a line where no job is in sight"),
+                   *SCROLL_HELP[1:], ("Enter", "open the selected job"))
+JOB_BACK_HELP = ("Esc, Backspace", "back to the agent view")
+JOB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, QUIT_HELP, SELF_HELP)
+JOB_TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, HARNESS_HELP,
+                ("q", "nothing here: the pane cannot close itself"), SELF_HELP)
 
 
 # ── values ──────────────────────────────────────────────────────────
@@ -1606,9 +1623,20 @@ def job_line(j: dict, now: datetime.datetime, width: int) -> Line:
 
 
 def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, ascii_only: bool = False,
-               see_top=frozenset(), places=None) -> list[Line]:
+               see_top=frozenset(), places=None, job_rows: list[tuple[int, str]] | None = None) -> list[Line]:
+    """`job_rows`, when given, gets (line, job id) of each job row drawn,
+    in order: the rows C1 selects among."""
     s = a.sections
     out: list[Line] = []
+
+    def job_lines_of(jobs: list[dict]) -> list[Line]:
+        lines = []
+        for j in jobs:
+            # A row without an id cannot be opened, so it is not one to select.
+            if job_rows is not None and isinstance(j.get("id"), str) and j["id"]:
+                job_rows.append((len(out) + len(lines), j["id"]))
+            lines.append(job_line(j, now, width))
+        return lines
 
     states = s.get("states")
     out.append(heading("Session", states, now))
@@ -1653,7 +1681,7 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
     working = working_jobs(jobs)
     out.append(heading(f"Working jobs ({len(working)})" if ok_data(rec) is not None else "Working jobs", rec, now))
     out += not_read(rec, width, see_top, places, "Working jobs")
-    out += [job_line(j, now, width) for j in working]
+    out += job_lines_of(working)
     if ok_data(rec) is not None and not working:
         out.append([("  none", DIM)])
     out.append([("", NORMAL)])
@@ -1675,7 +1703,7 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
         out += not_read(rec, width, see_top, places, "Working jobs")
     if delivered:
         out.append([(fit("  handed over, waiting on someone else's merge", width), DIM)])
-    out += [job_line(j, now, width) for j in delivered]
+    out += job_lines_of(delivered)
     if ok_data(rec) is not None and not delivered:
         out.append([("  none", DIM)])
     out.append([("", NORMAL)])
@@ -1686,7 +1714,7 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
     title = f"Closed jobs ({total})" if isinstance(total, int) else "Closed jobs"
     out.append(heading(title, rec, now))
     out += not_read(rec, width, see_top, places, "Closed jobs")
-    out += [job_line(j, now, width) for j in closed if isinstance(j, dict)]
+    out += job_lines_of([j for j in closed if isinstance(j, dict)])
     if isinstance(total, int) and total > len(closed):
         out.append([(f"  and {total - len(closed)} older", DIM)])
     if data is not None and not closed and not total:
@@ -1883,28 +1911,67 @@ def agent_title_lines(a: Agent, st: Status, width: int, ascii_only: bool = False
     return out + below + [[(head, DIM)]] + [[(part, DIM)] for part in wrap_cells(reason, width)]
 
 
-def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int, height: int | None,
-                keys: str = AGENT_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
-    """The agent view and the scroll it was drawn at, clamped to the body.
-    A height of None is as tall as the body."""
+@dataclass
+class AgentLayout:
+    """The agent view laid out but not yet scrolled: the loop places C1's
+    selection among `jobs` before it is drawn, so the row it marks is the
+    one it will act on."""
+    top: list[Line]
+    body: list[Line]
+    # (body line, job id) of each job row, in drawn order.
+    jobs: list[tuple[int, str]]
+    # Body lines in sight at once.
+    room: int
+
+
+def agent_layout(a: Agent, samples: Samples, st: Status, width: int, height: int | None,
+                 ascii_only: bool = False) -> AgentLayout:
+    """A height of None is as tall as the body."""
     causes = shared_causes((name, rec.get("why") or "no answer") for name in AGENT_SECTIONS
                            if failed(rec := a.sections.get(name)))
     # The banners go under the last title line: the title lines say whose
     # screen and where, and A2 keeps them together.
     title = agent_title_lines(a, st, width, ascii_only)
-    footer = [[(fit(keys, width), DIM)]]
     # The title lines name the agent's host, so a cause of that host is
-    # drawn without it (spec 10).
-    above, inside, limit = placed_banners(causes, width, height, len(title) + len(footer), MORE_IN_SECTIONS,
+    # drawn without it (spec 10). One line is the footer's.
+    above, inside, limit = placed_banners(causes, width, height, len(title) + 1, MORE_IN_SECTIONS,
                                           named=frozenset({a.host}))
     top = title + above
     shown, more = banner_causes(causes, limit)
-    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more))
-    room = max(1, len(body) if height is None else height - len(top) - len(footer))
+    rows: list[tuple[int, str]] = []
+    body = inside + agent_body(a, samples, st.now, width, ascii_only, shown, first_places(a, more), rows)
+    jobs = [(len(inside) + at, job) for at, job in rows]
+    room = max(1, len(body) if height is None else height - len(top) - 1)
+    return AgentLayout(top, body, jobs, room)
+
+
+def selected_job_line(line: Line) -> Line:
+    """A job row marked as the board marks its selected row: `>` in place
+    of the indent's first cell, so no column moves, and reversed whole."""
+    text = "".join(part for part, _ in line)
+    return [("> " + text[2:] if text.startswith("  ") else "> " + text, SELECTED)]
+
+
+def layout_lines(layout: AgentLayout, scroll: int, selected: int | None, keys: str, width: int,
+                 height: int | None) -> tuple[list[Line], int]:
+    """The agent view at a scroll, clamped to the body, with the body line
+    `selected` marked."""
+    body = layout.body
+    if selected is not None and 0 <= selected < len(body):
+        body = [*body[:selected], selected_job_line(body[selected]), *body[selected + 1:]]
+    room = layout.room
     scroll = max(0, min(scroll, len(body) - room))
     shown = body[scroll: scroll + room]
     shown += [[("", NORMAL)]] * (room - len(shown))
-    return (top + shown + footer)[:height], scroll
+    return (layout.top + shown + [[(fit(keys, width), DIM)]])[:height], scroll
+
+
+def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int, height: int | None,
+                keys: str = AGENT_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
+    """The agent view and the scroll it was drawn at, clamped to the body,
+    with no row selected (a snapshot). A height of None is as tall as the
+    body."""
+    return layout_lines(agent_layout(a, samples, st, width, height, ascii_only), scroll, None, keys, width, height)
 
 
 # ── hosts (spec B) ──────────────────────────────────────────────────

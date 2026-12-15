@@ -1801,5 +1801,49 @@ class Hosts(unittest.TestCase):
         self.assertTrue(all(vr.cells(r) <= 50 for r in rows))
 
 
+class JobSelection(unittest.TestCase):
+    """C1: the job rows a person selects among, and the `>` on the one
+    selected."""
+
+    def test_the_layout_names_each_job_row_in_drawn_order(self):
+        layout = vr.agent_layout(fleet()[0], vr.Samples(), status(), 100, 40)
+        body = texts(layout.body)
+        # Working (j34 blocked, j40 active, j42 queued), then closed (j39, j38).
+        self.assertEqual([job for _, job in layout.jobs], ["j34", "j40", "j42", "j39", "j38"])
+        for at, job in layout.jobs:
+            self.assertTrue(body[at].startswith(f"  {job} "), (at, body[at]))
+        self.assertEqual(layout.room, 40 - len(layout.top) - 1)
+
+    def test_the_selected_row_is_marked_and_moves_no_column(self):
+        layout = vr.agent_layout(fleet()[0], vr.Samples(), status(), 100, None)
+        at = layout.jobs[1][0]
+        plain, _ = vr.layout_lines(layout, 0, None, vr.AGENT_KEYS, 100, None)
+        marked, _ = vr.layout_lines(layout, 0, at, vr.AGENT_JOB_KEYS, 100, None)
+        row = len(layout.top) + at
+        self.assertEqual(vr.line_text(marked[row]), ">" + vr.line_text(plain[row])[1:])
+        self.assertEqual({style for _, style in marked[row]}, {vr.SELECTED})
+        self.assertEqual(sum(vr.line_text(line).startswith("> ") for line in marked), 1)
+        self.assertEqual(texts(marked)[-1], vr.AGENT_JOB_KEYS)
+
+    def test_agent_lines_is_the_layout_unselected(self):
+        a = fleet()[0]
+        layout = vr.agent_layout(a, vr.Samples(), status(), 80, 20)
+        self.assertEqual(vr.agent_lines(a, vr.Samples(), status(), 3, 80, 20),
+                         vr.layout_lines(layout, 3, None, vr.AGENT_KEYS, 80, 20))
+
+    def test_no_jobs_read_no_rows(self):
+        a = vr.Agent("a", "h", "agent", {"jobs": None, "closed_jobs": None})
+        self.assertEqual(vr.agent_layout(a, vr.Samples(), status(), 80, 20).jobs, [])
+
+    def test_the_job_footers_keep_four_keys_and_help(self):
+        for keys in (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS, vr.JOB_KEYS, vr.JOB_TAB_KEYS):
+            self.assertTrue(keys.endswith(vr.HELP_KEY), keys)
+            self.assertLessEqual(len(keys.removesuffix(vr.HELP_KEY).split("  ")) - 1, 4, keys)
+        for keys in (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS):
+            self.assertTrue(keys.startswith("↑↓ job  Enter open  "), keys)
+        self.assertIn("prefix+a harness", vr.TAB_JOB_KEYS)
+        self.assertIn("prefix+a harness", vr.JOB_TAB_KEYS)
+
+
 if __name__ == "__main__":
     unittest.main()

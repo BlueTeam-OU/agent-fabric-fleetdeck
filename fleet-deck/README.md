@@ -694,6 +694,16 @@ account tabs as before.
   `v` say what they switch to); any key closes the list and does only
   that, so `q` or Esc pressed to leave it never closes the pane. The
   footer names a screen's four most used keys and `? keys`, on one line.
+- **Job rows.** In the agent view, one row of its Working, Delivered and
+  Closed jobs is selected, marked `>`: the first one at open. ↑/↓ (or
+  k/j) move between job rows and the view follows; PgUp/PgDn and
+  Home/End still scroll and leave the selection where it is. Once a page
+  key has scrolled it out of sight, ↓ takes the first job row in sight
+  and ↑ the last, so the view never jumps back to it; with no job row in
+  sight, and past the first or the last one, the arrows scroll a line.
+  The selection is the job: it follows a job that moves section at a
+  refresh, and a job that leaves the lists hands it to the row now at
+  its place. With no job row, the arrows scroll as on every screen.
 - **The agent pane.** In an agent's tab, `prefix+a` (`ctrl+6 a`) shows
   the agent's screen, as `ctrl+6` F4 or a click on `agent` in the second
   row does, and `prefix+a` again shows the harness. The difference: a row

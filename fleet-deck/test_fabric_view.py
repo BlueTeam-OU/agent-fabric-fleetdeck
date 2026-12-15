@@ -871,5 +871,123 @@ class KeyHelp(unittest.TestCase):
         self.assertEqual(nav.scroll, 1)
 
 
+def placed(context=fv.FROM_BOARD, rows=((2, "j1"), (3, "j2"), (4, "j3"), (12, "j4"), (30, "j9")),
+           room=10, length=60, scroll=0):
+    """An agent view whose last layout drew these job rows at these body
+    lines, `room` lines of the body in sight."""
+    nav = fv.AgentNav(context, scroll=scroll)
+    nav.place(list(rows), room, length)
+    return nav
+
+
+class JobRows(unittest.TestCase):
+    """C1: ↑/↓ move a selection among job rows; the page keys scroll."""
+
+    def test_first_open_selects_the_first_job_row_until_the_person_moves(self):
+        nav = placed()
+        self.assertEqual((nav.job, nav.selected_row()), ("j1", 2))
+        # Closed jobs read first, open ones after: still the first row (F9).
+        nav = fv.AgentNav(fv.FROM_BOARD)
+        nav.place([(30, "j9")], 10, 60)
+        nav.place([(2, "j1"), (30, "j9")], 10, 60)
+        self.assertEqual(nav.job, "j1")
+
+    def test_no_job_row_no_selection_and_the_arrows_scroll(self):
+        nav = placed(rows=())
+        self.assertIsNone(nav.job)
+        self.assertIsNone(nav.selected_row())
+        nav.key(fv.DOWN, 10)
+        nav.key("j", 10)
+        self.assertEqual(nav.scroll, 2)
+        self.assertEqual(nav.keys(), fv.vr.AGENT_KEYS)
+
+    def test_arrows_and_kj_move_between_job_rows_and_the_view_follows(self):
+        nav = placed(room=5)
+        for ev, job, scroll in ((fv.DOWN, "j2", 0), ("j", "j3", 0), (fv.DOWN, "j4", 8), ("k", "j3", 4),
+                                (fv.UP, "j2", 3)):
+            nav.key(ev, 10)
+            self.assertEqual((nav.job, nav.scroll), (job, scroll), ev)
+        self.assertEqual(nav.keys(), fv.vr.AGENT_JOB_KEYS)
+
+    def test_page_keys_scroll_and_leave_the_selection(self):
+        nav = placed()
+        for ev in (fv.PAGE_DOWN, fv.END, fv.HOME, fv.PAGE_UP):
+            nav.key(ev, 10)
+            self.assertEqual(nav.job, "j1", ev)
+        nav.key(fv.END, 10)
+        self.assertEqual(nav.scroll, 50, "clamped to the body as last laid out")
+
+    def test_out_of_sight_down_takes_the_first_row_in_sight_up_the_last(self):
+        # R3. j1 selected, a page down to 10..19, where j4 is the only row.
+        nav = placed()
+        nav.key(fv.PAGE_DOWN, 10)
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j4", 10), "the view never jumps back")
+        # j4 selected, Home: j1..j3 in sight, j4 not.
+        nav = placed()
+        for _ in range(3):
+            nav.key(fv.DOWN, 10)
+        self.assertEqual(nav.job, "j4")
+        nav.key(fv.HOME, 10)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j3", 0), "↑: the last row in sight")
+        # j1 selected, scrolled to 3..12: j2, j3 and j4 in sight.
+        for ev, job in ((fv.UP, "j4"), (fv.DOWN, "j2")):
+            nav = placed()
+            nav.key(fv.PAGE_DOWN, 3)
+            nav.key(ev, 3)
+            self.assertEqual((nav.job, nav.scroll), (job, 3), ev)
+
+    def test_with_no_job_row_in_sight_the_arrows_scroll_a_line(self):
+        nav = placed()
+        nav.key(fv.END, 10)
+        self.assertEqual(nav.scroll, 50)
+        nav.key(fv.UP, 10)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.scroll, nav.job), (48, "j1"))
+
+    def test_past_the_first_and_last_row_the_arrows_scroll_a_line(self):
+        nav = placed(scroll=1)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j1", 0))
+        nav = placed(rows=((2, "j1"),))
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j1", 1))
+
+    def test_the_selected_job_is_followed_when_it_moves_section(self):
+        nav = placed()
+        nav.key(fv.DOWN, 10)
+        self.assertEqual(nav.job, "j2")
+        # F10: j2 delivered at a refresh, drawn after j3 under its new heading.
+        nav.place([(2, "j1"), (3, "j3"), (7, "j2"), (30, "j9")], 10, 60)
+        self.assertEqual((nav.job, nav.selected_row()), ("j2", 7))
+
+    def test_a_job_that_leaves_keeps_its_index_clamped(self):
+        nav = placed()
+        nav.key(fv.DOWN, 10)
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.index), ("j3", 2))
+        nav.place([(2, "j1"), (3, "j2"), (12, "j4"), (30, "j9")], 10, 60)
+        self.assertEqual(nav.job, "j4", "F11: the same index")
+        nav.place([(2, "j1")], 10, 60)
+        self.assertEqual(nav.job, "j1", "F11: clamped to the last job row")
+
+    def test_one_id_in_two_lists_marks_one_row(self):
+        nav = placed(rows=((2, "j1"), (30, "j1")))
+        nav.key(fv.PAGE_DOWN, 25)
+        nav.key(fv.DOWN, 25)
+        self.assertEqual(nav.selected_row(), 30)
+        nav.place([(2, "j1"), (30, "j1")], 10, 60)
+        self.assertEqual(nav.selected_row(), 30, "kept at its index, not the id's first row")
+
+    def test_help_lists_the_job_keys_where_a_row_can_be_selected(self):
+        for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
+            keys = [k for k, _ in placed(context).help_keys()]
+            self.assertIn("Enter", keys, context)
+            self.assertEqual(keys[0], "↑ ↓, k j")
+            self.assertNotIn("Enter", [k for k, _ in placed(context, rows=()).help_keys()], context)
+        self.assertEqual(placed(fv.IN_TAB).keys(), fv.vr.TAB_JOB_KEYS)
+        self.assertEqual(placed(fv.OVERLAY).keys(), fv.vr.OVERLAY_JOB_KEYS)
+
 if __name__ == "__main__":
     unittest.main()

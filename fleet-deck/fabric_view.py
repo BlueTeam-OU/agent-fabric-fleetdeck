@@ -583,10 +583,75 @@ BACK_TO_BOARD = "back-to-board"
 @dataclass
 class AgentNav:
     """Where a person is in the agent view, moved by keys. Pure, like Nav:
-    the loop does what `key` returns."""
+    the loop does what `key` returns, and tells `place` the job rows each
+    time it lays the view out."""
     context: str
     scroll: int = 0
     help: bool = False
+    # C1: the job rows as last laid out, (body line, job id) in drawn
+    # order, and the body's length and the lines of it in sight then.
+    # None until the first layout: nothing is known to clamp a scroll to.
+    rows: list[tuple[int, str]] = field(default_factory=list)
+    room: int = 1
+    length: int | None = None
+    # The selection is the job id, kept with its index: the id follows a
+    # job that moves section (F10), the index stands in when it leaves
+    # (F11), and one id in two lists marks one row only.
+    job: str | None = None
+    index: int = 0
+    # Until the person moves it, the selection is the first row whatever
+    # arrives first: closed jobs read before open ones would otherwise
+    # pin it to a closed row (F9).
+    moved: bool = False
+
+    def place(self, rows: list[tuple[int, str]], room: int, length: int) -> None:
+        self.rows, self.room, self.length = rows, max(1, room), length
+        ids = [job for _, job in rows]
+        if not ids:
+            self.job = None
+            return
+        if not self.moved:
+            self.index = 0
+        elif not (self.index < len(ids) and ids[self.index] == self.job):
+            self.index = ids.index(self.job) if self.job in ids else min(self.index, len(ids) - 1)
+        self.job = ids[self.index]
+
+    def selected_row(self) -> int | None:
+        return self.rows[self.index][0] if self.job is not None else None
+
+    def in_sight(self) -> list[int]:
+        """The indexes of the job rows in sight at the current scroll."""
+        return [i for i, (at, _) in enumerate(self.rows) if self.scroll <= at < self.scroll + self.room]
+
+    def last_scroll(self) -> int:
+        return 1 << 16 if self.length is None else max(0, self.length - self.room)
+
+    def reveal(self) -> None:
+        at = self.rows[self.index][0]
+        if at < self.scroll:
+            self.scroll = at
+        elif at >= self.scroll + self.room:
+            self.scroll = at - self.room + 1
+
+    def step(self, d: int) -> None:
+        """↑/↓ among job rows (C1, R3): the next row from a selection in
+        sight; from one a page scroll left out of sight, the first (↓) or
+        last (↑) row in sight, so the view never jumps back to it; with
+        none in sight, a line."""
+        sight = self.in_sight()
+        if self.job is not None and self.index in sight:
+            nxt = self.index + d
+            if 0 <= nxt < len(self.rows):
+                self.index, self.job, self.moved = nxt, self.rows[nxt][1], True
+                self.reveal()
+                return
+            # Past the first or the last job row, a line: what lies above
+            # and below the job sections stays a key away.
+        elif sight:
+            self.index = sight[0] if d > 0 else sight[-1]
+            self.job, self.moved = self.rows[self.index][1], True
+            return
+        self.scroll = max(0, min(self.scroll + d, self.last_scroll()))
 
     def key(self, ev: str, page: int) -> str | None:
         if self.help:
@@ -607,14 +672,23 @@ class AgentNav:
             return QUIT
         if ev in (ESCAPE, BACK, "h") and self.context == FROM_BOARD:
             return BACK_TO_BOARD
-        self.scroll = move(self.scroll, ev, page, 1 << 16)
+        if ev in (UP, DOWN, "k", "j") and self.rows:
+            self.step(-1 if ev in (UP, "k") else 1)
+            return None
+        # A page key scrolls and leaves the selection where it is (R3), so
+        # it may leave it out of sight.
+        self.scroll = min(move(self.scroll, ev, page, 1 << 16), self.last_scroll())
         return None
 
     def keys(self) -> str:
+        if self.rows:
+            return {IN_TAB: vr.TAB_JOB_KEYS, OVERLAY: vr.OVERLAY_JOB_KEYS}.get(self.context, vr.AGENT_JOB_KEYS)
         return {IN_TAB: vr.TAB_KEYS, OVERLAY: vr.OVERLAY_KEYS}.get(self.context, vr.AGENT_KEYS)
 
     def help_keys(self) -> tuple:
-        return {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
+        keys = {IN_TAB: vr.TAB_HELP, OVERLAY: vr.OVERLAY_HELP}.get(self.context, vr.AGENT_HELP)
+        # The context's own keys after the arrows' lines are the same either way.
+        return (*vr.JOB_SELECT_HELP, *keys[len(vr.SCROLL_HELP):]) if self.rows else keys
 
 
 def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = False) -> int:
@@ -705,8 +779,11 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         elif agent_view is not None:
             a = agents_of({agent_view.agent: placements[agent_view.agent]}, store, agent_view.sections,
                           agent_view.whys, fleet)[0]
-            lines, agent_nav.scroll = vr.agent_lines(a, samples, status(agent_view, [a], focused, store),
-                                                     agent_nav.scroll, width, height, agent_nav.keys(), ascii_only)
+            layout = vr.agent_layout(a, samples, status(agent_view, [a], focused, store), width, height, ascii_only)
+            # Placed before it is drawn: the row marked is the one a key acts on.
+            agent_nav.place(layout.jobs, layout.room, len(layout.body))
+            lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
+                                                      agent_nav.keys(), width, height)
         else:
             lines = screen_lines(nav, current, placements, store, focused, width, height, ascii_only)
         painter.paint(lines)
