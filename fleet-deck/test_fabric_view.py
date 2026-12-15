@@ -1363,6 +1363,32 @@ class RunningWorktrees(unittest.TestCase):
         self.assertIn("        branch b · worktree -", rows)
         self.assertEqual(fv.asked_jobs(self.store.get("jobs", "alice"), ["j1", "j2", "j3"]), [])
 
+    def test_a_job_id_that_is_no_job_id_is_never_asked_and_reads_none(self):
+        # Another account's jobs op copies `id` through unchecked: a list or
+        # an object once crashed the pane, and `-x` would reach fabric-ctl's
+        # argv as an option (#87 r1 F1).
+        bad = (["x"], {"a": 1}, None, fv.vr.NONE, "-x", "j1 ")
+        jobs = [{"id": i, "state": "active", "title": f"t{n}", "updated": None, "branch": f"b{n}",
+                 "worktree": f"/w/{n}"} for n, i in enumerate(bad)]
+        jobs.append({"state": "active", "title": "absent", "updated": None, "branch": "bz", "worktree": "/w/z"})
+        jobs.append({"id": "j9", "state": "active", "title": "good", "updated": None, "branch": "bg",
+                     "worktree": "/w/g"})
+        self.put_jobs(jobs)
+        asked = []
+        worktrees = self.worktrees(lambda login, job, wait_s: asked.append(job))
+        rows = self.draw(worktrees)
+        seconds = [r for r in rows if r.startswith("        branch ")]
+        self.assertEqual(len(seconds), len(jobs), rows)
+        for r in seconds:
+            self.assertEqual(r.endswith(" · worktree …"), r.startswith("        branch bg "), r)
+            if not r.startswith("        branch bg "):
+                self.assertTrue(r.endswith(" · worktree -"), r)
+        self.take(worktrees, 1)
+        self.assertEqual(asked, ["j9"])
+        self.assertTrue(self.results.empty(), "one ask, for the one job id")
+        ids = [j.get("id") for j in jobs] + ["j9"]
+        self.assertEqual(fv.asked_jobs(self.store.get("jobs", "alice"), ids), ["j9", "j9"])
+
 
 class AskWorktree(unittest.TestCase):
     """The real ask: a fabric-ctl's rows read as fleet.py reads them."""

@@ -1657,10 +1657,23 @@ def recorded(value) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+# A job id as the deck names one: in a snapshot's argv and in each
+# `worktree` ask's. Another account's jobs op sends `id` unchecked, so one
+# that is not this, a list or `-x` say, is never a dict key nor an argument.
+JOB_ID = re.compile(r"j[0-9]+")
+
+
+def job_id(job: dict) -> str | None:
+    """The job's id when it is one the deck may ask about, else None."""
+    value = job.get("id")
+    return value if isinstance(value, str) and JOB_ID.fullmatch(value) else None
+
+
 def worktree_asked(job: dict) -> bool:
     """Whether the deck asks the `worktree` op for this job: only one whose
-    record names a worktree, since the op refuses any other."""
-    return recorded(job.get("worktree")) is not None
+    record names a worktree, since the op refuses any other, and whose id
+    is a job id, so a row never asked never reads `…`."""
+    return job_id(job) is not None and recorded(job.get("worktree")) is not None
 
 
 def worktree_answer(read: WorktreeRead) -> tuple[dict | None, str | None]:
@@ -1783,7 +1796,8 @@ def agent_body(a: Agent, samples: Samples, now: datetime.datetime, width: int, a
             lines.append(job_line(j, now, width))
             # A closed job gets none (C1): history, and 200+ rows.
             if more:
-                lines.append(job_more_line(j, worktrees.get(j.get("id")), width, ascii_only))
+                read = worktrees.get(job_id(j)) if worktree_asked(j) else None
+                lines.append(job_more_line(j, read, width, ascii_only))
         return lines
 
     states = s.get("states")

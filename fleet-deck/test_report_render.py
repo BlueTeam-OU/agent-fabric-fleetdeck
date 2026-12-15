@@ -650,6 +650,14 @@ class BranchAndWorktree(unittest.TestCase):
         i = rows.index("Worktree")
         return rows[i + 1:rows.index("", i)]
 
+    def test_a_job_id_the_deck_never_asks_about_reads_not_read_never_unread(self):
+        job = dict(c2a_job(), id="-x")
+        jobs = ok("op:jobs", "2026-12-14T17:59:00Z", {"jobs": {"status": "ok", "jobs": [job]}})
+        st = status(snapshot=True, now=C2A_NOW, oldest="2026-12-14T17:59:00Z")
+        rows = [vr.line_text(line) for line in rr.job_lines(C2A_LOGIN, "h", "-x", jobs, None, st, 120)]
+        self.assertEqual(section_of(rows, "Branch"), [BRANCH, f"not read: {rr.NOT_A_JOB_ID}"])
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
+
     def test_c2a_the_path_is_broken_after_a_slash_or_at_the_edge_never_at_a_space(self):
         path = "/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x"
         self.assertEqual(self.worktree_lines(path, 30),

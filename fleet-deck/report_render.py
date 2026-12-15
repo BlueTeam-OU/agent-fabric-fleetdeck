@@ -21,7 +21,7 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          status_line, tokens_total, wrap_cells, sep, said_whole, cause_key, MORE_IN_SECTIONS,
                          SECTION_WORDS, failure_groups, failure_text, not_read_why, on_host,
                          Step, cut_name, flow, leading_steps, line_cells, ordered_line_one,
-                         WorktreeRead, changed_count, recorded, worktree_answer, take)
+                         WorktreeRead, changed_count, recorded, worktree_answer, worktree_asked, take)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -543,6 +543,7 @@ JOB_FIELDS_CLOSED = ("id", "title", "state", "topic", "project", "updated")
 # so it is said in each section where it holds and never pointed at.
 NONE_ON_RECORD = "none on record"
 NOT_A_TIME = "fetched is not a time"
+NOT_A_JOB_ID = "the job's id is not one the deck asks about"
 
 
 def fetched_time(value) -> datetime.datetime | None:
@@ -643,8 +644,13 @@ def branch_and_worktree(j: dict, read: WorktreeRead | None, login: str, now: dat
         return [[("  " + part, style)] for part in wrap_cells(clean(text), room, indent="  ")]
 
     none = [[(f"  {NONE_ON_RECORD}", DIM)]]
-    asked = "worktree" in j and recorded(j["worktree"]) is not None
-    reply, why = worktree_answer(read) if asked and read is not None else (None, None)
+    on_record = "worktree" in j and recorded(j["worktree"]) is not None
+    asked = worktree_asked(j)
+    if on_record and not asked:
+        # A path on record for an id the deck never puts in an ask's argv
+        # (vr.job_id): not read, said so, never `…` for an ask never made.
+        read = WorktreeRead(why=NOT_A_JOB_ID)
+    reply, why = worktree_answer(read) if on_record and read is not None else (None, None)
     name = recorded(j.get("branch"))
 
     if "branch" not in j:
@@ -654,7 +660,7 @@ def branch_and_worktree(j: dict, read: WorktreeRead | None, login: str, now: dat
         branch = none
     else:
         branch = lines(name, NORMAL)
-        if asked and read is None:
+        if on_record and read is None:
             branch += [[(f"  {UNREAD}", DIM)]]
         elif why is not None:
             branch += lines(f"not read: {why}", FAILED)
@@ -664,7 +670,7 @@ def branch_and_worktree(j: dict, read: WorktreeRead | None, login: str, now: dat
 
     if "worktree" not in j:
         tree = unsent("Worktree")
-    elif not asked:
+    elif not on_record:
         tree = none
     else:
         # Alone on its line, broken after a `/` where it is wider than the

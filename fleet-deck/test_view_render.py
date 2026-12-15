@@ -1899,6 +1899,23 @@ class JobSelection(unittest.TestCase):
         order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
         self.assertEqual(order, [("branch", "worktree"), ("branch", "…"), ("branch",)])
 
+    def test_a_job_id_that_is_no_job_id_reads_none_and_never_crashes(self):
+        bad = (["x"], {"a": 1}, None, "-x", "j1 ", "", 7)
+        jobs = [{"id": i, "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}
+                for i in bad] + [{"state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
+        a = vr.Agent("a", "h", "agent", {"jobs": ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": jobs}})})
+        # Even a read filed under such an id is never drawn for it.
+        reads = {"-x": vr.WorktreeRead({"status": "ok", "state": "clean"}),
+                 "j1 ": vr.WorktreeRead({"status": "ok", "state": "clean"})}
+        body = texts(vr.agent_layout(a, vr.Samples(), status(), 100, None, worktrees=reads).body)
+        seconds = [r for r in body if r.startswith("        branch ")]
+        self.assertEqual(seconds, ["        branch b · worktree -"] * len(jobs))
+        for j in jobs:
+            self.assertIsNone(vr.job_id(j))
+            self.assertFalse(vr.worktree_asked(j))
+            self.assertEqual(vr.worktree_term(j, None), vr.NONE)
+        self.assertEqual(vr.job_id({"id": "j403"}), "j403")
+
     def test_c1b_the_second_line_at_each_width_keeps_the_branchs_end(self):
         job = {"id": "j1", "branch": C1B_BRANCH, "worktree": "/w"}
         read = vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": 3})

@@ -499,9 +499,10 @@ class Worktrees:
 
 def asked_jobs(jobs_rec: dict | None, ids: list[str]) -> list[str]:
     """Of these job ids, those of open jobs whose record names a worktree:
-    the only ones the op answers for. A closed-only job is never asked."""
-    open_ = {j.get("id"): j for j in vr.open_jobs(vr.ok_data(jobs_rec))}
-    return [i for i in ids if i in open_ and vr.worktree_asked(open_[i])]
+    the only ones the op answers for. A closed-only job is never asked,
+    nor one whose id is no job id (vr.job_id)."""
+    asked = {vr.job_id(j) for j in vr.open_jobs(vr.ok_data(jobs_rec)) if vr.worktree_asked(j)}
+    return [i for i in ids if isinstance(i, str) and i in asked]
 
 
 # ── the views ───────────────────────────────────────────────────────
@@ -1343,7 +1344,7 @@ SNAPSHOT_WIDTH = 200
 SNAPSHOT_USAGE = (f"usage: snapshot board | agent LOGIN | compare [--metric 1-{len(rr.METRICS)}] | plan | prs | hosts "
                   "| job LOGIN jN | pr REPO#N  [--width N]")
 JOB_SECTIONS = ("jobs", "closed_jobs")
-JOB_ID = re.compile(r"j[0-9]+")
+JOB_ID = vr.JOB_ID
 PR_REF = re.compile(r"([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)#([1-9][0-9]*)")
 
 

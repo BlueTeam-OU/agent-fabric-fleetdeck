@@ -231,6 +231,17 @@ class WorktreeSnapshots(unittest.TestCase):
         self.assertEqual(rows[i + 1:i + 5],
                          ["  /home/u/my projects/", "  averyveryverylongsegmentwith", "  outanyslashes/x", "  clean"])
 
+    def test_snapshot_agent_asks_only_for_job_ids(self):
+        jobs = [{"id": i, "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}
+                for i in (["x"], {"a": 1}, None, "-x", "j1 ", "j2")]
+        self.op = CannedWorktreeOp({"j2": {"status": "ok", "state": "clean"}})
+        fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
+                                              {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=2.0)
+        rows = snap(fleet, "agent", "rust-ui-dev-02", width=120, ask=self.op)
+        self.assertEqual([job for _, job, _ in self.op.asked], ["j2"])
+        terms = [r.split(" · ")[1] for r in rows if r.startswith("        branch ")]
+        self.assertEqual(terms, ["worktree -"] * 5 + ["worktree clean"])
+
     def test_a_row_still_out_when_the_snapshot_wait_ends_reads_unread(self):
         jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
         self.op = CannedWorktreeOp({})
