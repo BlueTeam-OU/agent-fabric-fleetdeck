@@ -1219,15 +1219,12 @@ ratified).
       running view shows a job in this pane. Why: no job view runs in
       this pane. What to do: open the job in a running fleet view,
       then press the key again. Words (N3): `shell not opened: no
-      fleet view is running in this pane` / `open a job's detail in a
-      running fleet view, then try again`. The title must stay true
-      when a new fleet view runs in the same pane on the board or an
-      agent view: in (c), a view killed with `kill -9` leaves its file,
-      and a view started again in that shell keeps and removes only
-      its own. So the title says no view shows a job here, not that no
-      view runs; N3's title is asked again of language-culture (#86
-      review F1), and until it is given the build keeps the words
-      above.
+      running fleet view shows a job in this pane` / `open a job's
+      detail in a running fleet view, then try again`. The title stays
+      true when a new fleet view runs in the same pane on the board or
+      an agent view: in (c), a view killed with `kill -9` leaves its
+      file, and a view started again in that shell keeps and removes
+      only its own (revised: #86 review F1; title REPLY 01a27924).
     - The jobs data cannot be read at that moment (the account's
       control agent does not answer, or its jobs read fails). Why: the
       cause, in section 10's words for it. What to do: try again once
@@ -1265,11 +1262,11 @@ ratified).
       detail. What to do: try again; a pane too small to split needs
       room first. Words (N6): `shell not opened: herdr could not split
       this pane` / `close a pane or make this one larger, then try
-      again. herdr said: <error>`. `herdr said:` may stand only before
-      herdr's own words: where the deck has none from herdr (the call
-      timed out or could not start, or herdr exited with a status and
-      printed nothing), the `<error>` is the deck's, and its prefix is
-      asked again of language-culture (#86 review F5).
+      again. Reason: <error>`. `<error>` is herdr's output where it
+      printed any, and otherwise the deck's (the call timed out or
+      could not start, or `exit status <n>`); "Reason:" is true of
+      both, and the build need not tell them apart (revised: #86
+      review F5; body REPLY 01a27924).
   - The file's age is never a reason to refuse (rule 4: the process
     check, not the age, keeps a left-behind file from opening a pane;
     revised: rule 4 of 2026-12-14).
@@ -1378,11 +1375,15 @@ review F8):
   - S7, every key disabled: `prefix+t not bound: the action
     fabric.fleet.shell is in <path>, but herdr disables every key it
     lists. Bind it to a key herdr accepts, then run this command
-    again. herdr said: <lines>`. An entry for the action that lists no
-    key at all is held too (`key_state` gives `no key`), but herdr
-    disabled nothing and said nothing: "herdr said:" must not stand
-    before the deck's own words, and that entry's line is asked of
-    language-culture (#86 review F4).
+    again. herdr said: <lines>`. Only where herdr disabled every key
+    the entry lists; "herdr said:" stands in S6 and S7 alone, where
+    the text is always herdr's lines.
+  - S7a, the action's entry lists no key (today `key_state` gives it
+    as held, `no key`, though herdr disabled nothing; the build tells
+    it apart): `prefix+t not bound: the action fabric.fleet.shell is
+    in <path>, but its entry lists no key. Add key = "prefix+t" to
+    that entry, or remove the entry, then run this command again`
+    (revised: #86 review F4; REPLY 01a27924).
   - S8, `prefix+t` cannot be added: `prefix+t not bound: it cannot be
     added to <path>. Reason: <reason>`. `<reason>` is either the
     deck's own (`a [[keys.command]] table added at the end of the file
@@ -1408,6 +1409,9 @@ change (revised: #86 review F6):
 3. H1 names moveto: accepted; a string change only (`held_line`),
    plus F3's bare held line where moveto never started.
 4. S8's "Reason:": accepted; a string change only (`setup_main`).
+   N6 now says "Reason:" too.
+5. (From #86's review, REPLY 01a27924.) S7a, an entry with no key:
+   build change, yes: `key_state` must tell it from HELD.
 
 Every string above but K2 differs from the build at d2f63018, so the
 build changes them as string changes, besides points 1 and 2.
@@ -1476,16 +1480,16 @@ F17 run in each of C4's contexts (a), (b) and (c).
   not the not-open-job one (revised: #83 review, as D.3).
 - D.13 Each notice, pane line and setup line reads as "The words"
   gives it, for each case's fixture: N1-N6, P1-P3, H1, H2, and
-  `bind-shell-key` on a config for each of S1-S10. In D.5 the
+  `bind-shell-key` on a config for each of S1-S10 and S7a. In D.5 the
   not-placed login's notice carries the board body and the closed
   job's the agent-view body, under one title. S10's line names that
   views opened after `reload-config` show the key (revised: j324).
   Fixtures for the cases no other D.n reaches (revised: #86 review
   F2): N6, herdr's split refused (a stub `herdr` exiting non-zero with
-  a message, and one exiting non-zero silently: the second says no
-  `herdr said:`); H2, the pane run with the account empty and with
+  a message, and one exiting non-zero silently: `Reason:` before
+  herdr's message, and before `exit status <n>`); H2, the pane run with the account empty and with
   `a/b`, each then held by the bare line (F3); S4, a config naming a
-  `[[keys.command]]` for the action with no herdr on `PATH`; S7, an
+  `[[keys.command]]` for the action with no herdr on `PATH`; S7a, an
   entry with no key; S8 twice, a valid config whose `keys.command` is
   a table, not an array, so an appended `[[keys.command]]` is not TOML
   (the deck's reason), and one whose `prefix+t` herdr disables
