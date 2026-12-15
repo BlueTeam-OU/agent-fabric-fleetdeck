@@ -38,12 +38,18 @@ class Fixture(unittest.TestCase):
     def path(self):
         return os.path.join(self.tmp.name, "fabric-fleet", "selection", f"{PANE}.json")
 
+    def private_dirs(self):
+        """The directories as the view makes them, whatever the umask: a
+        file case must reach the file checks, never stop at a directory
+        refused for its mode (#83 r2 F8)."""
+        self.assertIsNotNone(js.selection_dir(self.env, create=True)[0])
+
     def load(self):
         with open(self.path()) as f:
             return json.load(f)
 
     def write_raw(self, doc, mode=0o600):
-        os.makedirs(os.path.dirname(self.path()), mode=0o700, exist_ok=True)
+        self.private_dirs()
         with open(self.path(), "w") as f:
             f.write(doc if isinstance(doc, str) else json.dumps(doc))
         os.chmod(self.path(), mode)
@@ -125,24 +131,29 @@ class Order(Fixture):
 
     def test_d4_mode_owner_parse_and_fields_are_could_not_be_read(self):
         good = {"login": "ab", "job": "j7", "written_at": "x", "pid": os.getpid(), "start": MY_START}
-        for doc, mode in ((good, 0o644), ("{not json", 0o600), ({**good, "pid": None}, 0o600),
-                          ({k: v for k, v in good.items() if k != "start"}, 0o600),
-                          ({**good, "pid": True}, 0o600)):
+        for doc, mode, why in ((good, 0o644, "mode 0644, not 0600"), ("{not json", 0o600, "not JSON"),
+                               ({**good, "pid": None}, 0o600, "no process id"),
+                               ({k: v for k, v in good.items() if k != "start"}, 0o600, "no process start time"),
+                               ({**good, "pid": True}, 0o600, "no process id")):
             with self.subTest(doc=doc, mode=oct(mode)):
                 self.calls.clear()
                 self.write_raw(doc, mode)
-                self.assertEqual(self.press(jobs_rec({"id": "j7"})).case, js.UNREADABLE)
+                o = self.press(jobs_rec({"id": "j7"}))
+                # The file's own fault, not a directory refused before it.
+                self.assertEqual((o.case, o.detail), (js.UNREADABLE, why))
                 self.assertEqual(self.notice_shown()[0], "this pane's job could not be read: not opened")
                 self.assert_nothing_opened()
 
     def test_d4_a_link_is_not_followed(self):
-        os.makedirs(os.path.dirname(self.path()), mode=0o700)
+        self.private_dirs()
         target = os.path.join(self.tmp.name, "t.json")
         with open(target, "w") as f:
             json.dump({"login": "ab", "job": "j7", "written_at": "x", "pid": os.getpid(), "start": MY_START}, f)
         os.chmod(target, 0o600)
         os.symlink(target, self.path())
-        self.assertEqual(self.press(jobs_rec({"id": "j7"})).case, js.UNREADABLE)
+        o = self.press(jobs_rec({"id": "j7"}))
+        self.assertEqual(o.case, js.UNREADABLE)
+        self.assertIn("symbolic link", o.detail or "")
 
     def test_d4_a_directory_open_to_others_is_not_as_the_view_keeps_it(self):
         js.write_selection(self.env, "ab", "j7")
