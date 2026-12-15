@@ -712,7 +712,12 @@ account tabs as before.
   the overlay and the account tab's agent pane alike; there the agent
   view keeps today's keys. `q` closes the pane at any depth, except in
   the account tab's agent pane, where it does nothing. A refresh, `?` or
-  a pause keeps the detail and its scroll.
+  a pause keeps the detail and its scroll. While a job's detail is the
+  pane's screen, the view keeps item D's hand-over for its pane
+  (`job_shell.py`: `$XDG_RUNTIME_DIR/fabric-fleet/selection/<HERDR_PANE_ID>.json`,
+  the login and the job), writes it again whenever the pane gains focus,
+  and removes it when it goes back and when it ends. It calls no herdr
+  socket for it: the key that reads it is herdr's.
 - **The agent pane.** In an agent's tab, `prefix+a` (`ctrl+6 a`) shows
   the agent's screen, as `ctrl+6` F4 or a click on `agent` in the second
   row does, and `prefix+a` again shows the harness. The difference: a row

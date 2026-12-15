@@ -55,6 +55,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable
 
+import job_shell
 import report_render as rr
 import view_render as vr
 from deck_tabs import AGENT, HARNESS, PANE_ROLES
@@ -750,7 +751,44 @@ class AgentNav:
         return (*vr.JOB_SELECT_HELP, *keys[len(vr.SCROLL_HELP):]) if self.rows else keys
 
 
+class HandOver:
+    """Item D's hand-over (job_shell): kept while a job's detail is the
+    pane's screen, renewed when the pane gains focus, removed when the
+    screen leaves it and when the view ends. Keyed on depth, not on what
+    is drawn: a resting pane or `?` over the detail still shows that job,
+    and `prefix+t` moves the focus away right after it is pressed (F17)."""
+
+    def __init__(self, env, write: Callable = job_shell.write_selection,
+                 remove: Callable = job_shell.remove_selection) -> None:
+        self.env, self.write, self.remove = env, write, remove
+        self.kept: tuple[str, str] | None = None
+
+    def keep(self, wanted: tuple[str, str] | None, focus_in: bool = False) -> None:
+        if wanted is not None and (wanted != self.kept or focus_in):
+            # A write that fails leaves no file: the action then says no job
+            # is open, and the next focus tries again.
+            self.write(self.env, *wanted)
+        elif wanted is None and self.kept is not None:
+            self.remove(self.env)
+        self.kept = wanted
+
+    def close(self) -> None:
+        # Whatever was kept: remove_selection takes only this process's file.
+        self.remove(self.env)
+        self.kept = None
+
+
 def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = False) -> int:
+    """The view in its pane, its hand-over removed however it ends: a
+    return, `q`, SIGTERM (sys.exit in main), or an exception."""
+    handover = HandOver(os.environ)
+    try:
+        return _run(curses, screen, fleet, mode, login, in_tab, handover)
+    finally:
+        handover.close()
+
+
+def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, handover: HandOver) -> int:
     curses.curs_set(0)
     curses.raw()
     curses.noecho()
@@ -848,9 +886,11 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
         else:
             events, pending = parse_input(pending, final=True)
         page = max(1, height - 4)
+        focus_in = False
         for ev in events:
             if ev in (FOCUS_IN, FOCUS_OUT):
                 focused = ev == FOCUS_IN
+                focus_in = focus_in or focused
                 continue
             focused = True    # a key reached this pane, so it has focus
             if agent_view is not None:
@@ -872,6 +912,10 @@ def run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool = Fals
                 agent_view = View(fleet, vr.AGENT_SECTIONS, target, store, results)
                 samples, agent_nav = vr.Samples(), AgentNav(FROM_BOARD)
                 samples.add(store.get("proc", target))
+        # Once per batch of input, after all of it: the screen it leaves is
+        # the one the hand-over says, before it is drawn.
+        handover.keep((agent_view.agent, agent_nav.detail) if agent_view is not None and agent_nav.detail
+                      else None, focus_in)
         # Fetches are decided after the input is read, never before: a focus
         # report queued while the view started (a second press moving the
         # focus away) is applied first, so nothing is fetched for a pane

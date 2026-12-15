@@ -1121,5 +1121,89 @@ class AgentScreen(unittest.TestCase):
         self.assertGreater(self.nav.depth[-1].scroll, 0)
 
 
+
+class HandOverFile(unittest.TestCase):
+    """Item D's hand-over, written by job_shell into a private runtime
+    directory, for the pane named by HERDR_PANE_ID."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        os.chmod(self.tmp.name, 0o700)
+        self.env = {"XDG_RUNTIME_DIR": self.tmp.name, "HERDR_PANE_ID": "w1-3"}
+        self.path = os.path.join(self.tmp.name, "fabric-fleet", "selection", "w1-3.json")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def kept(self):
+        if not os.path.exists(self.path):
+            return None
+        with open(self.path) as f:
+            doc = json.load(f)
+        return doc["login"], doc["job"]
+
+    def test_written_on_entering_detail_and_removed_on_leaving_it(self):
+        handover = fv.HandOver(self.env)
+        nav = placed()
+        handover.keep(None)
+        self.assertIsNone(self.kept())
+        nav.key(fv.ENTER, 10)
+        handover.keep(("alice", nav.detail))
+        self.assertEqual(self.kept(), ("alice", "j1"))
+        nav.key(fv.ESCAPE, 10)
+        handover.keep(None if nav.detail is None else ("alice", nav.detail))
+        self.assertIsNone(self.kept())
+
+    def test_another_job_replaces_it_and_focus_renews_it(self):
+        calls = []
+        handover = fv.HandOver(self.env, write=lambda env, *w: calls.append(w), remove=lambda env: calls.append(None))
+        handover.keep(("alice", "j1"))
+        handover.keep(("alice", "j1"))
+        self.assertEqual(calls, [("alice", "j1")], "not again while nothing changed")
+        handover.keep(("alice", "j1"), focus_in=True)
+        handover.keep(("alice", "j2"))
+        handover.keep(None)
+        handover.keep(None, focus_in=True)
+        self.assertEqual(calls, [("alice", "j1"), ("alice", "j1"), ("alice", "j2"), None])
+
+    def test_focus_in_writes_it_again_after_it_was_removed_behind_the_view(self):
+        handover = fv.HandOver(self.env)
+        handover.keep(("alice", "j40"))
+        os.unlink(self.path)
+        handover.keep(("alice", "j40"), focus_in=True)
+        self.assertEqual(self.kept(), ("alice", "j40"))
+
+    def test_every_way_run_ends_removes_it(self):
+        def ends(how):
+            def inner(curses, screen, fleet, mode, login, in_tab, handover):
+                handover.keep(("alice", "j40"))
+                self.assertEqual(self.kept(), ("alice", "j40"))
+                if how == "return":
+                    return 0
+                raise how
+            return inner
+
+        saved_run, saved_env = fv._run, dict(os.environ)
+        os.environ.update(self.env)
+        try:
+            for how in ("return", SystemExit(0), KeyboardInterrupt(), RuntimeError("boom")):
+                fv._run = ends(how)
+                try:
+                    fv.run(None, None, None, "agent", "alice")
+                except (SystemExit, KeyboardInterrupt, RuntimeError):
+                    pass
+                self.assertIsNone(self.kept(), how)
+        finally:
+            fv._run = saved_run
+            os.environ.clear()
+            os.environ.update(saved_env)
+
+    def test_a_board_or_an_agent_view_never_writes_one(self):
+        handover = fv.HandOver(self.env)
+        handover.keep(None, focus_in=True)
+        handover.close()
+        self.assertFalse(os.path.exists(os.path.dirname(self.path)) and os.listdir(os.path.dirname(self.path)))
+
+
 if __name__ == "__main__":
     unittest.main()
