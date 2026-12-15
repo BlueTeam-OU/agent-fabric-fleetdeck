@@ -392,6 +392,20 @@ class KeySetup(unittest.TestCase):
                  'type = "plugin_action"\ncommand = "x.y"\n')
         self.assertEqual(self.setup(other, "--write")[0], 1)
 
+    def test_an_uppercase_letter_is_shift_as_herdr_reads_it(self):
+        """#83 r2 F9: prefix+T is shift+t to herdr, never prefix+t."""
+        self.assertEqual(js.key_combo("prefix+T"), "prefix+shift+t")
+        self.assertEqual(js.key_combo("Prefix+t"), js.key_combo("prefix+t"))
+        self.assertEqual(js.key_combo("ctrl+alt+Tab"), js.key_combo("alt+ctrl+tab"))
+        mine = ('[ui.toast]\ndelivery = "herdr"\n[[keys.command]]\nkey = "prefix+T"\n'
+                'type = "plugin_action"\ncommand = "fabric.fleet.shell"\n')
+        self.setup(mine)
+        self.assertEqual(js.bound_key(self.env), "prefix+T", "the footer names the key as it is bound")
+        other = '[ui.toast]\ndelivery = "herdr"\n[keys]\nnew_tab = "prefix+T"\n'
+        rc, said, after = self.setup(other, "--write")
+        self.assertEqual(rc, 0, said)
+        self.assertEqual(js.bound_key(self.env), "prefix+t")
+
     def test_an_inline_command_array_is_not_appended_to(self):
         text = '[ui.toast]\ndelivery = "herdr"\n[keys]\ncommand = []\n'
         rc, said, after = self.setup(text, "--write")

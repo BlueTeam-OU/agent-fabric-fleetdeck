@@ -542,30 +542,50 @@ def key_state(text: str) -> tuple[str, str]:
     holder: dict[str, str] = {}
     for name, value in (cfg.get("keys") or {}).items() if isinstance(cfg.get("keys"), dict) else ():
         if name != "command":
-            for k in key_list(value):
+            for k, _ in key_list(value):
                 holder.setdefault(k, f"keys.{name}")
     mine = None
     for entry in entries:
         command = str(entry.get("command"))
-        for k in key_list(entry.get("key")):
+        for k, spelled in key_list(entry.get("key")):
             if command == SHELL_ACTION and holder.setdefault(k, command) == command and mine is None:
-                mine = k
+                mine = spelled
             else:
                 holder.setdefault(k, command)
     if mine is not None:
         return BOUND, mine
     if any(e.get("command") == SHELL_ACTION for e in entries):
-        held = [k for e in entries if e.get("command") == SHELL_ACTION for k in key_list(e.get("key"))]
-        return TAKEN, ", ".join(f"{k} by {holder[k]}" for k in held if k in holder) or "no key"
-    if SHELL_KEY in holder:
-        return TAKEN, holder[SHELL_KEY]
+        held = [(k, s) for e in entries if e.get("command") == SHELL_ACTION for k, s in key_list(e.get("key"))]
+        return TAKEN, ", ".join(f"{s} by {holder[k]}" for k, s in held if k in holder) or "no key"
+    shell_key = key_combo(SHELL_KEY)
+    if shell_key in holder:
+        return TAKEN, holder[shell_key]
     return FREE, ""
 
 
-def key_list(value) -> list[str]:
-    """A binding's keys as herdr spells them: one string or a list."""
+def key_list(value) -> list[tuple[str, str]]:
+    """A binding's keys, one string or a list: each as herdr compares it
+    (key_combo) and as the operator spelled it, which a footer names."""
     values = value if isinstance(value, list) else [value]
-    return [v.strip().lower() for v in values if isinstance(v, str) and v.strip()]
+    return [(combo, v.strip()) for v in values if isinstance(v, str) and (combo := key_combo(v))]
+
+
+def key_combo(spelled: str) -> str:
+    """A key as herdr's parse_key_combo (src/config/keybinds.rs) tells keys
+    apart: modifiers in any order and case, a named key in any case, and a
+    single uppercase letter read as shift plus that letter, so `prefix+T`
+    is not `prefix+t`."""
+    parts = [p.strip() for p in spelled.strip().split("+")]
+    if not parts or not all(parts):
+        return ""
+    *mods, key = parts
+    modifiers = {m.lower() for m in mods}
+    if len(key) == 1 and key.isascii() and key.isupper():
+        modifiers.add("shift")
+        key = key.lower()
+    elif len(key) > 1:
+        key = key.lower()
+    return "+".join([*sorted(modifiers), key])
 
 
 def bound_key(env: dict[str, str]) -> str | None:
