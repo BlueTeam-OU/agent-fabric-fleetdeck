@@ -254,8 +254,20 @@ class Placement(unittest.TestCase):
     def test_the_registry_is_the_catalogues_checkouts(self):
         self.assertEqual(fabric_deck.registry_path("/r/agent-fabric/identities/roles/catalog.json"),
                          "/r/agent-fabric/runtime/hosts/registry.json")
-        with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": "/af"}):
-            self.assertEqual(fabric_deck.registry_path(None), "/af/runtime/hosts/registry.json")
+
+    def test_the_default_registry_is_the_operators_not_the_engines(self):
+        registry = "runtime/hosts/registry.json"
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": "/op", "AGENT_FABRIC_ROOT": "/af"}):
+            self.assertEqual(fabric_deck.registry_path(None), f"/op/{registry}")
+        for operator in ("", None):
+            with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": "/af", "HOME": "/home/session"}), \
+                    mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir="/home/pw")):
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+                if operator is not None:
+                    os.environ["AGENT_FABRIC_OPERATOR"] = operator
+                self.assertEqual(fabric_deck.registry_path(None), f"/home/pw/projects/blueteam-fabric/{registry}")
+        with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": "/op"}):
+            self.assertEqual(fabric_deck.registry_path("/r/x/identities/roles/catalog.json"), f"/r/x/{registry}")
 
 
 class MovetoEnters(unittest.TestCase):

@@ -160,8 +160,8 @@ stopping the server closes the popup.
 - **The deck's options** (`--catalog`, `--exclude`, `--cwd`, `--no-fleet-tab`)
   are given to `fleet-deck` and take effect when it starts the controller;
   change them with `fleet-deck restart <options>`. The catalogue defaults to
-  the agent-fabric checkout's (`AGENT_FABRIC_ROOT`, else
-  `~/projects/agent-fabric`).
+  the operator repository's (`AGENT_FABRIC_OPERATOR`, else
+  `~/projects/blueteam-fabric` under the login's home; agent-fabric ADR-045).
 - **Outside FleetDeck's panes only.** `server.socket_access = "outside_panes"`
   refuses a pane's processes, so `fleet-deck` refuses to start anything from
   inside a pane (a FleetDeck popup is the operator's own and may).
@@ -266,8 +266,8 @@ lost or replaced, every placed account gets its tab: every login the hosts
 registry's `placement` names, on any host, but the deck's own login, a
 login `--exclude` names, and one `kinds` marks `human` (agent-fabric
 ADR-044). The registry is `runtime/hosts/registry.json` of the
-agent-fabric checkout the role catalogue is read from (`--registry`
-names another). `moveto --list` still gives an account's role and is the
+checkout the role catalogue is read from, by default the operator
+repository (`--registry` names another). `moveto --list` still gives an account's role and is the
 way into an account of this host; a login it lists that the registry
 places nowhere gets no tab, said once in the deck's log, and a login
 placed on this host that it does not list gets none either, as before.

@@ -128,6 +128,41 @@ class BootPlacement(unittest.TestCase):
             read.assert_called_with("/af/runtime/hosts/registry.json")
 
 
+class DefaultCatalog(unittest.TestCase):
+    def catalog_in(self, root):
+        path = os.path.join(root, "identities", "roles", "catalog.json")
+        os.makedirs(os.path.dirname(path))
+        open(path, "w").close()
+        return path
+
+    def test_the_operator_repository_holds_it_and_the_engine_root_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as op, tempfile.TemporaryDirectory() as engine:
+            path = self.catalog_in(op)
+            self.catalog_in(engine)
+            with mock.patch.dict(os.environ, {"AGENT_FABRIC_OPERATOR": op, "AGENT_FABRIC_ROOT": engine}):
+                self.assertEqual(fleet_deck.default_catalog(), path)
+
+    def test_unset_or_empty_operator_is_the_password_database_homes_clone(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as engine:
+            path = self.catalog_in(os.path.join(home, "projects", "blueteam-fabric"))
+            self.catalog_in(engine)
+            for operator in ("", None):
+                with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": engine, "HOME": "/nowhere"}), \
+                        mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=home)):
+                    os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+                    if operator is not None:
+                        os.environ["AGENT_FABRIC_OPERATOR"] = operator
+                    self.assertEqual(fleet_deck.default_catalog(), path)
+
+    def test_engine_root_alone_finds_nothing(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as engine:
+            self.catalog_in(engine)
+            with mock.patch.dict(os.environ, {"AGENT_FABRIC_ROOT": engine}), \
+                    mock.patch("pwd.getpwuid", return_value=mock.Mock(pw_dir=home)):
+                os.environ.pop("AGENT_FABRIC_OPERATOR", None)
+                self.assertIsNone(fleet_deck.default_catalog())
+
+
 class FleetDeckTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="fleet-deck-test-")
@@ -148,8 +183,8 @@ class FleetDeckTest(unittest.TestCase):
             "STUB_DIR": self.dir,
             "STUB_SOCK": os.path.join(self.sock_dir, "s"),
             "PYTHON": sys.executable,
-            # The deck's catalogue default must not reach the operator's checkout.
-            "AGENT_FABRIC_ROOT": os.path.join(self.dir, "no-fabric"),
+            # The deck's catalogue default must not reach the real operator repository.
+            "AGENT_FABRIC_OPERATOR": os.path.join(self.dir, "no-operator"),
         }
         patch = mock.patch.dict(os.environ, env)
         patch.start()

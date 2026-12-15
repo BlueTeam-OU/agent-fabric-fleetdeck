@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
 # The tiers, in boot order. The deck's workspaces are labelled with the
-# groups of agent-fabric identities/roles/catalog.json: C-Level, the
+# groups of the operator repository's identities/roles/catalog.json: C-Level, the
 # "<language> Developer" groups, Experts, Marketing, Legal, Accountants and
 # Infrastructure. Every "<language> Developer" workspace is one tier;
 # Marketing, Legal and Accountants boot with Experts, after Infrastructure
