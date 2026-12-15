@@ -977,17 +977,24 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   The op is asked six times, never for the null row, and the snapshot
   exits 0 when the wait ends. The held row never prints `clean` or `-`.
   In the running view, with ten rows that each record a worktree and a
-  pane that shows five, the op is asked only for the rows in sight. With one
+  pane that shows five and stays focused throughout (a resting pane
+  does not refresh), the op is asked only for the rows in sight. With one
   reply held back, that row reads `worktree …`, never `clean`, until it
   is released. (#82 r2-r5) The deck's asks for the rows in sight are
   out together, and a slow row delays only itself (C1): the canned op
   answers none of the five until it has received all five asks, in
-  whatever order they come; it then answers four and holds the third.
-  The four show their canned states while the third reads `worktree …`,
-  until it is released. The check fails if any of the four still reads
-  `worktree …` 120 s after the view opened: a deck that waits for one
-  answer before its next ask never gets one, and a deck that draws the
-  rows only once all five are answered shows none of them.
+  whatever order they come; it then answers four and holds the one for
+  the third row in sight, counted from the top of the pane, whichever
+  place its ask had in the order received (#82 r6). It releases that
+  answer 130 s after the view opened, past the check. At 120 s the four
+  show their canned states and the third row in sight reads
+  `worktree …`. The check fails if any of the four still reads
+  `worktree …` then: a deck that waits for one answer before its next
+  ask never gets one, and a deck that draws the rows only once all
+  five are answered shows none of them. It also fails if the held row
+  reads anything but `worktree …` before 130 s, or still reads it at
+  150 s, once its answer has been released (the 20 s is the fixture's
+  margin, not a promised redraw time).
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
