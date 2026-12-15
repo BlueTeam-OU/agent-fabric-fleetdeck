@@ -62,7 +62,8 @@ class Fixture(unittest.TestCase):
     def notice_shown(self):
         shown = [c for c in self.calls if c[1:3] == ["notification", "show"]]
         self.assertEqual(len(shown), 1, self.calls)
-        return shown[0][-1], shown[0][shown[0].index("--body") + 1]
+        self.assertEqual(shown[0][4], "--body", "herdr takes the title first")
+        return shown[0][3], shown[0][5]
 
     def assert_nothing_opened(self):
         self.assertFalse([c for c in self.calls if c[1:4] == ["plugin", "pane", "open"]])

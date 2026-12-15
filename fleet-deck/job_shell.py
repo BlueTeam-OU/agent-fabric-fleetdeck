@@ -346,9 +346,10 @@ def split_argv(herdr: str, plugin: str, pane: str, env: dict[str, str]) -> list[
 
 
 def notice_argv(herdr: str, title: str, body: str) -> list[str]:
-    # The title is herdr's positional argument; every title here is fixed
-    # text starting with a word or a login, never with `-`.
-    return [herdr, "notification", "show", "--body", body, title]
+    # herdr's parser takes the title only first, before any option (checked
+    # live: after --body it is refused). Every title and body here starts
+    # with fixed text or a login, never with `-`.
+    return [herdr, "notification", "show", title, "--body", body]
 
 
 # ── the action ───────────────────────────────────────────────────
@@ -380,18 +381,23 @@ def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None) -> 
     """`fabric-view shell`: the action as herdr runs it. Without fleet.py
     the file is still checked first; past it, the jobs are not read, with
     why_no_fleet as the cause."""
-    def placed(login: str) -> bool:
-        if fleet is None:
-            return True     # unknown: the read below says why it cannot be made
+    placements = None
+    if fleet is not None:
         try:
-            return login in fleet.load_placements(fleet.roots.engine_root())
-        except Exception:  # noqa: BLE001 — an unreadable registry places no one
-            return False
+            placements = fleet.load_placements(fleet.roots.engine_root())
+        except Exception as e:  # noqa: BLE001 — said as the not-read case's cause
+            why_no_fleet = f"the hosts registry could not be read: {e}"
+
+    def placed(login: str) -> bool:
+        # A registry that cannot be read places nobody and unplaces nobody:
+        # the read below fails with its why, so the person is told jobs were
+        # not read, never that the job is gone.
+        return placements is None or login in placements
 
     def read_jobs(login: str) -> dict | None:
         # The open jobs only, through the account's control agent, read now
         # (max age 0): never the closed-jobs bridge (rule 5).
-        if fleet is None:
+        if placements is None:
             return {"status": "failed", "why": why_no_fleet or "agent-fabric's fleet.py not found"}
         try:
             doc = fleet.fetch(["jobs"], login, 0)
@@ -401,9 +407,14 @@ def action_main(env: dict[str, str], fleet, why_no_fleet: str | None = None) -> 
 
     def run(argv: list[str]) -> subprocess.CompletedProcess:
         try:
-            return subprocess.run(argv, capture_output=True, text=True, timeout=OPEN_TIMEOUT_S)
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=OPEN_TIMEOUT_S)
         except (OSError, subprocess.TimeoutExpired) as e:
-            return subprocess.CompletedProcess(argv, 1, "", str(e))
+            r = subprocess.CompletedProcess(argv, 1, "", str(e))
+        # herdr's answer, in the plugin's log: a notice herdr did not show
+        # (toast delivery off, another toast up) is found there.
+        print(f"fabric-view shell: {' '.join(argv[1:3])}: {r.returncode} "
+              f"{' '.join((r.stdout or r.stderr or '').split())[:300]}", file=sys.stderr)
+        return r
 
     o = action(env, placed, read_jobs, run)
     if o.case not in (OPENED,):
