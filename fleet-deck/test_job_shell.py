@@ -79,6 +79,21 @@ class HandOver(Fixture):
         self.assertEqual((doc["login"], doc["job"], doc["pid"], doc["start"]), ("ab", "j7", os.getpid(), MY_START))
         self.assertTrue(doc["written_at"].endswith("Z"))
 
+    def test_a_missing_cache_directory_is_made_private_at_each_level(self):
+        """#83 r1 F5: under umask 022 makedirs made fabric-fleet 0755."""
+        old = os.umask(0o022)
+        try:
+            self.assertTrue(js.write_selection(self.env, "ab", "j7"))
+        finally:
+            os.umask(old)
+        for d in (os.path.dirname(self.path()), os.path.dirname(os.path.dirname(self.path()))):
+            self.assertEqual(os.stat(d).st_mode & 0o777, 0o700, d)
+
+    def test_a_parent_open_to_others_is_refused(self):
+        js.write_selection(self.env, "ab", "j7")
+        os.chmod(os.path.dirname(os.path.dirname(self.path())), 0o755)
+        self.assertEqual(js.read_selection(self.env, PANE).case, js.UNREADABLE)
+
     def test_remove_takes_only_its_own_file(self):
         js.write_selection(self.env, "ab", "j7", pid=os.getpid())
         js.remove_selection(self.env, pid=os.getpid() + 1)

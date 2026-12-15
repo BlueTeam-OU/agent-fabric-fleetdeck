@@ -75,17 +75,26 @@ def selection_dir(env: dict[str, str], create: bool) -> tuple[str | None, str]:
     base = env.get("XDG_RUNTIME_DIR")
     if not base:
         return None, "XDG_RUNTIME_DIR is not set"
-    path = os.path.join(base, "fabric-fleet", SELECTION_DIR)
-    try:
-        if create:
-            os.makedirs(path, mode=0o700, exist_ok=True)
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return None, f"{path} does not exist"
-    except OSError as e:
-        return None, f"{path}: {e.strerror or e}"
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
-        return None, f"{path} is not a private directory of this user"
+    parent = os.path.join(base, "fabric-fleet")
+    path = os.path.join(parent, SELECTION_DIR)
+    # Each level made 0700 on its own: makedirs gives `mode` to the leaf
+    # only, and a parent made under the umask is one fleet.py's cache_dir
+    # then refuses as not private (#83 r1 F5). The parent is checked as the
+    # leaf is: whoever can write it can swap `selection/`.
+    for d in (parent, path):
+        try:
+            if create:
+                try:
+                    os.mkdir(d, 0o700)
+                except FileExistsError:
+                    pass
+            st = os.lstat(d)
+        except FileNotFoundError:
+            return None, f"{path} does not exist"
+        except OSError as e:
+            return None, f"{d}: {e.strerror or e}"
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+            return None, f"{d} is not a private directory of this user"
     return path, ""
 
 
