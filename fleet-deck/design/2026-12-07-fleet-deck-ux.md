@@ -567,7 +567,7 @@ Each job row gains a DIM second line:
 
 ```
 > j268  active    17:27Z  Owner 2026-12-07: fleet-deck UX plan (host grouping, …
-        branch …ux-designer-01/for/architect-cto/j268-fleet-deck · worktree clean
+        branch …x-designer-01/for/architect-cto/j268-fleet-deck · worktree clean
 ```
 
 (revised: #87's choices, j329; the example was a start-kept cut with a
@@ -664,8 +664,8 @@ head 09f2e02f) made where this text was silent, ruled here. Required:
   `?`. An answer that comes after W does not replace the `?`: the
   ask's own `--timeout` is W, so such an answer is a race, and the row
   is read again at the next ask.
-- **Each worktree reading drawn on the screen counts toward the status
-  line's oldest value**: on the agent view, the readings of the rows
+- **Each worktree reading of a row in sight, or of job detail's job,
+  counts toward the status line's oldest value**: on the agent view, the readings of the rows
   asked for (the rows in sight, below); on job detail, its one reading.
   Its age is the time since its answer came. Only a reading that shows
   a state (`clean`, `dirty`, `missing`) counts. A `?`, `…` or `-` shows
@@ -800,7 +800,8 @@ order:
    is not asked, and the section reads as the next paragraphs say.
    (revised: #87's choices, j329) `dirty` with no usable `changed`
    (absent, or not a positive integer) reads `dirty` alone, as in C1.
-   A path wider than the pane is broken, never cut: a cut path cannot
+   A path wider than the line's room (the pane less the indent) is
+   broken, never cut: a cut path cannot
    be used at all. It is broken only after a `/`, and a segment wider
    than the line's room (the pane less the indent) is broken at the
    pane's edge. It is never
@@ -1123,11 +1124,12 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
   Oldest value, in the running view on fixtures with an injected clock:
   the sections were read 10 s ago, one row in sight shows a reading
   answered 70 s ago (its re-ask held out), and a row scrolled out of
-  sight holds one answered 10 min ago. The status line says an oldest
-  value of at least 70 s and under 10 min. It fails at 10 s, which
-  leaves the reading out, and at 10 min or more, which counts the row
-  out of sight. A row reading `worktree ?` from a failure 5 min ago
-  moves nothing.
+  sight holds one answered 10 min ago, and a row in sight reads
+  `worktree ?` from a failure 5 min ago. The status line reads
+  `oldest value 1 min ago`. It fails at `10 s ago` (the reading left
+  out), `5 min ago` (the `?` counted) and `10 min ago` (the row out of
+  sight counted). After `r`, until the re-asks answer, it still reads
+  `1 min ago`: marking a row due does not age its reading.
 - C.2 `snapshot job <login> <jN>` (new; see section 8) prints C2's nine
   sections in order.
 - C.2a (revised: jobs op fields) `snapshot job` on fixtures: an open
