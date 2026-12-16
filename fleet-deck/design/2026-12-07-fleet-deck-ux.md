@@ -600,10 +600,11 @@ PR term, both ruled out below.)
   outlast its 120 s, which no fixture forces until the deck's asks are
   built (section 19, open), so it has no check yet (revised: #84 r3).
   How many rows one account can answer within the snapshot's 120 s
-  wait, or each within W, is not promised. (revised: built) Since
-  agent-fabric d8686a11 its control agent answers `worktree` asks
-  beside its loop (`tools/fabric/control/agentd.py` :307,
-  `BESIDE_LOOP_OPS`); before it, in turn. (revised:
+  wait, or each within W, is not promised. (revised: built; #90 r1) An
+  account whose control agent runs agent-fabric d8686a11 or later
+  answers `worktree` asks beside its loop
+  (`tools/fabric/control/agentd.py` :307, `BESIDE_LOOP_OPS`); one that
+  runs older code answers them in turn. (revised:
   Q-P9 answered) The first step is the op beside the loop, so one
   account answers the rows' asks side by side; one ask for every job
   comes only if the rows in sight are still not each answered within
@@ -793,7 +794,10 @@ order:
    the branch's pushed ref when `pushed` is true, else the ref the
    remote's HEAD names (`origin/main`; the op's own fallback where the
    clone has no `origin/HEAD`), never the log of `origin/HEAD` itself,
-   which a fetch does not move by default (unless
+   except where `origin/HEAD` is a plain ref and not a symbolic ref: it
+   is then itself the ref `ahead` counts from, and its own log is read
+   (`worktree.py` :234-236 at agent-fabric d8686a11; #90 r1). A symbolic
+   `origin/HEAD`'s own log is never read, for a fetch does not move it by default (unless
    `remote.<name>.followRemoteHEAD` is `always`) and `git remote
    set-head` moves on its own. A clone writes no log for that ref, so until a fetch
    moves it the time is the clone's own (the `clone:` entry of the
@@ -1883,7 +1887,7 @@ jobs/host ops. **devex-tooling** means `tools/fabric/github/`.
 | `branch`, `worktree`, `working_copy` in the jobs op | C1, C2, D | sent, `null` where the record has none (`tools/fabric/control/jobs.py` :184-186, agent-fabric 1a247be6b, ADR-029 A 2026-12-13); the key is absent on an account whose jobs op predates it; the deck does not read them yet (revised: jobs op fields) | python-dev (Q-P2), ruling Q-C2; done |
 | `created` in the jobs op (revised: phase 1) | C2 | not sent; the account keeps it (`tools/fabric/jobsparts/render.py` :69) | python-dev; added after Q-P2 was answered, not asked yet |
 | worktree state (clean / dirty N / missing) of another account's checkout | C1, C2 | the `worktree` op, one open job per ask, operator only, read by the account's own control agent (`tools/fabric/control/worktree.py`, 1a247be6b); the deck does not call it yet (revised: jobs op fields) | python-dev (Q-P3), ruling Q-C3; done |
-| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; it sends no fetch time, and `ahead` counts from the pushed ref when pushed, else from the remote's default branch (C2 item 6) (revised: jobs op fields); the fetch time is the optional `fetched`, when the ref `ahead` counts from last moved, from that ref's own log (`tools/fabric/control/worktree.py`, agent-fabric d8686a11); the deck does not read it yet (revised: Q-P8 answered; built) | python-dev (Q-P3, Q-P8) |
+| branch ahead / pushed | C2 | the same op's `ahead` and `pushed`, from local refs with no fetch; before agent-fabric d8686a11 it sent no fetch time (#90 r1), and `ahead` counts from the pushed ref when pushed, else from the remote's default branch (C2 item 6) (revised: jobs op fields); the fetch time is the optional `fetched`, when the ref `ahead` counts from last moved, from that ref's own log (`tools/fabric/control/worktree.py`, agent-fabric d8686a11); the deck does not read it yet (revised: Q-P8 answered; built) | python-dev (Q-P3, Q-P8); done |
 | job ↔ PR join: by the PR's head branch, then the artifact parser (`jobsparts/artifacts.py` :21-32) | C1, C2, C5 | none | python-dev (Q-P4) |
 | PR rows for every registered project's repository | C5 | agent-fabric's only (`fleet.py` `pr_rows` :463) | python-dev with devex-tooling (Q-P5), ruling Q-C4 |
 | PR detail: body, reviews, threads, commits with kind, files | C3 | not read | python-dev with devex-tooling (Q-P6), ruling Q-C4 |
@@ -1984,10 +1988,12 @@ revised as above in REQUEST 01a27674-6a33 and corrected in
 REQUEST 01a277e3-01a5. (revised: built) Both are built: agent-fabric
 PR #896, merge commit d8686a11, 2026-12-16. `worktree` is in
 `BESIDE_LOOP_OPS` (`agentd.py` :307), and `fetched` is read as revised
-above (`worktree.py` CONTRACT). The op's budget stays 105 s
+above (`worktree.py` CONTRACT), with one case C2 item 6 adds (#90 r1). The op's budget stays 105 s
 (`worktree.py` :61, `BUDGET_S`: the list's 15 s, seven git calls of
-10 s, three stop graces of 5 s and 5 s), under a snapshot's 120 s wait,
-so one row's own answer never outlasts that wait. The second change,
+10 s, three stop graces of 5 s and 5 s of margin; #90 r1). It bounds
+the op's own run, not when its answer reaches the deck: an ask can
+wait behind another read the account answers in turn, and a row's ask
+starts only after the jobs answer. So C1's "not promised" stands. The second change,
 one ask for every job, is still not asked (H6 decides it). The deck
 reads neither yet (section 19).
 
@@ -2890,7 +2896,7 @@ is C2's text, now with "with no last value, the line alone".
   (C.1a wants those alone), and `fabric-fleet` has no per-job
   selector. So either way, a job selector or side-by-side asks, needs
   a change to fleet.py: rust-ui-dev's and python-dev's to settle when
-  C1's row is built. python-dev-01's j325 (agent-fabric PR #896, merged at d8686a11, the
+  C1's row is built. python-dev-01's j325 (agent-fabric PR #896, the
   `worktree` op beside the account's loop; section 9's Q-P9) is the
   account's half, not this one. Side-by-side asks without a selector
   would still ask the rows out of sight, so C.1a's rows-in-sight rule
