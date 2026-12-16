@@ -793,13 +793,14 @@ order:
    `ahead` counts from moved, read from that ref's own log. That ref is
    the branch's pushed ref when `pushed` is true, else the ref the
    remote's HEAD names (`origin/main`; the op's own fallback where the
-   clone has no `origin/HEAD`), never the log of `origin/HEAD` itself,
+   clone has no `origin/HEAD`), never a move of `origin/HEAD` itself,
    except where `origin/HEAD` is a plain ref and not a symbolic ref: it
    is then itself the ref `ahead` counts from, and its own log is read
    (`worktree.py` :234-236 at agent-fabric d8686a11; #90 r1). A symbolic
-   `origin/HEAD`'s own log is never read, for a fetch does not move it by default (unless
+   `origin/HEAD`'s own moves are never the time (#90 r2), for a fetch does not move it by default (unless
    `remote.<name>.followRemoteHEAD` is `always`) and `git remote
-   set-head` moves on its own. A clone writes no log for that ref, so until a fetch
+   set-head` moves it on its own; its log is read only for its `clone:`
+   entry, below. A clone writes no log for the ref it names, so until a fetch
    moves it the time is the clone's own (the `clone:` entry of the
    remote HEAD's log): the clone read the remote then. It is never the
    time of the read, and never the time of a fetch that did not move
