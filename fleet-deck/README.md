@@ -160,8 +160,8 @@ stopping the server closes the popup.
 - **The deck's options** (`--catalog`, `--exclude`, `--cwd`, `--no-fleet-tab`)
   are given to `fleet-deck` and take effect when it starts the controller;
   change them with `fleet-deck restart <options>`. The catalogue defaults to
-  the agent-fabric checkout's (`AGENT_FABRIC_ROOT`, else
-  `~/projects/agent-fabric`).
+  the operator repository's (`AGENT_FABRIC_OPERATOR`, else
+  `~/projects/blueteam-fabric` under the login's home; agent-fabric ADR-045).
 - **Outside FleetDeck's panes only.** `server.socket_access = "outside_panes"`
   refuses a pane's processes, so `fleet-deck` refuses to start anything from
   inside a pane (a FleetDeck popup is the operator's own and may).
@@ -266,8 +266,8 @@ lost or replaced, every placed account gets its tab: every login the hosts
 registry's `placement` names, on any host, but the deck's own login, a
 login `--exclude` names, and one `kinds` marks `human` (agent-fabric
 ADR-044). The registry is `runtime/hosts/registry.json` of the
-agent-fabric checkout the role catalogue is read from (`--registry`
-names another). `moveto --list` still gives an account's role and is the
+checkout the role catalogue is read from, by default the operator
+repository (`--registry` names another). `moveto --list` still gives an account's role and is the
 way into an account of this host; a login it lists that the registry
 places nowhere gets no tab, said once in the deck's log, and a login
 placed on this host that it does not list gets none either, as before.
@@ -685,7 +685,9 @@ account tabs as before.
   `p` and `P` switch between board, compare, plan and PRs, and Esc leaves
   PRs for the screen it was opened from. In compare, ←/→ (or h/l, Tab)
   and 1-7 choose the metric; the chosen one is bracketed in the footer.
-  `r` refetches the screen's sections once. `q` closes the pane, as does
+  `r` refetches the screen's sections once, and in the agent view makes
+  each job row's worktree ask due, so the rows in sight are asked again
+  at once. `q` closes the pane, as does
   Esc on an overlay or the popup. On the board, `n` and `N` jump to the
   next and the previous agent that needs you, `s` switches between the
   needs-you order and the registry's, and `v` between the full board and a
@@ -704,6 +706,21 @@ account tabs as before.
   The selection is the job: it follows a job that moves section at a
   refresh, and a job that leaves the lists hands it to the row now at
   its place. With no job row, the arrows scroll as on every screen.
+  A Working or Delivered row has a dim second line, `branch <name> ·
+  worktree <state>`: the state is `clean`, `dirty N changed` (`dirty`
+  alone where `changed` is absent or not a positive whole number), or `missing`; `…` while its ask is
+  out, and `?` where the ask failed, was refused or ran out its wait,
+  or where the job's id is not a job id (`j<n>`), so it is never asked.
+  `-` is none on record: `branch -` for a job that records no branch,
+  `worktree -` for one that records no worktree, which is never asked.
+  It has no PR term until jobs and PRs are joined. On a narrow pane the
+  branch is cut from its start, `branch …<end>`, then the worktree term
+  goes and the line ends ` · …`. The pane starts one
+  `fabric-ctl <login> worktree <jN>` per job row in sight that records a
+  worktree, all at once, and asks again once an answer is older than
+  fleet.py's `worktrees` TTL, only while the pane is focused. A reading
+  shown with a state counts toward the status line's oldest value, and
+  the row it comes from is asked again with the rows in sight.
 - **Job detail.** Enter on a job row in sight opens its detail in the
   same pane, the nine sections `snapshot job` prints, its title lines
   kept at the top while the sections scroll; its age is that of the two
@@ -920,10 +937,18 @@ account tabs as before.
   op sends no total yet), each disk (`WARN` at 90 % or more), the agents
   placed there, and the largest processes by login and program, never a
   command line. `job` draws the job's sections from its account's jobs
-  op. A section empty because its source does not carry it says so
+  op, and Branch and Worktree from the account's `worktree` op, asked
+  for that job alone and waited for within fleet.py's `worktrees` wait
+  (30 s): `none on record` where the job names none, `not read: <why>`
+  where the ask failed. `agent` asks the same op for every Working and
+  Delivered row that records a worktree, all at once, and draws each
+  row's second line from its answer: `worktree ?` for one unanswered
+  at that wait, `worktree …` for one still out when the snapshot's wait
+  ends. A section empty because its source does not carry it says so
   once, then points back: `not kept: …` for what a closed job's list
-  does not keep, `not sent yet: …` for an open job's branch, worktree,
-  creation time and PRs, which the ops do not send yet. Its title lines
+  does not keep, `not sent yet: …` for an open job's creation time and
+  PRs, and for its branch and worktree where the account's jobs op
+  predates them. Its title lines
   give way as **The agent's title** above says for job detail. `pr`
   reads nothing yet: each section reads `not
   read: no PR detail reader yet`.

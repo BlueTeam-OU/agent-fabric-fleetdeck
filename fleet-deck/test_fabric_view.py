@@ -951,6 +951,21 @@ class JobRows(unittest.TestCase):
         nav.key(fv.UP, 10)
         self.assertEqual((nav.scroll, nav.job), (48, "j1"))
 
+    def test_a_two_line_row_is_revealed_whole(self):
+        nav = fv.AgentNav(fv.FROM_BOARD)
+        nav.place([(2, "j1"), (4, "j2"), (6, "j3")], 5, 60, spans=[2, 2, 2])
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j2", 1), "j2's second line, line 5, in sight")
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j3", 3))
+        nav.key(fv.UP, 10)
+        nav.key(fv.UP, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j1", 2), "up: its first line at the top")
+        nav = fv.AgentNav(fv.FROM_BOARD, scroll=2)
+        nav.place([(2, "j1"), (4, "j2")], 1, 60, spans=[2, 2])
+        nav.key(fv.DOWN, 10)
+        self.assertEqual((nav.job, nav.scroll), ("j2", 4), "a room of one line holds the first line")
+
     def test_past_the_first_and_last_row_the_arrows_scroll_a_line(self):
         nav = placed(scroll=1)
         nav.key(fv.UP, 10)
@@ -1155,6 +1170,560 @@ class AgentScreen(unittest.TestCase):
         self.assertLess(self.nav.depth[-1].scroll, 100)
         self.assertGreater(self.nav.depth[-1].scroll, 0)
 
+
+
+class RunningWorktrees(unittest.TestCase):
+    """C1 and C2 in the running view: the `worktree` asks the pane makes
+    for what it shows, on an injected clock; spec C.1a's running half and
+    C.2a's held reply."""
+
+    W = 30.0
+
+    def setUp(self):
+        import queue
+        import threading
+        from types import SimpleNamespace
+        self.threading = threading
+        self.now = [0.0]
+        self.results = queue.Queue()
+        fleet = SimpleNamespace(SECTIONS={
+            **{s: SimpleNamespace(ttl=30, derives=()) for s in ("jobs", "closed_jobs")},
+            "worktrees": SimpleNamespace(ttl=60, derives=(), ctl_s=self.W)})
+        self.fleet = fleet
+        self.store = fv.Store()
+        self.placements = {"alice": SimpleNamespace(host="h", kind="agent")}
+        self.view = fv.View(fleet, fv.vr.AGENT_SECTIONS, "alice", self.store, self.results)
+        self.nav = fv.AgentNav(fv.OVERLAY)
+        self.release = threading.Event()
+        self.addCleanup(self.release.set)
+
+    def worktrees(self, ask):
+        return fv.Worktrees(self.fleet, self.results, ask=ask, clock=lambda: self.now[0])
+
+    def put_jobs(self, jobs):
+        self.store.put("jobs", {"alice": {"status": "ok", "src": "op:jobs", "at": "2026-12-14T17:59:00Z",
+                                          "data": {"jobs": {"status": "ok", "jobs": jobs}}}})
+        self.store.put("closed_jobs", {"alice": {"status": "ok", "src": "hostexec", "at": "2026-12-14T17:59:00Z",
+                                                 "data": {"closed_total": 0, "closed": []}}})
+
+    def draw(self, worktrees, height=40, width=100):
+        lines = fv.agent_screen(self.nav, self.view, self.placements, self.store, fv.vr.Samples(), True, width,
+                                height, False, worktrees)
+        fv.ask_shown(self.nav, self.view, self.store, worktrees, True)
+        return [fv.vr.line_text(line) for line in lines]
+
+    def take(self, worktrees, count, timeout=5.0):
+        """The next `count` answers off the queue, as the loop takes them."""
+        for _ in range(count):
+            worktrees.take(self.results.get(timeout=timeout))
+
+    def test_c1a_rows_in_sight_asked_together_a_slow_row_delays_only_itself(self):
+        jobs = [{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                 "worktree": f"/w/{n}"} for n in range(1, 11)]
+        self.put_jobs(jobs)
+        whole = fv.vr.agent_layout(fv.agents_of(self.placements, self.store, self.view.sections, {})[0],
+                                   fv.vr.Samples(), fv.status(self.view, [], True, self.store), 100, None)
+        first = whole.jobs[0][0]
+        # Five rows in sight, the first at the body's top: each row is two lines.
+        height = len(whole.top) + 1 + 10
+        self.nav.scroll = first
+        received, cond, third = [], self.threading.Condition(), {}
+        answers = {"clean": {"status": "ok", "state": "clean", "changed": 0, "pushed": True, "ahead": 0},
+                   "dirty": {"status": "ok", "state": "dirty", "changed": 2, "pushed": True, "ahead": 0}}
+
+        def op(login, job, wait_s):
+            with cond:
+                received.append(job)
+                cond.notify_all()
+                # None of the five answered until all five have been asked.
+                cond.wait_for(lambda: len(received) >= 5, timeout=5)
+            if job == third.get("id"):
+                self.release.wait(10)
+                return fv.vr.WorktreeRead(why="released")
+            return fv.vr.WorktreeRead(reply=answers["dirty" if job == "j2" else "clean"])
+
+        worktrees = self.worktrees(op)
+        # The third row in sight, counted from the pane's top.
+        third["id"] = "j3"
+        rows = self.draw(worktrees, height)
+        in_sight = ["j1", "j2", "j3", "j4", "j5"]
+        self.assertEqual(sorted((job for _, job in worktrees.asks), key=lambda j: int(j[1:])), in_sight,
+                         "the rows in sight, and only those, all asked by the one look")
+        with cond:
+            self.assertTrue(cond.wait_for(lambda: len(received) >= 5, timeout=5), received)
+        self.assertTrue(all(r.endswith(" · worktree …") for r in rows if r.startswith("        branch ")), rows)
+        self.take(worktrees, 4)
+        self.now[0] = self.W - 10
+        rows = self.draw(worktrees, height)
+        seconds = [r for r in rows if r.startswith("        branch ")]
+        self.assertEqual(seconds, ["        branch b1 · worktree clean",
+                                   "        branch b2 · worktree dirty 2 changed",
+                                   "        branch b3 · worktree …",
+                                   "        branch b4 · worktree clean",
+                                   "        branch b5 · worktree clean"])
+        self.now[0] = self.W + 30
+        rows = self.draw(worktrees, height)
+        self.assertIn("        branch b3 · worktree ?", rows)
+        self.assertFalse(any("worktree clean" in r for r in rows if r.startswith("        branch b3")))
+        self.assertEqual(sorted(set(received), key=lambda j: int(j[1:])), in_sight,
+                         "no row out of sight was ever asked")
+        self.assertEqual(sorted((job for _, job in worktrees.asks), key=lambda j: int(j[1:])), in_sight)
+
+    def test_a_row_whose_second_line_alone_is_in_sight_is_asked(self):
+        jobs = [{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                 "worktree": f"/w/{n}"} for n in range(1, 5)]
+        self.put_jobs(jobs)
+        whole = fv.vr.agent_layout(fv.agents_of(self.placements, self.store, self.view.sections, {})[0],
+                                   fv.vr.Samples(), fv.status(self.view, [], True, self.store), 100, None)
+        self.assertEqual(whole.spans, [2, 2, 2, 2])
+        self.nav.scroll = whole.jobs[0][0] + 1        # j1's second line at the top
+        asked = []
+        worktrees = self.worktrees(lambda login, job, wait_s: asked.append(job))
+        self.draw(worktrees, len(whole.top) + 1 + 4)
+        self.assertEqual(sorted(job for _, job in worktrees.asks), ["j1", "j2", "j3"])
+
+    def test_a_resting_pane_does_not_refresh_and_a_focused_one_does_after_the_ttl(self):
+        self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
+                        "worktree": "/w"}])
+        asked = []
+
+        def op(login, job, wait_s):
+            asked.append(job)
+            return fv.vr.WorktreeRead(reply={"status": "ok", "state": "clean", "changed": 0})
+
+        worktrees = self.worktrees(op)
+        self.draw(worktrees)
+        self.take(worktrees, 1)
+        self.now[0] = 61.0
+        worktrees.want("alice", ["j1"], False)
+        self.assertEqual(asked, ["j1"], "not focused: no refresh")
+        worktrees.want("alice", ["j1"], True)
+        self.assertEqual(worktrees.reads("alice")["j1"].reply["state"], "clean", "the last answer stays while out")
+        self.take(worktrees, 1)
+        self.assertEqual(asked, ["j1", "j1"])
+        # `r` makes the rows shown due again, before their TTL; a pane that
+        # rests after the press still asks nothing, and keeps them due
+        # (#87 r3 F6: the focus gate is all that holds a due row back).
+        worktrees.refetch("alice")
+        worktrees.want("alice", ["j1"], False)
+        self.assertEqual(asked, ["j1", "j1"], "not focused: a due row is not asked")
+        self.assertTrue(worktrees.asks[("alice", "j1")].due)
+        worktrees.want("alice", ["j1"], True)
+        self.take(worktrees, 1)
+        self.assertEqual(asked, ["j1", "j1", "j1"])
+
+    def test_an_answer_after_its_wait_stays_failed(self):
+        self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
+                        "worktree": "/w"}])
+        late = self.threading.Event()
+
+        def op(login, job, wait_s):
+            late.wait(5)
+            self.now[0] = self.W + 1
+            return fv.vr.WorktreeRead(reply={"status": "ok", "state": "clean", "changed": 0})
+
+        worktrees = self.worktrees(op)
+        self.draw(worktrees)
+        late.set()
+        self.take(worktrees, 1)
+        self.assertEqual(worktrees.reads("alice")["j1"].why, "no answer within 30 s")
+
+    def test_c2a_held_reply_then_released_in_the_running_job_view(self):
+        import test_report_render as t
+        self.put_jobs([t.c2a_job()])
+        reply = t.C2A_TABLE[0][1]
+
+        def op(login, job, wait_s):
+            self.release.wait(10)
+            return fv.vr.WorktreeRead(reply=reply)
+
+        worktrees = self.worktrees(op)
+        self.draw(worktrees)
+        self.nav.key(fv.ENTER, 10)
+        rows = self.draw(worktrees)
+        self.assertEqual(t.section_of(rows, "Branch"), [t.BRANCH, fv.vr.UNREAD])
+        self.assertEqual(t.section_of(rows, "Worktree"), [t.WORKTREE, fv.vr.UNREAD])
+        self.now[0] = self.W - 10
+        rows = self.draw(worktrees)
+        self.assertEqual(t.section_of(rows, "Branch"), [t.BRANCH, fv.vr.UNREAD])
+        self.assertEqual(t.section_of(rows, "Worktree"), [t.WORKTREE, fv.vr.UNREAD])
+        self.assertNotIn("clean", " ".join(rows).replace(t.WORKTREE, ""))
+        self.assertNotIn("not pushed", " ".join(rows))
+        self.release.set()
+        self.take(worktrees, 1)
+        rows = self.draw(worktrees)
+        self.assertEqual(t.section_of(rows, "Branch"), [t.BRANCH, "pushed as of alice's last fetch"])
+        self.assertEqual(t.section_of(rows, "Worktree"), [t.WORKTREE, "clean"])
+
+    def test_a_closed_job_or_one_without_a_worktree_is_never_asked(self):
+        self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
+                        "worktree": None},
+                       {"id": "j2", "state": "active", "title": "t", "updated": None}])
+        self.store.put("closed_jobs", {"alice": {"status": "ok", "src": "hostexec", "at": None, "data": {
+            "closed_total": 1, "closed": [{"id": "j3", "title": "c", "state": "done", "updated": None}]}}})
+        asked = []
+        worktrees = self.worktrees(lambda login, job, wait_s: asked.append(job))
+        rows = self.draw(worktrees)
+        self.assertEqual(asked, [])
+        self.assertIn("        branch b · worktree -", rows)
+        self.assertEqual(fv.asked_jobs(self.store.get("jobs", "alice"), ["j1", "j2", "j3"]), [])
+
+    def test_c1b_oldest_value_counts_the_readings_in_sight_with_a_state(self):
+        # Spec C.1b (j329): sections read 10 s ago; in sight, j1 shows a
+        # reading answered 70 s ago (its re-ask held out) and j2 a `?` from
+        # 5 min ago; j9, out of sight, keeps one answered 10 min ago.
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 10)])
+        asked = []
+
+        def ask(login, job, wait_s):
+            asked.append(job)
+            self.release.wait(10)
+            return fv.vr.WorktreeRead(why="released")
+
+        worktrees = self.worktrees(ask)
+        clean = {"status": "ok", "state": "clean"}
+        worktrees.asks[("alice", "j1")] = fv.WorktreeAsk(1, 0.0, fv.vr.WorktreeRead(clean, at="2026-12-14T17:58:00Z"),
+                                                         -70.0, out=True)
+        worktrees.asks[("alice", "j2")] = fv.WorktreeAsk(2, -330.0, fv.vr.WorktreeRead(
+            why="no answer within 30 s", at="2026-12-14T17:54:10Z"), -300.0, out=False)
+        worktrees.asks[("alice", "j9")] = fv.WorktreeAsk(3, -600.0, fv.vr.WorktreeRead(
+            clean, at="2026-12-14T17:49:10Z"), -600.0, out=False)
+        # j3, answered 40 s ago, is under the TTL: only `r` makes it due, so
+        # it is what shows the due flag acting (#87 r2 F7; C.1b's row B).
+        worktrees.asks[("alice", "j3")] = fv.WorktreeAsk(4, -40.0, fv.vr.WorktreeRead(
+            clean, at="2026-12-14T17:58:30Z"), -40.0, out=False)
+        worktrees.tokens = 4
+        rows = self.draw(worktrees, height=20)
+        self.assertNotIn("j9", [self.nav.rows[i][1] for i in self.nav.drawn()], "j9 is out of sight")
+        self.assertIn("j2", [self.nav.rows[i][1] for i in self.nav.drawn()])
+        self.assertIn("j3", [self.nav.rows[i][1] for i in self.nav.drawn()])
+        self.assertNotIn("j3", asked, "under the TTL, not asked before `r`")
+        self.assertTrue(rows[0].endswith("· live · oldest value 1 min ago"), rows[0])
+        # `r` makes the answered rows due; it does not age their readings.
+        worktrees.refetch("alice")
+        rows = self.draw(worktrees, height=20)
+        self.assertTrue(rows[0].endswith("· live · oldest value 1 min ago"), rows[0])
+        self.assertIn("j2", asked, "the due row in sight is asked again")
+        self.assertIn("j3", asked, "`r` made the row under the TTL due")
+        self.assertNotIn("j9", asked, "never the one out of sight")
+        self.assertTrue(worktrees.asks[("alice", "j9")].due)
+        self.assertEqual(worktrees.asks[("alice", "j9")].answered, -600.0)
+
+    def test_the_age_drawn_is_never_younger_than_a_reading_in_sight_at_any_size(self):
+        # An older age can lengthen the title on a narrow pane and take the
+        # last row out of sight (#87 r2 F5). The age stays the older one
+        # only there, where the sections' age would bring that row back.
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+
+        def worktrees(old: bool):
+            w = self.worktrees(lambda *a: fv.vr.WorktreeRead(why="not asked here"))
+            for n in range(1, 11):
+                at = "2026-12-14T17:49:10Z" if old and n == 5 else "2026-12-14T17:59:09Z"
+                w.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, -1.0, fv.vr.WorktreeRead(clean, at=at), -1.0,
+                                                            out=False)
+            w.tokens = 10
+            return w
+
+        def drawn(old: bool, width: int, height: int) -> tuple[bool, list[str]]:
+            self.nav = fv.AgentNav(fv.OVERLAY)
+            lines = fv.agent_screen(self.nav, self.view, self.placements, self.store, fv.vr.Samples(), True,
+                                    width, height, False, worktrees(old))
+            top = " ".join(fv.vr.line_text(line) for line in lines[:3])
+            return "10 min ago" in top, [self.nav.rows[i][1] for i in self.nav.drawn()]
+
+        seen = set()
+        for host in ("h", "develop-qzapp-a-long-host-name"):
+            self.placements["alice"].host = host
+            for height in range(12, 30):
+                for width in range(20, 61):
+                    counted, rows = drawn(True, width, height)
+                    if "j5" in rows:
+                        self.assertTrue(counted, f"{host} {width}x{height}: j5's reading in sight, age younger")
+                        seen.add("in sight, counted")
+                    elif counted:
+                        # Only where no layout is a fixed point: with the
+                        # sections' age j5 comes back into sight.
+                        self.assertIn("j5", drawn(False, width, height)[1],
+                                      f"{host} {width}x{height}: j5 out of sight counted")
+                        seen.add("no fixed point, older kept")
+                    else:
+                        seen.add("out of sight, not counted")
+        self.assertEqual(seen, {"in sight, counted", "no fixed point, older kept", "out of sight, not counted"})
+
+    def test_a_row_whose_reading_sets_the_age_is_asked_though_the_second_layout_hides_it(self):
+        # With no fixed point the counted row (j5) is in sight only in the
+        # first layout; it is asked as a row in sight is (past its TTL, or
+        # made due by `r`), so the age it sets is refreshed and the next
+        # frame shows a young age with j5 back in sight, the first row in
+        # sight unmoved (#87 r3 F5; C.1b's narrow-pane check). Every size of
+        # the age sweep where the case holds is run.
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+
+        def frame(worktrees, width, height):
+            rows = self.draw(worktrees, height=height, width=width)
+            return " ".join(rows[:3]), [self.nav.rows[i][1] for i in self.nav.drawn()]
+
+        def setup(j5_answered: float):
+            import queue
+            self.nav = fv.AgentNav(fv.OVERLAY)
+            # A queue of its own: an earlier size's answers never reach it.
+            self.results = queue.Queue()
+            worktrees = fv.Worktrees(self.fleet, self.results, ask=lambda *a: fv.vr.WorktreeRead(clean),
+                                     clock=lambda: self.now[0],
+                                     wall=lambda: datetime.datetime(2026, 12, 14, 17, 59, 9, tzinfo=utc))
+            for n in range(1, 11):
+                at = "2026-12-14T17:49:10Z" if n == 5 else "2026-12-14T17:59:09Z"
+                answered = j5_answered if n == 5 else self.now[0]
+                worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(clean, at=at),
+                                                                    answered, out=False)
+            worktrees.tokens = 10
+            return worktrees
+
+        cases = 0
+        for host in ("h", "develop-qzapp-a-long-host-name"):
+            self.placements["alice"].host = host
+            for height in range(12, 30):
+                for width in range(20, 61):
+                    where = f"{host} {width}x{height}"
+                    # Past its TTL: asked on the first frame.
+                    worktrees = setup(-600.0)
+                    top, drawn = frame(worktrees, width, height)
+                    if not ("10 min ago" in top and "j5" not in drawn and "j5" in self.nav.counted):
+                        continue
+                    cases += 1
+                    first = drawn[0] if drawn else None
+                    # Read off the asks, which `want` writes before the
+                    # thread starts, never off what the thread appends.
+                    self.assertTrue(worktrees.asks[("alice", "j5")].out, f"{where}: j5 asked")
+                    self.assertFalse(worktrees.asks[("alice", "j6")].out, f"{where}: j6 neither drawn nor counted")
+                    self.take(worktrees, 1)
+                    top, drawn = frame(worktrees, width, height)
+                    self.assertNotIn("10 min ago", top, where)
+                    self.assertIn("j5", drawn, where)
+                    self.assertEqual(drawn[0], first, f"{where}: the first row in sight is the same")
+                    # Under its TTL: asked only once `r` makes it due.
+                    worktrees = setup(self.now[0])
+                    frame(worktrees, width, height)
+                    self.assertFalse(worktrees.asks[("alice", "j5")].out, f"{where}: under the TTL, not asked")
+                    worktrees.refetch("alice")
+                    frame(worktrees, width, height)
+                    self.assertTrue(worktrees.asks[("alice", "j5")].out, f"{where}: `r` made it due")
+                    self.take(worktrees, 1)
+        self.assertGreater(cases, 0, "the sweep reaches the case")
+
+    def test_c1b_a_row_drawn_with_a_shorter_older_age_counts_too(self):
+        # `1 h ago` is a cell shorter than `10 s ago`: its title can give a
+        # line and draw a row the sections' age did not, whose older reading
+        # counts too, laid out again until no reading drawn is older than
+        # the age (#89 r3 F8 and r4 F10; C.1b "Shorter older age"). The
+        # spec's j10 is never drawn from the top at heights 12-29 (j6 at
+        # most), so the newly drawn row here is j5, the one these sizes reach.
+        import datetime
+        import queue
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        # The sections were read at 17:59:00: 10 s old.
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+        one_h = "2026-12-14T16:59:10Z"
+
+        def drawn_with(ats: dict, width: int, height: int):
+            self.nav = fv.AgentNav(fv.OVERLAY)
+            self.results = queue.Queue()
+            w = self.worktrees(lambda *a: fv.vr.WorktreeRead(why="not asked here"))
+            for n in range(1, 11):
+                job = f"j{n}"
+                # j5's old reading is past the TTL (the clock is 0, the TTL
+                # 60 s); every other one is not.
+                answered = -7200.0 if job == "j5" else 0.0
+                w.asks[("alice", job)] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(
+                    clean, at=ats.get(job, "2026-12-14T17:59:09Z")), answered, out=False)
+            w.tokens = 10
+            lines = fv.agent_screen(self.nav, self.view, self.placements, self.store, fv.vr.Samples(), True,
+                                    width, height, False, w)
+            fv.ask_shown(self.nav, self.view, self.store, w, True)
+            return fv.vr.line_text(lines[0]), [self.nav.rows[i][1] for i in self.nav.drawn()], w
+
+        two_h = {"j3": one_h, "j5": "2026-12-14T15:59:10Z"}
+        ten_h = {"j3": one_h, "j5": "2026-12-14T07:59:10Z"}
+        shorter = longer = 0
+        for host in ("h", "develop-qzapp-a-long-host-name"):
+            self.placements["alice"].host = host
+            for height in range(12, 30):
+                for width in range(20, 61):
+                    where = f"{host} {width}x{height}"
+                    line1, drawn, _ = drawn_with(two_h, width, height)
+                    if "j5" in drawn:
+                        self.assertIn("2 h ago", line1, f"{where}: j5 drawn, line 1 younger")
+                    elif "j3" in drawn:
+                        self.assertIn("1 h ago", line1, where)
+                    young = drawn_with({}, width, height)[1]
+                    with_1h = drawn_with({"j3": one_h}, width, height)[1]
+                    if "j5" in drawn and "j5" not in young:
+                        shorter += 1
+                    if "j5" in with_1h and "j5" not in young:
+                        # 10 h ago is 8 cells again: j5 goes out of sight,
+                        # the age stays its, the view does not move, and j5
+                        # is asked, its answer past the TTL.
+                        line1, drawn, w = drawn_with(ten_h, width, height)
+                        self.assertIn("10 h ago", line1, where)
+                        self.assertNotIn("j5", drawn, where)
+                        self.assertEqual(drawn[0], with_1h[0], f"{where}: the first row in sight is the same")
+                        self.assertTrue(w.asks[("alice", "j5")].out, f"{where}: j5 asked")
+                        longer += 1
+        self.assertGreater(shorter, 0, "the case: j5 drawn only with the 7-cell age")
+        self.assertGreater(longer, 0, "the case: j5 hidden again by the 8-cell 10 h ago")
+
+    def test_a_hidden_row_that_set_no_age_is_not_asked(self):
+        # j4's old reading, in sight in both layouts, sets the age and hides
+        # j5; j5 has never been asked and set nothing, so it waits until it
+        # is in sight (#87 r4 F7; C1 asks only for the rows in sight).
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.placements["alice"].host = "develop-qzapp-a-long-host-name"
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+        worktrees = self.worktrees(lambda *a: fv.vr.WorktreeRead(clean))
+        for n in range(1, 5):
+            at = "2026-12-14T17:49:10Z" if n == 4 else "2026-12-14T17:59:09Z"
+            worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, 0.0, fv.vr.WorktreeRead(clean, at=at), 0.0,
+                                                                out=False)
+        worktrees.tokens = 4
+        rows = self.draw(worktrees, height=26, width=56)
+        self.assertIn("10 min ago", " ".join(rows[:3]))
+        drawn = [self.nav.rows[i][1] for i in self.nav.drawn()]
+        self.assertEqual(drawn[-1], "j4", "the case itself: the older age's title hides j5")
+        self.assertEqual(self.nav.counted, ["j4"])
+        self.assertNotIn(("alice", "j5"), worktrees.asks, "never asked, set nothing: not asked")
+
+    def test_job_detail_counts_its_one_reading(self):
+        import datetime
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        self.put_jobs([{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b",
+                        "worktree": "/w"}])
+        worktrees = self.worktrees(lambda *a: fv.vr.WorktreeRead(why="x"))
+        worktrees.asks[("alice", "j1")] = fv.WorktreeAsk(1, -90.0, fv.vr.WorktreeRead(
+            {"status": "ok", "state": "clean"}, at="2026-12-14T17:57:40Z"), -90.0, out=False)
+        self.nav.depth.append(fv.Level(fv.JOB, "j1"))
+        rows = self.draw(worktrees)
+        self.assertIn("oldest value 1 min ago", rows[0])
+
+    def test_an_answer_carries_the_wall_clock_it_came_at(self):
+        import datetime
+        import queue
+        results = queue.Queue()
+        w = fv.Worktrees(self.fleet, results, ask=lambda *a: fv.vr.WorktreeRead({"status": "ok", "state": "clean"}),
+                         clock=lambda: 0.0,
+                         wall=lambda: datetime.datetime(2026, 12, 14, 18, 0, 5, tzinfo=datetime.timezone.utc))
+        w.want("alice", ["j1"], True)
+        w.take(results.get(timeout=5))
+        self.assertEqual(w.reads("alice")["j1"].at, "2026-12-14T18:00:05Z")
+
+    def test_a_job_id_that_is_no_job_id_is_never_asked_and_reads_failed(self):
+        # Another account's jobs op copies `id` through unchecked: a list or
+        # an object once crashed the pane, and `-x` would reach fabric-ctl's
+        # argv as an option (#87 r1 F1).
+        bad = (["x"], {"a": 1}, None, fv.vr.NONE, "-x", "j1 ")
+        jobs = [{"id": i, "state": "active", "title": f"t{n}", "updated": None, "branch": f"b{n}",
+                 "worktree": f"/w/{n}"} for n, i in enumerate(bad)]
+        jobs.append({"state": "active", "title": "absent", "updated": None, "branch": "bz", "worktree": "/w/z"})
+        jobs.append({"id": "j9", "state": "active", "title": "good", "updated": None, "branch": "bg",
+                     "worktree": "/w/g"})
+        self.put_jobs(jobs)
+        asked = []
+        worktrees = self.worktrees(lambda login, job, wait_s: asked.append(job))
+        rows = self.draw(worktrees)
+        seconds = [r for r in rows if r.startswith("        branch ")]
+        self.assertEqual(len(seconds), len(jobs), rows)
+        for r in seconds:
+            self.assertEqual(r.endswith(" · worktree …"), r.startswith("        branch bg "), r)
+            if not r.startswith("        branch bg "):
+                self.assertTrue(r.endswith(" · worktree ?"), r)
+        self.take(worktrees, 1)
+        self.assertEqual(asked, ["j9"])
+        self.assertTrue(self.results.empty(), "one ask, for the one job id")
+        ids = [j.get("id") for j in jobs] + ["j9"]
+        self.assertEqual(fv.asked_jobs(self.store.get("jobs", "alice"), ids), ["j9", "j9"])
+
+
+class AskWorktree(unittest.TestCase):
+    """The real ask: a fabric-ctl's rows read as fleet.py reads them."""
+
+    def ctl(self, body: str) -> str:
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "fabric-ctl")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+        return path
+
+    def test_the_argv_and_the_rows(self):
+        log = os.path.join(tempfile.mkdtemp(), "argv")
+        reply = {"status": "ok", "job": "j1", "state": "clean", "changed": 0}
+        rows = [{"account": "bob", "status": "ok", "worktree": {"status": "ok"}},
+                {"account": "alice", "status": "ok", "worktree": reply}]
+        ctl = self.ctl(f'echo "$@" > {log}\n' + "\n".join(f"echo '{json.dumps(r)}'" for r in rows))
+        self.assertEqual(fv.ask_worktree("alice", "j1", 30.0, ctl), fv.vr.WorktreeRead(reply=reply))
+        with open(log) as f:
+            self.assertEqual(f.read().split(), ["alice", "worktree", "j1", "--json", "--timeout", "30"])
+
+    def test_each_failure_says_why(self):
+        cases = (("echo 'relay refused' >&2; exit 3", "fabric-ctl worktree: relay refused"),
+                 ("exit 4", "fabric-ctl worktree: exit 4, no row"),
+                 ("""echo '{"account": "alice", "status": "unreachable"}'""",
+                  "the control agent did not answer: unreachable"),
+                 ("""echo '{"account": "alice", "status": "ok"}'""",
+                  "the control agent answered without a worktree result (an agentd that does not know the op)"))
+        for body, why in cases:
+            self.assertEqual(fv.ask_worktree("alice", "j1", 30.0, self.ctl(body)).why, why, body)
+        self.assertTrue(fv.ask_worktree("alice", "j1", 30.0, "/nonexistent/fabric-ctl").why.startswith(
+            "fabric-ctl could not run: "))
+
+    def test_a_hung_fabric_ctl_is_killed_past_its_wait(self):
+        import time
+        real = fv.WORKTREE_KILL_AFTER_S
+        fv.WORKTREE_KILL_AFTER_S = 0.1
+        self.addCleanup(lambda: setattr(fv, "WORKTREE_KILL_AFTER_S", real))
+        start = time.monotonic()
+        read = fv.ask_worktree("alice", "j1", 0.2, self.ctl("sleep 30 & sleep 30"))
+        self.assertEqual(read.why, "fabric-ctl did not answer within 0.2 s")
+        self.assertLess(time.monotonic() - start, 5)
 
 
 class HandOverFile(unittest.TestCase):

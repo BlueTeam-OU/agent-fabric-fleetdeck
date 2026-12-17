@@ -27,6 +27,7 @@ import fcntl
 import ipaddress
 import json
 import os
+import pwd
 import re
 import shlex
 import shutil
@@ -189,14 +190,26 @@ def parse_moveto_list(text: str, exclude: Iterable[str]) -> list[Account]:
 HUMAN = "human"
 
 
+def operator_root() -> str:
+    """The operator repository, which holds the role catalogue and the hosts
+    registry (agent-fabric ADR-045: the engine checkout keeps neither).
+    Same rule as agent-fabric's tools/fabric/roots.py operator_root():
+    AGENT_FABRIC_OPERATOR when set and non-empty, else projects/blueteam-fabric
+    under the login's home from the password database, never $HOME, which a
+    session may override. AGENT_FABRIC_ROOT names the engine and plays no part."""
+    named = os.environ.get("AGENT_FABRIC_OPERATOR")
+    if named:
+        return named
+    return os.path.join(pwd.getpwuid(os.getuid()).pw_dir, "projects", "blueteam-fabric")
+
+
 def registry_path(catalog: str | None) -> str:
-    """The hosts registry of the agent-fabric checkout the role catalogue
-    is read from (<root>/identities/roles/catalog.json), else of
-    AGENT_FABRIC_ROOT, else of ~/projects/agent-fabric."""
+    """The hosts registry of the checkout the role catalogue is read from
+    (<root>/identities/roles/catalog.json), else of the operator repository."""
     if catalog:
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(catalog))))
     else:
-        root = os.environ.get("AGENT_FABRIC_ROOT") or os.path.expanduser("~/projects/agent-fabric")
+        root = operator_root()
     return os.path.join(root, "runtime", "hosts", "registry.json")
 
 
@@ -3083,9 +3096,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="fabric-deck",
         description="Fleet Deck: every agent account's herdr tab, restored and followed.",
     )
-    parser.add_argument("--catalog", help="the role catalogue (identities/roles/catalog.json)")
+    parser.add_argument("--catalog", help="the role catalogue (default: identities/roles/catalog.json of the operator repository)")
     parser.add_argument("--registry", help="the hosts registry whose placement lists the accounts "
-                        "(default: runtime/hosts/registry.json of the catalogue's agent-fabric checkout)")
+                        "(default: runtime/hosts/registry.json of the catalogue's checkout, else of the operator repository)")
     parser.add_argument("--exclude", action="append", default=[], help="a login to leave out")
     parser.add_argument("--cwd", default=os.path.expanduser("~/projects"))
     parser.add_argument("--no-fleet-tab", action="store_true",

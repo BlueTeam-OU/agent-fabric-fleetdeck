@@ -1801,6 +1801,20 @@ class Hosts(unittest.TestCase):
         self.assertTrue(all(vr.cells(r) <= 50 for r in rows))
 
 
+# Spec C.1b (j329): one branch, a dirty reply with `changed` 3, at each width.
+C1B_BRANCH = "develop-qzapp/ux-designer-01/feat/j329-fleet-deck-87-confirm-or-change"
+C1B_LINES = {
+    120: f"        branch {C1B_BRANCH} · worktree dirty 3 changed",
+    80: "        branch …/j329-fleet-deck-87-confirm-or-change · worktree dirty 3 changed",
+    58: "        branch …nfirm-or-change · worktree dirty 3 changed",
+    57: "        branch …/j329-fleet-deck-87-confirm-or-change · …",
+    40: "        branch …87-confirm-or-change · …",
+    35: "        branch …nfirm-or-change · …",
+    34: "        branch …-confirm-or-change",
+    24: "        branch …r-change",
+}
+
+
 class JobSelection(unittest.TestCase):
     """C1: the job rows a person selects among, and the `>` on the one
     selected."""
@@ -1828,6 +1842,120 @@ class JobSelection(unittest.TestCase):
     def test_no_jobs_read_no_rows(self):
         a = vr.Agent("a", "h", "agent", {"jobs": None, "closed_jobs": None})
         self.assertEqual(vr.agent_layout(a, vr.Samples(), status(), 80, 20).jobs, [])
+
+    def test_working_and_delivered_rows_have_a_dim_second_line_closed_rows_none(self):
+        layout = vr.agent_layout(fleet()[0], vr.Samples(), status(), 100, None)
+        body = texts(layout.body)
+        for at, job in layout.jobs:
+            closed = job in ("j39", "j38")
+            nxt = body[at + 1]
+            self.assertEqual(nxt.startswith("        branch "), not closed, (job, nxt))
+            if not closed:
+                # The fixture's jobs op predates the fields: nothing known.
+                self.assertEqual(nxt, "        branch - · worktree -")
+                self.assertEqual({s for _, s in layout.body[at + 1]}, {vr.DIM})
+
+    def test_the_second_line_takes_the_worktree_read(self):
+        data = JOBS["data"]
+        jobs = [dict(j, branch="feat/x", worktree="/w") for j in data["jobs"]["jobs"]]
+        a = vr.Agent("a", "h", "agent", {"jobs": ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": jobs}})})
+        reads = {"j34": vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": 3}),
+                 "j40": vr.WorktreeRead({"status": "failed", "error": "x"})}
+        body = texts(vr.agent_layout(a, vr.Samples(), status(), 100, None, worktrees=reads).body)
+        self.assertIn("        branch feat/x · worktree dirty 3 changed", body)
+        self.assertIn("        branch feat/x · worktree ?", body)
+        self.assertIn("        branch feat/x · worktree …", body, "j42: asked, not answered")
+
+    def test_the_worktree_term_never_reads_clean_for_what_was_not_read(self):
+        job = {"id": "j1", "worktree": "/w"}
+        cases = ((None, vr.UNREAD), (vr.WorktreeRead(why="no answer within 30 s"), "?"),
+                 (vr.WorktreeRead({"status": "refused", "reason": "r"}), "?"),
+                 (vr.WorktreeRead({"status": "ok", "state": "odd"}), "?"),
+                 (vr.WorktreeRead({"status": "ok", "state": "clean", "changed": 0}), "clean"),
+                 (vr.WorktreeRead({"status": "ok", "state": "missing"}), "missing"),
+                 (vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": True}), "dirty"))
+        for read, term in cases:
+            self.assertEqual(vr.worktree_term(job, read), term, read)
+        for changed in (0, -1, "3", True, None):
+            read = vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": changed})
+            self.assertEqual(vr.worktree_term(job, read), "dirty", changed)
+        self.assertEqual(vr.worktree_term(job, vr.WorktreeRead({"status": "ok", "state": "dirty"})), "dirty")
+        for worktree in (None, "", 3):
+            self.assertEqual(vr.worktree_term({"worktree": worktree}, vr.WorktreeRead({"status": "ok", "state": "clean"})),
+                             vr.NONE, "never asked: unknown")
+        self.assertEqual(vr.worktree_term({}, None), vr.NONE)
+
+    def test_narrow_the_branch_is_cut_then_the_worktree_goes_and_the_line_ends_cut(self):
+        job = {"id": "j1", "branch": "develop-qzapp/ux-designer-01/for/rust-ui-dev-01/fleet-deck-ux", "worktree": "/w"}
+        read = vr.WorktreeRead({"status": "ok", "state": "clean", "changed": 0})
+        seen = []
+        for width in range(120, 19, -1):
+            line = vr.line_text(vr.fit_line(vr.job_more_line(job, read, width), width))
+            self.assertLessEqual(vr.cells(line), width)
+            self.assertNotIn(" PR ", f" {line} ")
+            ends = line.endswith(" · …")
+            terms = ("branch", "worktree") if " worktree " in line else ("branch", "…") if ends else ("branch",)
+            seen.append(terms)
+        order = [t for i, t in enumerate(seen) if i == 0 or t != seen[i - 1]]
+        self.assertEqual(order, [("branch", "worktree"), ("branch", "…"), ("branch",)])
+
+    def test_a_job_id_that_is_no_job_id_reads_failed_and_never_crashes(self):
+        bad = (["x"], {"a": 1}, None, "-x", "j1 ", "", 7)
+        jobs = [{"id": i, "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}
+                for i in bad] + [{"state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
+        a = vr.Agent("a", "h", "agent", {"jobs": ok("op:jobs", JOBS["at"], {"jobs": {"status": "ok", "jobs": jobs}})})
+        # Even a read filed under such an id is never drawn for it.
+        reads = {"-x": vr.WorktreeRead({"status": "ok", "state": "clean"}),
+                 "j1 ": vr.WorktreeRead({"status": "ok", "state": "clean"})}
+        body = texts(vr.agent_layout(a, vr.Samples(), status(), 100, None, worktrees=reads).body)
+        seconds = [r for r in body if r.startswith("        branch ")]
+        # Its worktree is on record and never read: `?`, as job detail's
+        # `not read`, never `-` (none on record).
+        self.assertEqual(seconds, ["        branch b · worktree ?"] * len(jobs))
+        for j in jobs:
+            self.assertIsNone(vr.job_id(j))
+            self.assertFalse(vr.worktree_asked(j))
+            self.assertEqual(vr.worktree_term(j, None), vr.NOT_READ)
+        self.assertEqual(vr.job_id({"id": "j403"}), "j403")
+
+    def test_a_reading_with_a_state_counts_toward_the_oldest_value(self):
+        st = status(oldest="2026-12-07T12:00:00Z")
+        clean = {"status": "ok", "state": "clean"}
+        old = vr.WorktreeRead(clean, at="2026-12-07T11:58:30Z")
+        self.assertEqual(vr.with_readings(st, [old]).oldest, "2026-12-07T11:58:30Z", "90 s older than the sections")
+        self.assertIs(vr.with_readings(st, [vr.WorktreeRead(clean, at="2026-12-07T12:00:05Z")]), st)
+        for shows_none in (None, vr.WorktreeRead(why="no answer within 30 s", at="2026-12-07T11:00:00Z"),
+                           vr.WorktreeRead({"status": "ok", "state": "odd"}, at="2026-12-07T11:00:00Z"),
+                           vr.WorktreeRead(clean)):
+            self.assertIs(vr.with_readings(st, [shows_none]), st, shows_none)
+        self.assertEqual(vr.with_readings(status(oldest=None), [old]).oldest, "2026-12-07T11:58:30Z")
+
+    def test_c1b_the_second_line_at_each_width_keeps_the_branchs_end(self):
+        job = {"id": "j1", "branch": C1B_BRANCH, "worktree": "/w"}
+        read = vr.WorktreeRead({"status": "ok", "state": "dirty", "changed": 3})
+        for width, want in C1B_LINES.items():
+            with self.subTest(width=width):
+                line = vr.line_text(vr.fit_line(vr.job_more_line(job, read, width), width))
+                self.assertEqual(line, want)
+                self.assertLessEqual(vr.cells(line), width)
+                self.assertNotIn("PR", line)
+                if width < 120:
+                    self.assertNotIn("develop-qzapp/ux", line, "a cut never keeps the start")
+
+    def test_the_branch_cut_counts_cells_not_characters(self):
+        # A wide character at the cut is left out whole, never half drawn.
+        job = {"id": "j1", "branch": "a" * 30 + "界" + "b" * 14, "worktree": "/w"}
+        line = vr.line_text(vr.job_more_line(job, None, 15 + 16 + len(" · worktree …")))
+        self.assertEqual(line, "        branch …" + "b" * 14 + " · worktree …")
+        line = vr.line_text(vr.job_more_line(job, None, 15 + 17 + len(" · worktree …")))
+        self.assertEqual(line, "        branch …界" + "b" * 14 + " · worktree …")
+
+    def test_the_branch_is_never_dropped_and_never_cut_from_its_end(self):
+        job = {"id": "j1", "branch": C1B_BRANCH, "worktree": "/w"}
+        for width in range(24, 121):
+            line = vr.line_text(vr.fit_line(vr.job_more_line(job, None, width), width))
+            self.assertTrue(line.startswith("        branch …") or width >= 15 + len(C1B_BRANCH), (width, line))
+            self.assertIn("change", line, (width, line))
 
     def test_the_job_footers_keep_four_keys_and_help(self):
         for keys in (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS, vr.JOB_KEYS, vr.JOB_TAB_KEYS):

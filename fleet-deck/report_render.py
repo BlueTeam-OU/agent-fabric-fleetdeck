@@ -20,7 +20,8 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
                          status_line, tokens_total, wrap_cells, sep, said_whole, cause_key, MORE_IN_SECTIONS,
                          SECTION_WORDS, failure_groups, failure_text, not_read_why, on_host,
-                         Step, cut_name, flow, leading_steps, line_cells, ordered_line_one)
+                         Step, cut_name, flow, leading_steps, line_cells, ordered_line_one,
+                         WorktreeRead, changed_count, recorded, worktree_answer, worktree_asked, take)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
 PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
@@ -538,6 +539,159 @@ CLOSED_KEEPS_NONE = "the closed jobs list does not keep it"
 OP_SENDS_NONE = "the jobs op does not send it"
 NOT_JOINED = "jobs and PRs are not joined yet"
 JOB_FIELDS_CLOSED = ("id", "title", "state", "topic", "project", "updated")
+# A branch or worktree key present and null or empty: a value, not a reason,
+# so it is said in each section where it holds and never pointed at.
+NONE_ON_RECORD = "none on record"
+NOT_A_TIME = "fetched is not a time"
+NOT_A_JOB_ID = "the job's id is not one the deck asks about"
+
+
+def fetched_time(value) -> datetime.datetime | None:
+    """The `worktree` op's `fetched` as a time, only from an ISO 8601
+    string that carries its zone. view_render.parse_utc reads a zone-less
+    stamp as UTC, which here would claim a time the op did not say."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(value.replace("Z", "+00:00") if value.endswith("Z") else value)
+        if t.tzinfo is None or t.utcoffset() is None:
+            return None
+        # A stamp at the calendar's edge with an offset that carries it
+        # past year 1 or 9999 parses, and only its move to UTC overflows.
+        return t.astimezone(datetime.timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def fetched_ending(reply: dict, login: str, now: datetime.datetime) -> str:
+    """How old the push and ahead words are (spec C2 item 6): the time the
+    ref `ahead` counts from last moved, in UTC, cut to the minute and
+    never rounded up, so the line never claims a newer time than the op
+    read. The deck never fetches, so the words are never dated by the read."""
+    if "fetched" not in reply:
+        # An op from before `fetched`: its refs are as old as that
+        # account's last fetch, which is all the deck can say.
+        return f" as of {clean(login)}'s last fetch"
+    value = reply["fetched"]
+    if value is None:
+        return ", time not known"
+    t = fetched_time(value)
+    if t is None:
+        return f", time not read: {NOT_A_TIME}"
+    if t.date() == now.astimezone(datetime.timezone.utc).date():
+        return f" as of {t.strftime('%H:%MZ')}"
+    return f" as of {t.strftime('%Y-%m-%d %H:%MZ')}"
+
+
+def push_words(reply: dict) -> str:
+    """`pushed` and `ahead` as the op counted them. `ahead` counts from the
+    pushed ref when `pushed` is true and from the default branch otherwise,
+    so the words name the base. Only a value the reply carried is shown:
+    an unknown is said unknown, never `not pushed` or `ahead 0`."""
+    pushed = reply.get("pushed")
+    ahead = reply.get("ahead")
+    ahead = ahead if isinstance(ahead, int) and not isinstance(ahead, bool) and ahead >= 0 else None
+    if pushed is True:
+        if ahead == 0:
+            return "pushed"
+        return "pushed, ahead unknown" if ahead is None else f"pushed, ahead {ahead} of the pushed branch"
+    words_ = "not pushed" if pushed is False else "push state unknown"
+    return f"{words_}, ahead unknown" if ahead is None else f"{words_}, ahead {ahead} of the default branch"
+
+
+def wrap_path(path: str, width: int) -> list[str]:
+    """A path in lines of at most `width` cells, broken only after a `/`,
+    and a part wider than a line on its own at the line's edge. Walked by
+    cells and never split on whitespace: a space is part of the path, and
+    wrap_cells would break at it, collapse a run of them and drop a leading
+    one, so the lines would no longer join into the path (spec C2 item 7,
+    revised j329)."""
+    width = max(1, width)
+    parts = []
+    start = 0
+    for i, c in enumerate(path):
+        if c == "/":
+            parts.append(path[start:i + 1])
+            start = i + 1
+    if start < len(path):
+        parts.append(path[start:])
+    lines: list[str] = []
+    line = ""
+    for part in parts:
+        if cells(line + part) <= width:
+            line += part
+            continue
+        if line:
+            lines.append(line)
+        while cells(part) > width:
+            # One character wider than the line still goes, on its own line:
+            # every character of the path is drawn.
+            head = take(part, width) or part[0]
+            lines.append(head)
+            part = part[len(head):]
+        line = part
+    if line or not lines:
+        lines.append(line)
+    return lines
+
+
+def branch_and_worktree(j: dict, read: WorktreeRead | None, login: str, now: datetime.datetime, width: int,
+                        unsent: Callable[[str], list[Line]]) -> tuple[list[Line], list[Line]]:
+    """C2's Branch and Worktree sections of an open job: the name and the
+    path from the jobs op, the rest from the job's `worktree` ask. A key
+    the jobs op did not send is `unsent`'s; a key sent null or empty is
+    none on record. A failure is said whole once, in Branch where Branch
+    names a branch, and pointed at from Worktree."""
+    room = max(10, width - 4)
+
+    def lines(text: str, style: str) -> list[Line]:
+        return [[("  " + part, style)] for part in wrap_cells(clean(text), room, indent="  ")]
+
+    none = [[(f"  {NONE_ON_RECORD}", DIM)]]
+    on_record = "worktree" in j and recorded(j["worktree"]) is not None
+    asked = worktree_asked(j)
+    if on_record and not asked:
+        # A path on record for an id the deck never puts in an ask's argv
+        # (vr.job_id): not read, said so, never `…` for an ask never made.
+        read = WorktreeRead(why=NOT_A_JOB_ID)
+    reply, why = worktree_answer(read) if on_record and read is not None else (None, None)
+    name = recorded(j.get("branch"))
+
+    if "branch" not in j:
+        branch = unsent("Branch")
+    elif name is None:
+        # The op's ahead and pushed would describe no recorded branch.
+        branch = none
+    else:
+        branch = lines(name, NORMAL)
+        if on_record and read is None:
+            branch += [[(f"  {UNREAD}", DIM)]]
+        elif why is not None:
+            branch += lines(f"not read: {why}", FAILED)
+        elif reply is not None and reply["state"] != "missing":
+            branch += lines(push_words(reply) + fetched_ending(reply, login, now), NORMAL)
+    said_in_branch = why is not None and name is not None and "branch" in j
+
+    if "worktree" not in j:
+        tree = unsent("Worktree")
+    elif not on_record:
+        tree = none
+    else:
+        # Alone on its line, broken after a `/` where it is wider than the
+        # pane, never cut: it is there to be copied whole (spec C2 item 7).
+        tree = [[("  " + part, NORMAL)] for part in wrap_path(clean(j["worktree"]), max(1, width - 2))]
+        if read is None:
+            tree += [[(f"  {UNREAD}", DIM)]]
+        elif why is not None:
+            tree += [[("  not read (see Branch)", FAILED)]] if said_in_branch else lines(f"not read: {why}", FAILED)
+        elif reply["state"] == "dirty":
+            n = changed_count(reply)
+            tree += [[("  dirty" if n is None else f"  dirty: {n} changed", WARN)]]
+        elif reply["state"] == "missing":
+            tree += [[("  missing", WARN)]]
+        else:
+            tree += [[("  clean", NORMAL)]]
+    return branch, tree
 
 
 def find_job(jobs_rec: dict | None, closed_rec: dict | None, job_id: str) -> tuple[dict | None, bool, bool]:
@@ -630,22 +784,22 @@ def open_list_line(jobs_rec: dict | None, source: dict | None, named=frozenset()
 
 
 def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
-              width: int, ascii_only: bool = False) -> list[Line]:
+              width: int, ascii_only: bool = False, worktree: WorktreeRead | None = None) -> list[Line]:
     """One job's nine sections, in the spec's order, every line: a
     snapshot."""
-    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only, worktree)
     return [fit_line(line, width) for line in top + body]
 
 
 def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
                scroll: int, width: int, height: int, keys: str, ascii_only: bool = False,
-               gone: str | None = None) -> tuple[list[Line], int]:
+               gone: str | None = None, worktree: WorktreeRead | None = None) -> tuple[list[Line], int]:
     """Job detail in a pane, and the scroll it was drawn at: the title
     lines stay at the top, as every view's status line, and the sections
     scroll under them. `gone` is the time both lists, read, stopped
     holding the job (spec C2): the records passed are then the last ones
     that held it, drawn DIM under a line that says so."""
-    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only)
+    top, body = job_parts(login, host, job_id, jobs_rec, closed_rec, st, width, ascii_only, worktree)
     if gone is not None:
         found = find_job(jobs_rec, closed_rec, job_id)[0] is not None
         line = [[(part, WARN)] for part in wrap_cells(
@@ -660,10 +814,12 @@ def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed
 
 
 def job_parts(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
-              width: int, ascii_only: bool = False) -> tuple[list[Line], list[Line]]:
+              width: int, ascii_only: bool = False,
+              worktree: WorktreeRead | None = None) -> tuple[list[Line], list[Line]]:
     """(title lines, sections) of one job. A job no list could be read for
     draws every section as not read, under one banner: the one refusal
-    blocks them all."""
+    blocks them all. `worktree` is the job's `worktree` ask as answered,
+    None while it is out or was never made."""
     j_ = sep(ascii_only)
     dot = j_.strip()
     job, closed, _ = find_job(jobs_rec, closed_rec, job_id)
@@ -755,8 +911,13 @@ def job_parts(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
                 or [[("  none", DIM)]])
     else:
         section("Artifacts", missing("Artifacts"))
-    section("Branch", unsent("Branch"))
-    section("Worktree", unsent("Worktree"))
+    if job is not None and not closed:
+        branch_lines, worktree_lines = branch_and_worktree(j, worktree, login, st.now, width, unsent)
+        section("Branch", branch_lines)
+        section("Worktree", worktree_lines)
+    else:
+        section("Branch", unsent("Branch"))
+        section("Worktree", unsent("Worktree"))
     # The ops make no job-to-PR join yet (spec Q-P4): its own reason.
     section("PR", unsent("PR", NOT_JOINED))
     if job is not None:

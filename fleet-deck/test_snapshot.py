@@ -33,9 +33,14 @@ class FakeFleet:
     """fleet.py's surface the views use: SECTIONS, load_placements, roots,
     fetch and attention_record."""
 
-    def __init__(self, fail=(), hold=None, placements_fail=False):
+    def __init__(self, fail=(), hold=None, placements_fail=False, records=None, worktree_wait=None):
         self.SECTIONS = {s: SimpleNamespace(ttl=ttl, derives=()) for s, ttl in TTLS.items()}
         self.SECTIONS["attention"] = SimpleNamespace(ttl=0, derives=("states", "jobs"))
+        if worktree_wait is not None:
+            # fleet.py's `worktrees` section: the deck reads its wait and TTL
+            # and asks per job itself, never through fetch.
+            self.SECTIONS["worktrees"] = SimpleNamespace(ttl=60, derives=(), ctl_s=worktree_wait)
+        self.records = records or {}     # section -> the record it answers in FULL's place
         self.roots = SimpleNamespace(engine_root=lambda: "/af")
         self.fail = set(fail)
         self.hold = hold or {}          # section -> Event the fetch waits on
@@ -58,7 +63,7 @@ class FakeFleet:
         if s == "plans":
             return {"agents": [], "plans": PLANS}
         logins = [agent] if agent else list(self.load_placements())
-        rec = WATCHED if s == "proc" else FULL[s]
+        rec = self.records.get(s) or (WATCHED if s == "proc" else FULL[s])
         doc = {"agents": [{"login": login, "sections": {s: rec}} for login in logins]}
         if s == "prs":
             doc["prs_unplaced"] = ok("pr-gate", "2026-10-09T11:01:00Z", {"prs": []})
@@ -126,6 +131,131 @@ class Views(unittest.TestCase):
         lines = snap(FakeFleet(), "prs")
         self.assertTrue(lines[0].startswith("Pull requests in flight · 2 · snapshot"), lines[0])
         self.assertEqual(sum(1 for t in lines if t.startswith("    #9")), 2, "both agents' PR, none cut")
+
+
+class CannedWorktreeOp:
+    """The account's `worktree` op in a fabric-ctl's place: a canned answer
+    per job, None for one never answered (it waits until the test ends)."""
+
+    def __init__(self, answers: dict):
+        self.answers = answers
+        self.asked: list[tuple[str, str, float]] = []
+        self.lock = threading.Lock()
+        self.never = threading.Event()
+
+    def __call__(self, login, job, wait_s):
+        with self.lock:
+            self.asked.append((login, job, wait_s))
+        answer = self.answers.get(job)
+        if answer is None:
+            self.never.wait(10)
+            return vr.WorktreeRead(why="released at the test's end")
+        return answer if isinstance(answer, vr.WorktreeRead) else vr.WorktreeRead(reply=answer)
+
+
+class WorktreeSnapshots(unittest.TestCase):
+    """Spec C.1a's snapshot half and C.2a, through the snapshot's own asks."""
+
+    def setUp(self):
+        self.op = None
+
+    def tearDown(self):
+        if self.op is not None:
+            self.op.never.set()
+
+    def test_c2a_snapshot_job_each_row_and_no_ask_where_none_is_owed(self):
+        import test_report_render as t
+        real = fv.utc_now
+        fv.utc_now = lambda: t.C2A_NOW
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        for i, (fields, reply, branch, worktree) in enumerate(t.C2A_TABLE):
+            with self.subTest(row=i + 1):
+                self.op = CannedWorktreeOp({"j403": reply} if reply is not None else {})
+                fleet = FakeFleet(records={"jobs": t.c2a_jobs(**fields)}, worktree_wait=2.0)
+                rows = snap(fleet, "job", t.C2A_LOGIN, width=120, job="j403", ask=self.op)
+                t.assert_c2a_row(self, rows, branch, worktree, reply)
+                self.assertEqual([job for _, job, _ in self.op.asked], ["j403"] if reply is not None else [],
+                                 "asked once where the job records a worktree, never otherwise")
+                self.assertEqual({w for *_, w in self.op.asked} or {2.0}, {2.0}, "the ask's wait is fleet.py's")
+
+    def test_c1a_snapshot_agent_seven_rows_six_asked_each_drawn_by_its_answer(self):
+        jobs = [{"id": f"j{n}", "state": "active" if n == 1 else "queued", "title": f"job {n}", "updated": None,
+                 "branch": None, "worktree": f"/w/{n}"} for n in range(1, 7)]
+        jobs.append({"id": "j7", "state": "delivered", "title": "job 7", "updated": None, "branch": None,
+                     "worktree": None})
+        self.op = CannedWorktreeOp({
+            "j1": {"status": "ok", "state": "clean", "changed": 0, "pushed": True, "ahead": 0},
+            "j2": {"status": "ok", "state": "dirty", "changed": 3, "pushed": True, "ahead": 0},
+            "j3": {"status": "ok", "state": "missing"},
+            "j4": {"status": "failed", "error": "git could not answer"},
+            "j5": {"status": "refused", "reason": "no open job j5"},
+            # j6: never answered.
+        })
+        # Real time: long enough that a canned answer under load still lands
+        # within it, short enough for a test.
+        wait = 1.5
+        fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
+                                              {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=wait)
+        import time
+        start = time.monotonic()
+        rows = snap(fleet, "agent", "rust-ui-dev-02", width=120, wait_s=10.0, ask=self.op)
+        took = time.monotonic() - start
+        terms = [r.split(" · ")[1] for r in rows if r.startswith("        branch ")]
+        self.assertEqual(terms, ["worktree clean", "worktree dirty 3 changed", "worktree missing", "worktree ?",
+                                 "worktree ?", "worktree ?", "worktree -"])
+        self.assertEqual(sorted(job for _, job, _ in self.op.asked), ["j1", "j2", "j3", "j4", "j5", "j6"],
+                         "six asks, never for the row with no worktree")
+        self.assertGreaterEqual(took, wait, "the unanswered row was waited for until its W")
+        self.assertLess(took, 5.0, "and no longer: the snapshot's own wait was 10 s")
+
+    def test_c1b_snapshot_agent_second_line_at_each_width(self):
+        from test_view_render import C1B_BRANCH, C1B_LINES
+        jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": C1B_BRANCH,
+                 "worktree": "/w"}]
+        fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
+                                              {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=2.0)
+        for width, want in C1B_LINES.items():
+            with self.subTest(width=width):
+                self.op = CannedWorktreeOp({"j1": {"status": "ok", "state": "dirty", "changed": 3}})
+                rows = snap(fleet, "agent", "rust-ui-dev-02", width=width, ask=self.op)
+                self.assertIn(want, rows)
+                self.assertFalse([r for r in rows if "PR -" in r])
+
+    def test_c2a_snapshot_job_breaks_the_path_after_a_slash_never_at_a_space(self):
+        import test_report_render as t
+        path = "/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x"
+        self.op = CannedWorktreeOp({"j403": t.wt_ok(pushed=True, ahead=0)})
+        fleet = FakeFleet(records={"jobs": t.c2a_jobs(worktree=path)}, worktree_wait=2.0)
+        rows = snap(fleet, "job", t.C2A_LOGIN, width=30, job="j403", ask=self.op)
+        i = rows.index("Worktree")
+        self.assertEqual(rows[i + 1:i + 5],
+                         ["  /home/u/my projects/", "  averyveryverylongsegmentwith", "  outanyslashes/x", "  clean"])
+
+    def test_snapshot_agent_asks_only_for_job_ids(self):
+        jobs = [{"id": i, "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}
+                for i in (["x"], {"a": 1}, None, "-x", "j1 ", "j2")]
+        self.op = CannedWorktreeOp({"j2": {"status": "ok", "state": "clean"}})
+        fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
+                                              {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=2.0)
+        rows = snap(fleet, "agent", "rust-ui-dev-02", width=120, ask=self.op)
+        self.assertEqual([job for _, job, _ in self.op.asked], ["j2"])
+        terms = [r.split(" · ")[1] for r in rows if r.startswith("        branch ")]
+        self.assertEqual(terms, ["worktree ?"] * 5 + ["worktree clean"])
+
+    def test_a_row_still_out_when_the_snapshot_wait_ends_reads_unread(self):
+        jobs = [{"id": "j1", "state": "active", "title": "t", "updated": None, "branch": "b", "worktree": "/w"}]
+        self.op = CannedWorktreeOp({})
+        fleet = FakeFleet(records={"jobs": ok("op:jobs", "2026-12-07T11:59:00Z",
+                                              {"jobs": {"status": "ok", "jobs": jobs}})}, worktree_wait=30.0)
+        rows = snap(fleet, "agent", "rust-ui-dev-02", width=120, wait_s=0.5, ask=self.op)
+        self.assertIn("        branch b · worktree …", rows)
+
+    def test_no_worktrees_section_in_fleet_py_falls_back_to_c2s_wait(self):
+        import queue
+        w = fv.Worktrees(FakeFleet(), queue.Queue())
+        self.assertEqual((w.wait_s, w.ttl), (fv.WORKTREE_WAIT_FALLBACK_S, fv.WORKTREE_TTL_FALLBACK_S))
+        w = fv.Worktrees(FakeFleet(worktree_wait=7), queue.Queue())
+        self.assertEqual((w.wait_s, w.ttl), (7.0, 60.0))
 
 
 class Failures(unittest.TestCase):

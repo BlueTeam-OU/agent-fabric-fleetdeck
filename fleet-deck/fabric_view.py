@@ -40,6 +40,7 @@ herdr places outside the panes.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import inspect
 import json
@@ -322,6 +323,200 @@ def answer_of(doc: dict, section: str) -> tuple[dict[str, dict], str | None, dic
             "status": "failed", "src": "fleet", "at": doc.get("at"),
             "why": "agent-fabric's fleet.py here does not list them (no prs_unplaced)"}}
     return records, None, extra
+
+
+# ── a job's worktree (spec C1, C2) ──────────────────────────────────
+#
+# Asked per job, never through fleet.fetch(["worktrees"]): fleet.py's
+# section asks every job of the account one after another, the rows out
+# of sight included, where C1 wants only the rows in sight, all out at
+# once, so a slow row delays only itself (C.1a).
+
+# fleet.py's `worktrees` section's ctl wait and TTL where its checkout has
+# no such section (before agent-fabric 47e13baea): COST_CLASSES C2's first
+# number, and that section's TTL there. Its own values win when it has one.
+WORKTREE_WAIT_FALLBACK_S = 30.0
+WORKTREE_TTL_FALLBACK_S = 60.0
+# How long past its wait an ask's fabric-ctl is left to end on its own
+# before it is killed. The row reads `?` at the wait whatever the process
+# does: this only bounds the process.
+WORKTREE_KILL_AFTER_S = 5.0
+
+
+@dataclass
+class WorktreeAnswer:
+    """One ask's answer, through the views' results queue."""
+    login: str
+    job: str
+    read: vr.WorktreeRead
+    token: int
+    at: float                     # the asker's clock when it came
+    # The wall clock then, as a record's `at`: the reading's age on the
+    # status line (vr.with_readings).
+    wall: str | None = None
+
+
+@dataclass
+class WorktreeAsk:
+    token: int
+    asked: float
+    # The last answer kept for the row, and when it came: drawn while a
+    # re-ask is out, so a refresh never blanks a known state to `…`.
+    read: vr.WorktreeRead | None = None
+    answered: float | None = None
+    out: bool = True
+    # `r` made it due: asked at the next look, its reading and its age
+    # untouched until the answer, so pressing `r` never ages what is shown.
+    due: bool = False
+
+
+def ctl_path(env: dict[str, str]) -> str:
+    root = fabric_root(env)
+    return os.path.join(root, "bin", "fabric-ctl") if root else "fabric-ctl"
+
+
+def ask_worktree(login: str, job: str, wait_s: float, ctl: str | None = None) -> vr.WorktreeRead:
+    """`fabric-ctl <login> worktree <job> --json --timeout <W>`, read as
+    fleet.py's worktrees_read reads its row: the row whose account is the
+    login, `ok` when the control agent replied, the op's answer under
+    `worktree`."""
+    argv = [ctl or ctl_path(dict(os.environ)), login, "worktree", job, "--json", "--timeout", f"{wait_s:g}"]
+    try:
+        # Its own process group, so the kill below reaches what fabric-ctl
+        # started too: a child left holding the pipes would hold this read.
+        p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, encoding="utf-8", errors="replace", start_new_session=True)
+    except OSError as e:
+        return vr.WorktreeRead(why=f"fabric-ctl could not run: {e.strerror or e}")
+    try:
+        out, err = p.communicate(timeout=wait_s + WORKTREE_KILL_AFTER_S)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.communicate()
+        return vr.WorktreeRead(why=f"fabric-ctl did not answer within {wait_s:g} s")
+    rows = []
+    for ln in out.splitlines():
+        try:
+            row = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("account") == login:
+            rows.append(row)
+    if not rows:
+        last = next((ln.strip() for ln in reversed(err.splitlines()) if ln.strip()), "")
+        return vr.WorktreeRead(why=f"fabric-ctl worktree: {last[:200] or f'exit {p.returncode}, no row'}")
+    row = rows[0]
+    if row.get("status") != "ok":
+        return vr.WorktreeRead(why=f"the control agent did not answer: {row.get('status') or 'no status'}")
+    if "worktree" not in row:
+        return vr.WorktreeRead(why="the control agent answered without a worktree result "
+                                   "(an agentd that does not know the op)")
+    return vr.WorktreeRead(reply=row["worktree"])
+
+
+class Worktrees:
+    """The `worktree` asks of the views: one per (login, job), each in its
+    own thread, none waiting on another, answers through the results
+    queue. An ask unanswered at its wait is failed by this clock, whatever
+    its thread is still doing, so a hung fabric-ctl never holds a row at
+    `…`. `ask`, `clock` and `wall` are the tests' to replace."""
+
+    def __init__(self, fleet, results: queue.Queue, ask: Callable[[str, str, float], vr.WorktreeRead] | None = None,
+                 clock: Callable[[], float] = time.monotonic,
+                 wall: Callable[[], datetime.datetime] | None = None) -> None:
+        spec = getattr(fleet, "SECTIONS", {}).get("worktrees")
+        self.wait_s = float(getattr(spec, "ctl_s", WORKTREE_WAIT_FALLBACK_S)) if spec else WORKTREE_WAIT_FALLBACK_S
+        self.ttl = float(getattr(spec, "ttl", WORKTREE_TTL_FALLBACK_S)) if spec else WORKTREE_TTL_FALLBACK_S
+        self.results = results
+        self.ask = ask or ask_worktree
+        self.clock = clock
+        # Looked up at each answer, so a test that pins utc_now pins this.
+        self.wall = wall or (lambda: utc_now())
+        self.asks: dict[tuple[str, str], WorktreeAsk] = {}
+        self.tokens = 0
+
+    def want(self, login: str, jobs: list[str], focused: bool | None) -> None:
+        """Ask for each job not asked yet, and again for one whose answer
+        is older than the TTL or that `r` made due, only while the pane is
+        focused: a resting pane refreshes nothing, as no other section does."""
+        now = self.clock()
+        for job in jobs:
+            a = self.asks.get((login, job))
+            if a is None or (not a.out and focused is True and a.answered is not None
+                             and (a.due or now - a.answered >= self.ttl)):
+                self.start(login, job, now)
+
+    def start(self, login: str, job: str, now: float) -> None:
+        self.tokens += 1
+        old = self.asks.get((login, job))
+        self.asks[(login, job)] = WorktreeAsk(self.tokens, now, old.read if old else None,
+                                              old.answered if old else None)
+        threading.Thread(target=self._run, args=(login, job, self.tokens), daemon=True).start()
+
+    def _run(self, login: str, job: str, token: int) -> None:
+        try:
+            read = self.ask(login, job, self.wait_s)
+        except Exception as e:  # noqa: BLE001 — an ask that throws is that row's failure, never a crash
+            read = vr.WorktreeRead(why=f"{type(e).__name__}: {e}")
+        if not isinstance(read, vr.WorktreeRead):
+            read = vr.WorktreeRead(why="the ask gave no answer")
+        at = self.clock()
+        wall = self.wall().astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.results.put(WorktreeAnswer(login, job, read, token, at, wall))
+
+    def take(self, answer: WorktreeAnswer) -> None:
+        a = self.asks.get((answer.login, answer.job))
+        if a is None or a.token != answer.token or not a.out:
+            return
+        if answer.at - a.asked >= self.wait_s:
+            # Came after the row was drawn failed: kept failed, so a row
+            # never turns from `?` to a state the person was told is unread.
+            self.expire(a, a.asked + self.wait_s)
+            return
+        a.read, a.answered, a.out = dataclasses.replace(answer.read, at=answer.wall), answer.at, False
+
+    def expire(self, a: WorktreeAsk, at: float) -> None:
+        a.read = vr.WorktreeRead(why=f"no answer within {self.wait_s:g} s")
+        a.answered, a.out = at, False
+
+    def settle(self) -> None:
+        """Fail each ask its wait has passed: the TTL counts from then."""
+        now = self.clock()
+        for a in self.asks.values():
+            if a.out and now - a.asked >= self.wait_s:
+                self.expire(a, a.asked + self.wait_s)
+
+    def pending(self) -> bool:
+        self.settle()
+        return any(a.out for a in self.asks.values())
+
+    def next_deadline(self) -> float | None:
+        out = [a.asked + self.wait_s for a in self.asks.values() if a.out]
+        return min(out) if out else None
+
+    def refetch(self, login: str) -> None:
+        """`r`: each answered row of the login is due again, so the next
+        look asks the ones shown at once rather than after the TTL."""
+        for (who, _), a in self.asks.items():
+            if who == login and not a.out:
+                a.due = True
+
+    def reads(self, login: str) -> dict[str, vr.WorktreeRead]:
+        """{job: its last answer} for a login; a job asked and never
+        answered is absent, drawn `…`."""
+        self.settle()
+        return {job: a.read for (who, job), a in self.asks.items() if who == login and a.read is not None}
+
+
+def asked_jobs(jobs_rec: dict | None, ids: list[str]) -> list[str]:
+    """Of these job ids, those of open jobs whose record names a worktree:
+    the only ones the op answers for. A closed-only job is never asked,
+    nor one whose id is no job id (vr.job_id)."""
+    asked = {vr.job_id(j) for j in vr.open_jobs(vr.ok_data(jobs_rec)) if vr.worktree_asked(j)}
+    return [i for i in ids if isinstance(i, str) and i in asked]
 
 
 # ── the views ───────────────────────────────────────────────────────
@@ -627,6 +822,10 @@ class AgentNav:
     # order, and the body's length and the lines of it in sight then.
     # None until the first layout: nothing is known to clamp a scroll to.
     rows: list[tuple[int, str]] = field(default_factory=list)
+    # The lines each row takes, in rows' order: a row with C1's second
+    # line is two. Selection keys on a row's first line; sight and the
+    # worktree asks on all of it.
+    spans: list[int] = field(default_factory=list)
     room: int = 1
     length: int | None = None
     # The selection is the job id, kept with its index: the id follows a
@@ -645,16 +844,24 @@ class AgentNav:
     # Going back reveals the row that was opened: it may have moved
     # section while its detail was shown (F12 with F10).
     reveal_next: bool = False
+    # The job rows whose worktree readings made the status line's age older
+    # than the sections', as agent_screen last counted them: on a pane with
+    # no fixed point they are in sight only in the first layout, and are
+    # asked with the rows drawn, or the age they set would never be
+    # refreshed.
+    counted: list[str] = field(default_factory=list)
 
     @property
     def detail(self) -> str | None:
         """The job whose detail is shown, if that is the screen."""
         return self.depth[-1].ident if self.depth and self.depth[-1].kind == JOB else None
 
-    def place(self, rows: list[tuple[int, str]], room: int, length: int, open_read: bool = True) -> None:
+    def place(self, rows: list[tuple[int, str]], room: int, length: int, open_read: bool = True,
+              spans: list[int] | None = None) -> None:
         """The job rows as laid out; `open_read` says the open jobs list
         has answered, so the rows are as many as there will be."""
         self.rows, self.room, self.length = rows, max(1, room), length
+        self.spans = list(spans) if spans is not None and len(spans) == len(rows) else [1] * len(rows)
         ids = [job for _, job in rows]
         if not ids:
             self.job = None
@@ -676,15 +883,23 @@ class AgentNav:
         """The indexes of the job rows in sight at the current scroll."""
         return [i for i, (at, _) in enumerate(self.rows) if self.scroll <= at < self.scroll + self.room]
 
+    def drawn(self) -> list[int]:
+        """The indexes of the job rows with any line in sight: a row whose
+        second line alone shows is read too."""
+        return [i for i, (at, _) in enumerate(self.rows)
+                if at < self.scroll + self.room and at + self.spans[i] > self.scroll]
+
     def last_scroll(self) -> int:
         return 1 << 16 if self.length is None else max(0, self.length - self.room)
 
     def reveal(self) -> None:
         at = self.rows[self.index][0]
+        # The whole row where the room holds it, its first line always.
+        end = at + min(self.spans[self.index] if self.index < len(self.spans) else 1, self.room)
         if at < self.scroll:
             self.scroll = at
-        elif at >= self.scroll + self.room:
-            self.scroll = at - self.room + 1
+        elif end > self.scroll + self.room:
+            self.scroll = end - self.room
 
     def step(self, d: int) -> None:
         """↑/↓ among job rows (C1, R3): the next row from a selection in
@@ -852,6 +1067,7 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
         except Exception:  # noqa: BLE001 — a cache that cannot be read is an empty one
             pass
     results: "queue.Queue[Result]" = queue.Queue()
+    worktrees = Worktrees(fleet, results)
     # One View per screen, made when first shown: a screen never looked at
     # never fetches.
     views: dict[str, View] = {}
@@ -888,6 +1104,9 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
                 r = results.get_nowait()
             except queue.Empty:
                 break
+            if isinstance(r, WorktreeAnswer):
+                worktrees.take(r)
+                continue
             store.put(r.section, r.records)
             for section, records in r.extra.items():
                 store.put(section, records)
@@ -908,7 +1127,9 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
         if resting:
             lines = [[(PAUSED_LINE, vr.DIM)]]
         elif agent_view is not None:
-            lines = agent_screen(agent_nav, agent_view, placements, store, samples, focused, width, height, ascii_only)
+            lines = agent_screen(agent_nav, agent_view, placements, store, samples, focused, width, height, ascii_only,
+                                 worktrees)
+            ask_shown(agent_nav, agent_view, store, worktrees, focused)
         else:
             lines = screen_lines(nav, current, placements, store, focused, width, height, ascii_only)
         painter.paint(lines)
@@ -933,6 +1154,7 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
                 action = agent_nav.key(ev, page)
                 if action == REFETCH:
                     refetch_asked = agent_view
+                    worktrees.refetch(agent_view.agent)
                 elif action == QUIT:
                     return 0
                 elif action == BACK_TO_BOARD:
@@ -967,13 +1189,15 @@ def _run(curses, screen, fleet, mode: str, login: str | None, in_tab: bool, hand
 
 
 def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samples: vr.Samples,
-                 focused: bool | None, width: int, height: int, ascii_only: bool) -> list[vr.Line]:
+                 focused: bool | None, width: int, height: int, ascii_only: bool,
+                 worktrees: Worktrees | None = None) -> list[vr.Line]:
     """The agent pane's screen at its depth: the agent view, a job's
     detail over it, or `?` over either."""
     if agent_nav.help:
         title = view.agent + (f" {agent_nav.detail}" if agent_nav.detail else "")
         return vr.help_lines(title, agent_nav.help_keys(), width, height, ascii_only)
     a = agents_of({view.agent: placements[view.agent]}, store, view.sections, view.whys, view.fleet)[0]
+    reads = worktrees.reads(view.agent) if worktrees is not None else {}
     if agent_nav.detail is not None:
         level = agent_nav.depth[-1]
         # Its age is its two lists', as `snapshot job` gives it: the agent
@@ -987,16 +1211,76 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
             # Both lists read and neither holds it: "not read" would be false.
             gone = vr.clock((jobs_rec or {}).get("at"), utc_now())
             jobs_rec, closed_rec = level.last or (jobs_rec, closed_rec)
-        st = status(view, [a], focused, store, JOB_SECTIONS)
+        read = reads.get(level.ident) if asked_jobs(jobs_rec, [level.ident]) else None
+        st = vr.with_readings(status(view, [a], focused, store, JOB_SECTIONS), [read])
         lines, level.scroll = rr.job_screen(a.login, a.host, level.ident, jobs_rec, closed_rec, st, level.scroll,
-                                            width, height, agent_nav.keys(), ascii_only, gone=gone)
+                                            width, height, agent_nav.keys(), ascii_only, gone=gone,
+                                            worktree=read)
         return lines
-    layout = vr.agent_layout(a, samples, status(view, [a], focused, store), width, height, ascii_only)
-    # Placed before it is drawn: the row marked is the one a key acts on.
-    agent_nav.place(layout.jobs, layout.room, len(layout.body), vr.ok_data(a.sections.get("jobs")) is not None)
-    lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
-                                              agent_nav.keys(), width, height)
+    st = status(view, [a], focused, store)
+    jobs_read = vr.ok_data(a.sections.get("jobs")) is not None
+
+    def draw(st: vr.Status) -> list[vr.Line]:
+        layout = vr.agent_layout(a, samples, st, width, height, ascii_only, reads)
+        # Placed before it is drawn: the row marked is the one a key acts on.
+        agent_nav.place(layout.jobs, layout.room, len(layout.body), jobs_read, layout.spans)
+        lines, agent_nav.scroll = vr.layout_lines(layout, agent_nav.scroll, agent_nav.selected_row(),
+                                                  agent_nav.keys(), width, height)
+        return lines
+
+    # Which rows are in sight is known only once laid out, and the status
+    # line is drawn with the layout (spec C1, revised j329): when a reading
+    # in sight is older than the age drawn, the screen is laid out again
+    # with that reading's age, until a layout draws no reading older than
+    # its own age. The body is the same, but the room need not be: an older
+    # age can be longer in cells (`10 min ago` beside `10 s ago`), and on a
+    # narrow pane its title then takes a line and the last row out of sight
+    # (#87 r2 F5), or shorter (`1 h ago`), and its title then gives a line
+    # and draws a row the layout before did not, whose reading counts too
+    # (#89 r3 F8, C1 "a row drawn with the counted age counts too"). The
+    # age only grows older, so this ends. A row hidden by a longer age has
+    # no fixed point (the younger age's shorter title shows it again), and
+    # the older age is kept: it claims less than is known, where the
+    # younger one would name an age younger than a value the pane can show.
+    # The rows whose readings made the age older than the sections' are
+    # asked as well as the rows drawn (ask_shown), so a reading that sets
+    # the age from a row a later layout hides is still refreshed: once
+    # fresh it no longer lengthens the title, and the next frame finds the
+    # fixed point (#87 r3 F5). Only those rows: one a layout showed with no
+    # such reading set nothing, and is asked only once in sight (#87 r4 F7;
+    # C1 asks for the rows in sight).
+    jobs_rec = a.sections.get("jobs")
+    cur = st
+    lines = draw(cur)
+    counted_rows: list[str] = []
+    while True:
+        in_sight = asked_jobs(jobs_rec, [agent_nav.rows[i][1] for i in agent_nav.drawn()])
+        counted_rows += [job for job in in_sight if job not in counted_rows
+                         and vr.with_readings(st, [reads.get(job)]) is not st]
+        older = vr.with_readings(cur, [reads.get(job) for job in in_sight])
+        if older is cur:
+            break
+        cur = older
+        lines = draw(cur)
+    agent_nav.counted = counted_rows
     return lines
+
+
+def ask_shown(agent_nav: AgentNav, view: View, store: Store, worktrees: Worktrees, focused: bool | None) -> None:
+    """Ask the `worktree` op for what the agent pane shows, after it is laid
+    out: an open job's detail asks for its job; the agent view for the job
+    rows in sight, all at once (C1), and the rows whose readings set the
+    status line's age. A row out of sight is not asked otherwise: the op
+    answers one job per ask (section 9, Q-P9)."""
+    if agent_nav.help:
+        return
+    jobs_rec = store.get("jobs", view.agent)
+    if agent_nav.depth:
+        ids = [agent_nav.detail] if agent_nav.detail else []
+    else:
+        drawn = [agent_nav.rows[i][1] for i in agent_nav.drawn()]
+        ids = drawn + [job for job in agent_nav.counted if job not in drawn]
+    worktrees.want(view.agent, asked_jobs(jobs_rec, ids), focused)
 
 
 def paused(in_tab: bool, focused: bool | None, view: "View | None") -> bool:
@@ -1123,7 +1407,7 @@ SNAPSHOT_WIDTH = 200
 SNAPSHOT_USAGE = (f"usage: snapshot board | agent LOGIN | compare [--metric 1-{len(rr.METRICS)}] | plan | prs | hosts "
                   "| job LOGIN jN | pr REPO#N  [--width N]")
 JOB_SECTIONS = ("jobs", "closed_jobs")
-JOB_ID = re.compile(r"j[0-9]+")
+JOB_ID = vr.JOB_ID
 PR_REF = re.compile(r"([A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?)#([1-9][0-9]*)")
 
 
@@ -1132,21 +1416,34 @@ class SnapshotError(Exception):
 
 
 def collect(view: View, store: Store, results: "queue.Queue[Result]", wait_s: float,
-            clock: Callable[[], float] = time.monotonic) -> list[str]:
+            clock: Callable[[], float] = time.monotonic, worktrees: Worktrees | None = None,
+            ask_for: Callable[[], None] | None = None) -> list[str]:
     """Fetch each of the view's sections once and put what comes back in
     the store, as the pane does at open. The whys of the sections whose
-    fetch failed whole, in the order they came."""
+    fetch failed whole, in the order they came. `ask_for` starts the
+    `worktree` asks once the jobs list has come, and the asks are waited
+    for within the same wait: each until it is answered or its own wait
+    has failed it."""
     view.tick(focused=None)       # at open: every section once, whatever the focus
     failures: list[str] = []
     deadline = clock() + wait_s
-    while view.refresher.running:
+    while view.refresher.running or (worktrees is not None and worktrees.pending()):
         left = deadline - clock()
         if left <= 0:
             break
+        due = worktrees.next_deadline() if worktrees is not None else None
+        if due is not None:
+            # Woken when the nearest ask's wait ends, to fail it then: a
+            # hung ask is a `?`, never a wait to the snapshot's end.
+            left = min(left, max(0.01, due - worktrees.clock()))
         try:
             r = results.get(timeout=left)
         except queue.Empty:
-            break
+            continue
+        if isinstance(r, WorktreeAnswer):
+            if worktrees is not None:
+                worktrees.take(r)
+            continue
         store.put(r.section, r.records)
         for section, records in r.extra.items():
             store.put(section, records)
@@ -1154,19 +1451,21 @@ def collect(view: View, store: Store, results: "queue.Queue[Result]", wait_s: fl
         view.take(r)
         if r.why:
             failures.append(f"{r.section}: {r.why}")
+        elif r.section == "jobs" and ask_for is not None:
+            ask_for()
     return failures
 
 
 def snapshot_lines(fleet, screen: str, login: str | None, width: int, metric: int = 0,
                    ascii_only: bool = False, wait_s: float = SNAPSHOT_WAIT_S, job: str | None = None,
-                   pr: tuple[str, int] | None = None) -> list[vr.Line]:
+                   pr: tuple[str, int] | None = None, ask: Callable | None = None) -> list[vr.Line]:
     """One screen as the pane draws it, read afresh, every row shown, each
     line cut as the painter cuts it. SnapshotError when the registry cannot
     be read, or every section it fetched failed: there is nothing of the
     fleet to print. LookupError for a login no agent is, or a job its lists
     do not hold."""
     return [vr.fit_line(line, width) for line in
-            _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job, pr)]
+            _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job, pr, ask)]
 
 
 def host_order(fleet) -> list[str]:
@@ -1179,7 +1478,15 @@ def host_order(fleet) -> list[str]:
     return [h for h in hosts if isinstance(h, str)] if isinstance(hosts, (dict, list)) else []
 
 
-def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job, pr) -> list[vr.Line]:
+def printed_jobs(jobs_rec: dict | None) -> list[str]:
+    """The ids of the open job rows the agent view prints with a second
+    line: Working and Delivered, in drawn order."""
+    jobs = vr.open_jobs(vr.ok_data(jobs_rec))
+    return [j["id"] for j in vr.working_jobs(jobs) + vr.delivered_jobs(jobs)
+            if isinstance(j.get("id"), str) and j["id"]]
+
+
+def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job, pr, ask=None) -> list[vr.Line]:
     if screen == "pr":
         # No reader of a PR's detail exists yet: nothing is fetched, and
         # the screen says so in each section.
@@ -1199,7 +1506,18 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
     view = View(fleet, sections, login if screen in ("agent", "job") else None, store, results)
     view.snapshot = True
     asked = set(view.refresher.ttl)
-    failures = collect(view, store, results, wait_s)
+    worktrees = Worktrees(fleet, results, ask) if screen in ("agent", "job") else None
+
+    def ask_for() -> None:
+        # A snapshot asks for every row it prints (C1), and a job's for that
+        # job: never one whose record names no worktree, nor a closed one.
+        rec = store.get("jobs", login)
+        worktrees.want(login, asked_jobs(rec, [job] if screen == "job" else printed_jobs(rec)), None)
+
+    failures = collect(view, store, results, wait_s, worktrees=worktrees,
+                       ask_for=ask_for if worktrees is not None else None)
+    reads = worktrees.reads(login) if worktrees is not None else {}
+    jobs_rec = store.get("jobs", login) if worktrees is not None else None
     # Read is what answered without failing: a section still being read
     # at the wait is no more read than one that failed.
     pending = sorted(view.refresher.running)
@@ -1211,8 +1529,10 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
         samples = vr.Samples()
         samples.add(store.get("proc", login))
         # The Enter view, as it opens over the board: its keys are the board's.
-        return vr.agent_lines(a, samples, status(view, [a], None, store), 0, width, None,
-                              vr.AGENT_KEYS, ascii_only)[0]
+        # Every printed row is in sight: each reading drawn is counted.
+        st = vr.with_readings(status(view, [a], None, store),
+                              [reads.get(i) for i in asked_jobs(jobs_rec, printed_jobs(jobs_rec))])
+        return vr.agent_lines(a, samples, st, 0, width, None, vr.AGENT_KEYS, ascii_only, reads)[0]
     if screen == "job":
         a = agents_of({login: placements[login]}, store, view.sections, view.whys, fleet)[0]
         jobs_rec, closed_rec = a.sections.get("jobs"), a.sections.get("closed_jobs")
@@ -1220,7 +1540,9 @@ def _snapshot_lines(fleet, screen, login, width, metric, ascii_only, wait_s, job
         if found is None and absent:
             shown = len((vr.ok_data(closed_rec) or {}).get("closed") or [])
             raise LookupError(f"{login} lists no job {job}: not among its open jobs nor its {shown} newest closed ones")
-        return rr.job_lines(login, a.host, job, jobs_rec, closed_rec, status(view, [a], None, store), width, ascii_only)
+        read = reads.get(job) if asked_jobs(jobs_rec, [job]) else None
+        st = vr.with_readings(status(view, [a], None, store), [read])
+        return rr.job_lines(login, a.host, job, jobs_rec, closed_rec, st, width, ascii_only, read)
     if screen == "hosts":
         agents = agents_of(placements, store, view.sections, view.whys, fleet)
         return vr.hosts_lines(agents, host_order(fleet), host_records(agents), status(view, agents, None, store),

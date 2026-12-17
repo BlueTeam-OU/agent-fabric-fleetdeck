@@ -38,6 +38,7 @@ from fabric_deck import (
     AccountSource,
     Placement,
     read_placement,
+    operator_root,
     registry_path,
     BIN,
     BOARD_DIR,
@@ -126,9 +127,9 @@ def prefix_line(path: str) -> tuple[str, bool]:
 
 def default_catalog() -> str | None:
     """The role catalogue the deck seeds workspaces from: the agent-fabric
-    checkout's, AGENT_FABRIC_ROOT else ~/projects/agent-fabric, when it exists."""
-    root = os.environ.get("AGENT_FABRIC_ROOT") or os.path.expanduser("~/projects/agent-fabric")
-    path = os.path.join(root, "identities", "roles", "catalog.json")
+    operator repository's (AGENT_FABRIC_OPERATOR, else ~/projects/blueteam-fabric:
+    agent-fabric ADR-045), when it exists."""
+    path = os.path.join(operator_root(), "identities", "roles", "catalog.json")
     return path if os.path.exists(path) else None
 
 
@@ -922,7 +923,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="stop only: every session, the controller, herdr and the control agents")
     parser.add_argument("--confirm", action="store_true",
                         help="with stop --all: ask first, then stop detached (the deck menu's Stop)")
-    parser.add_argument("--catalog", help="the role catalogue (default: the agent-fabric checkout's)")
+    parser.add_argument("--catalog", help="the role catalogue (default: the operator repository's)")
     parser.add_argument("--exclude", action="append", default=[], help="a login to leave out")
     parser.add_argument("--cwd", help="the deck's working directory for new tabs")
     parser.add_argument("--no-fleet-tab", action="store_true",

@@ -454,6 +454,264 @@ class JobDetail(unittest.TestCase):
         self.assertEqual(rr.find_job(bad("op:jobs", "x"), CLOSED, "j999"), (None, False, False))
 
 
+# Spec C.2a's fixtures: one open job's jobs-op record and canned `worktree`
+# op replies, at the fixture's clock.
+C2A_NOW = datetime.datetime(2026, 12, 14, 18, 0, tzinfo=datetime.timezone.utc)
+C2A_LOGIN = "rust-ui-dev-02"  # a placed agent of test_snapshot.FakeFleet
+BRANCH = "develop-qzapp/rust-ui-dev-01/feat/j403-fleet-deck-c1-c2-read-the"
+WORKTREE = "/home/rust-ui-dev-01/projects/herdr-j403-fleet-deck-c1-c2-read-the"
+ABSENT = object()
+LAST_FETCH = f"as of {C2A_LOGIN}'s last fetch"
+
+
+def c2a_job(branch=BRANCH, worktree=WORKTREE) -> dict:
+    """The jobs op's record of j403: `ABSENT` leaves a key out, as an
+    account whose jobs op predates the fields sends it."""
+    job = {"id": "j403", "state": "active", "title": "Fleet Deck C1 C2: read the worktree", "project": "herdr",
+           "topic": "fleet-deck", "priority": "normal", "source": "owner", "blocked_on": None, "artifacts": [],
+           "updated": "2026-12-14T17:00:00Z", "branch": branch, "worktree": worktree}
+    return {k: v for k, v in job.items() if v is not ABSENT}
+
+
+def c2a_jobs(**kw) -> dict:
+    return ok("op:jobs", "2026-12-14T17:59:00Z", {"jobs": {"status": "ok", "jobs": [c2a_job(**kw)]}})
+
+
+def wt_ok(state="clean", **kw) -> dict:
+    reply = {"status": "ok", "job": "j403", "state": state, "branch": BRANCH}
+    if state != "missing":
+        reply["changed"] = 0 if state == "clean" else 3
+    return {**reply, **kw}
+
+
+WT_FAILED = {"status": "failed", "error": "git status did not answer within 10 s"}
+WT_REFUSED = {"status": "refused", "reason": "j403 is not an open job of this account"}
+
+# Table 1: (jobs op branch / worktree, the op's reply or None where it is
+# not asked, Branch's lines, Worktree's lines).
+C2A_TABLE = (
+    ({}, wt_ok(pushed=True, ahead=0), [BRANCH, f"pushed {LAST_FETCH}"], [WORKTREE, "clean"]),
+    ({}, wt_ok("dirty", pushed=True, ahead=2), [BRANCH, f"pushed, ahead 2 of the pushed branch {LAST_FETCH}"],
+     [WORKTREE, "dirty: 3 changed"]),
+    ({}, wt_ok(pushed=False, ahead=4), [BRANCH, f"not pushed, ahead 4 of the default branch {LAST_FETCH}"],
+     [WORKTREE, "clean"]),
+    ({}, wt_ok(pushed=None, ahead=1), [BRANCH, f"push state unknown, ahead 1 of the default branch {LAST_FETCH}"],
+     [WORKTREE, "clean"]),
+    ({}, wt_ok(pushed=False, ahead=None), [BRANCH, f"not pushed, ahead unknown {LAST_FETCH}"], [WORKTREE, "clean"]),
+    ({}, wt_ok("missing"), [BRANCH], [WORKTREE, "missing"]),
+    ({}, WT_FAILED, [BRANCH, f"not read: {WT_FAILED['error']}"], [WORKTREE, "not read (see Branch)"]),
+    ({}, WT_REFUSED, [BRANCH, f"not read: {WT_REFUSED['reason']}"], [WORKTREE, "not read (see Branch)"]),
+    ({"branch": None}, wt_ok(pushed=None, ahead=3), [rr.NONE_ON_RECORD], [WORKTREE, "clean"]),
+    ({"branch": None}, WT_FAILED, [rr.NONE_ON_RECORD], [WORKTREE, f"not read: {WT_FAILED['error']}"]),
+    ({"worktree": None}, None, [BRANCH], [rr.NONE_ON_RECORD]),
+    ({"worktree": ""}, None, [BRANCH], [rr.NONE_ON_RECORD]),
+    ({"branch": None, "worktree": None}, None, [rr.NONE_ON_RECORD], [rr.NONE_ON_RECORD]),
+    ({"branch": ABSENT, "worktree": ABSENT}, None, ["not sent yet: the jobs op does not send it"],
+     ["not sent yet (see Branch)"]),
+)
+
+# Table 2: the same, with `fetched` in the reply: (reply, Branch's lines).
+F = "2026-12-14T17:20:05Z"
+C2A_FETCHED = (
+    ({}, wt_ok(pushed=True, ahead=0, fetched=F), [BRANCH, "pushed as of 17:20Z"]),
+    ({}, wt_ok(pushed=True, ahead=0, fetched="2026-12-14T17:20:59Z"), [BRANCH, "pushed as of 17:20Z"]),
+    ({}, wt_ok(pushed=True, ahead=0, fetched="2026-12-12T17:20:05Z"), [BRANCH, "pushed as of 2026-12-12 17:20Z"]),
+    ({}, wt_ok(pushed=True, ahead=0, fetched=None), [BRANCH, "pushed, time not known"]),
+    ({}, wt_ok(pushed=True, ahead=0, fetched="yesterday"), [BRANCH, "pushed, time not read: fetched is not a time"]),
+    ({}, wt_ok(pushed=True, ahead=0, fetched=1797283320), [BRANCH, "pushed, time not read: fetched is not a time"]),
+    ({}, wt_ok(pushed=False, ahead=4, fetched=F), [BRANCH, "not pushed, ahead 4 of the default branch as of 17:20Z"]),
+    ({}, wt_ok(pushed=None, ahead=1, fetched=F),
+     [BRANCH, "push state unknown, ahead 1 of the default branch as of 17:20Z"]),
+    ({}, wt_ok(pushed=False, ahead=None, fetched=None), [BRANCH, "not pushed, ahead unknown, time not known"]),
+    ({}, wt_ok(pushed=True, ahead=0, fetched="2026-12-14T18:20:05+01:00"), [BRANCH, "pushed as of 17:20Z"]),
+    ({}, wt_ok("missing", fetched=F), [BRANCH]),
+    ({"branch": None}, wt_ok(pushed=None, ahead=3, fetched=F), [rr.NONE_ON_RECORD]),
+)
+ENDINGS = ("as of", "time not known", "time not read")
+
+
+def section_of(rows, heading):
+    """The lines of one section, from under its heading to the blank, unindented."""
+    i = rows.index(heading)
+    end = rows.index("", i) if "" in rows[i:] else len(rows)
+    return [r.strip() for r in rows[i + 1:end]]
+
+
+def assert_c2a_row(case: unittest.TestCase, rows: list[str], branch: list[str], worktree: list[str] | None,
+                   reply) -> None:
+    """One C.2a row: Branch and Worktree as the table gives them, and what
+    the spec says no row may show."""
+    got = section_of(rows, "Branch")
+    case.assertEqual(got, branch)
+    if worktree is not None:
+        case.assertEqual(section_of(rows, "Worktree"), worktree)
+    case.assertEqual(section_of(rows, "PR"), ["not sent yet: jobs and PRs are not joined yet"])
+    created = section_of(rows, "Created and updated")[0]
+    last = branch == ["not sent yet: the jobs op does not send it"]
+    case.assertEqual(created, "created: not sent yet (see Branch)" if last
+                     else "created: not sent yet: the jobs op does not send it")
+    text = " ".join(got)
+    for wrong in ("18:00Z", "17:21Z", "no fetch on record"):
+        case.assertNotIn(wrong, text)
+    words = any(w in text for w in ("pushed", "push state", "ahead"))
+    if not words:
+        case.assertFalse(any(e in text for e in ENDINGS), got)
+    carried = reply if isinstance(reply, dict) and reply.get("status") == "ok" else {}
+    shown = " ".join(section_of(rows, "Worktree")) + " " + text
+    if carried.get("state") != "clean":
+        case.assertNotIn("clean", shown.replace(WORKTREE, ""))
+    if carried.get("pushed") is not False:
+        case.assertNotIn("not pushed", shown)
+    if carried.get("ahead") != 0:
+        case.assertNotIn("ahead 0", shown)
+
+
+class BranchAndWorktree(unittest.TestCase):
+    """Spec C2 items 6 and 7, and C.2a's tables, from the jobs op's record
+    and the job's `worktree` ask as answered."""
+
+    def rows(self, fields, reply, width=120, read=ABSENT, now=C2A_NOW):
+        if read is ABSENT:
+            read = None if reply is None else vr.WorktreeRead(reply=reply)
+        st = status(snapshot=True, now=now, oldest="2026-12-14T17:59:00Z")
+        return [vr.line_text(line) for line in
+                rr.job_lines(C2A_LOGIN, "develop-qzapp", "j403", c2a_jobs(**fields), None, st, width, worktree=read)]
+
+    def test_table_one_every_row(self):
+        for i, (fields, reply, branch, worktree) in enumerate(C2A_TABLE):
+            with self.subTest(row=i + 1):
+                assert_c2a_row(self, self.rows(fields, reply), branch, worktree, reply)
+
+    def test_table_two_the_fetched_forms(self):
+        for i, (fields, reply, branch) in enumerate(C2A_FETCHED):
+            with self.subTest(row=i + 1):
+                rows = self.rows(fields, reply)
+                assert_c2a_row(self, rows, branch, None, reply)
+                self.assertEqual(section_of(rows, "Worktree"),
+                                 [WORKTREE, "missing" if reply["state"] == "missing" else "clean"])
+
+    def test_a_fetched_with_no_zone_or_of_another_type_is_not_a_time(self):
+        for value in ("2026-12-14T17:20:05", "2026-12-14", True, 1.5, [], "",
+                      # Out of the calendar once moved to UTC (#87 r1 F2).
+                      "0001-01-01T00:00:00+23:59", "9999-12-31T23:59:59-23:59"):
+            with self.subTest(fetched=value):
+                rows = self.rows({}, wt_ok(pushed=True, ahead=0, fetched=value))
+                self.assertEqual(section_of(rows, "Branch")[1], "pushed, time not read: fetched is not a time")
+
+    def test_a_value_the_reply_did_not_carry_is_unknown(self):
+        # No pushed, no ahead keys; ahead a bool or negative; changed absent.
+        cases = ((wt_ok(), "push state unknown, ahead unknown"),
+                 (wt_ok(pushed=True, ahead=True), "pushed, ahead unknown"),
+                 (wt_ok(pushed=False, ahead=-1), "not pushed, ahead unknown"),
+                 (wt_ok(pushed="yes", ahead=0), "push state unknown, ahead 0 of the default branch"))
+        for reply, words in cases:
+            with self.subTest(reply=reply):
+                self.assertEqual(section_of(self.rows({}, reply), "Branch")[1], f"{words} {LAST_FETCH}")
+        dirty = {k: v for k, v in wt_ok("dirty", pushed=True, ahead=0).items() if k != "changed"}
+        self.assertEqual(section_of(self.rows({}, dirty), "Worktree"), [WORKTREE, "dirty"])
+
+    def test_dirty_without_a_positive_count_reads_dirty_alone(self):
+        # The op gives `dirty` only with at least one changed path (spec C2
+        # item 7, revised j329): `dirty: 0 changed` would contradict itself.
+        for changed in (0, -1, "3", True, False, 2.0, None):
+            with self.subTest(changed=changed):
+                rows = self.rows({}, wt_ok("dirty", pushed=True, ahead=0, changed=changed))
+                self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "dirty"])
+        self.assertEqual(section_of(self.rows({}, wt_ok("dirty", pushed=True, ahead=0, changed=1)), "Worktree"),
+                         [WORKTREE, "dirty: 1 changed"])
+
+    def test_a_reply_the_deck_cannot_read_is_not_read_never_clean(self):
+        for reply in ({"status": "ok", "state": "tidy"}, "clean", {"status": "busy"}, {"status": "ok"}):
+            with self.subTest(reply=reply):
+                rows = self.rows({}, reply)
+                self.assertTrue(section_of(rows, "Branch")[1].startswith("not read: "), rows)
+                self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
+
+    def test_an_ask_that_failed_says_its_why(self):
+        rows = self.rows({}, None, read=vr.WorktreeRead(why="no answer within 30 s"))
+        self.assertEqual(section_of(rows, "Branch"), [BRANCH, "not read: no answer within 30 s"])
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
+        rows = self.rows({"branch": ABSENT}, None, read=vr.WorktreeRead(why="no answer within 30 s"))
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read: no answer within 30 s"])
+
+    def test_while_the_ask_is_out_both_read_unread(self):
+        rows = self.rows({}, None, read=None)
+        self.assertEqual(section_of(rows, "Branch"), [BRANCH, vr.UNREAD])
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, vr.UNREAD])
+
+    def test_the_path_is_alone_on_its_line_and_broken_never_cut(self):
+        rows = self.rows({}, wt_ok(pushed=True, ahead=0), width=40)
+        under = section_of(rows, "Worktree")
+        self.assertEqual("".join(under[:-1]), WORKTREE, "every part of the path, nothing else")
+        self.assertFalse(any("…" in r for r in under))
+
+    def worktree_lines(self, path, width, reply=None):
+        """Worktree's lines as drawn, not stripped: the indent and every
+        space are what is checked."""
+        rows = self.rows({"worktree": path}, reply or wt_ok(pushed=True, ahead=0), width=width)
+        i = rows.index("Worktree")
+        return rows[i + 1:rows.index("", i)]
+
+    def test_a_job_id_the_deck_never_asks_about_reads_not_read_never_unread(self):
+        job = dict(c2a_job(), id="-x")
+        jobs = ok("op:jobs", "2026-12-14T17:59:00Z", {"jobs": {"status": "ok", "jobs": [job]}})
+        st = status(snapshot=True, now=C2A_NOW, oldest="2026-12-14T17:59:00Z")
+        rows = [vr.line_text(line) for line in rr.job_lines(C2A_LOGIN, "h", "-x", jobs, None, st, 120)]
+        self.assertEqual(section_of(rows, "Branch"), [BRANCH, f"not read: {rr.NOT_A_JOB_ID}"])
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
+
+    def test_a_job_id_the_deck_never_asks_about_reads_failed_on_its_row_as_in_detail(self):
+        # The row and job detail agree: a worktree on record, never read
+        # because its id is no job id, is a failed read on both, `?` on the
+        # row and `not read: <why>` in detail, never `-` (none on record).
+        job = dict(c2a_job(), id="x1")
+        jobs = ok("op:jobs", "2026-12-14T17:59:00Z", {"jobs": {"status": "ok", "jobs": [job]}})
+        st = status(snapshot=True, now=C2A_NOW, oldest="2026-12-14T17:59:00Z")
+        a = vr.Agent(C2A_LOGIN, "h", "agent", {"jobs": jobs})
+        body = [vr.line_text(line) for line in vr.agent_layout(a, vr.Samples(), st, 200, None, worktrees={}).body]
+        seconds = [r for r in body if r.startswith("        branch ")]
+        self.assertEqual(seconds, [f"        branch {BRANCH.strip()} · worktree ?"])
+        rows = [vr.line_text(line) for line in rr.job_lines(C2A_LOGIN, "h", "x1", jobs, None, st, 120)]
+        self.assertEqual(section_of(rows, "Branch"), [BRANCH, f"not read: {rr.NOT_A_JOB_ID}"])
+        self.assertEqual(section_of(rows, "Worktree"), [WORKTREE, "not read (see Branch)"])
+
+    def test_c2a_the_path_is_broken_after_a_slash_or_at_the_edge_never_at_a_space(self):
+        path = "/home/u/my projects/averyveryverylongsegmentwithoutanyslashes/x"
+        self.assertEqual(self.worktree_lines(path, 30),
+                         ["  /home/u/my projects/", "  averyveryverylongsegmentwith", "  outanyslashes/x", "  clean"])
+
+    def test_the_path_keeps_every_space_and_joins_back_whole(self):
+        for path in ("/home/u/My  Projects/x", " /lead/space/x", "/a/b c/d e f/" + "g" * 40 + "/h i"):
+            for width in (12, 20, 30, 120):
+                with self.subTest(path=path, width=width):
+                    parts = self.worktree_lines(path, width)[:-1]
+                    self.assertTrue(all(p.startswith("  ") for p in parts), parts)
+                    self.assertEqual("".join(p[2:] for p in parts), vr.clean(path), "byte for byte")
+                    self.assertTrue(all(vr.cells(p) <= width for p in parts), parts)
+                    # Each break is after a `/` or at the line's edge.
+                    for p in parts[:-1]:
+                        self.assertTrue(p.endswith("/") or vr.cells(p) == width, (p, parts))
+
+    def test_a_wide_character_never_overflows_the_path_line(self):
+        parts = rr.wrap_path("/界界界/x", 3)
+        self.assertEqual("".join(parts), "/界界界/x")
+        self.assertTrue(all(vr.cells(p) <= 3 for p in parts), parts)
+        self.assertEqual(rr.wrap_path("界", 1), ["界"], "a character wider than the line still goes")
+
+    def test_dirty_with_changed_zero_reads_dirty_under_the_path(self):
+        lines = self.worktree_lines("/w", 30, wt_ok("dirty", pushed=True, ahead=0, changed=0))
+        self.assertEqual(lines, ["  /w", "  dirty"])
+
+    def test_none_on_record_is_dim(self):
+        st = status(snapshot=True, now=C2A_NOW)
+        lines = rr.job_lines(C2A_LOGIN, "h", "j403", c2a_jobs(branch=None, worktree=None), None, st, 100)
+        self.assertEqual(style_of(lines, rr.NONE_ON_RECORD), vr.DIM)
+
+    def test_untrusted_text_is_cleaned(self):
+        rows = self.rows({"branch": "evil\x1b]0;x\x07", "worktree": "/p\rq"}, wt_ok(pushed=True, ahead=0))
+        self.assertFalse(any("\x1b" in r or "\r" in r for r in rows))
+
+
 class PrDetail(unittest.TestCase):
     def test_the_header_and_five_sections_each_not_read(self):
         rows = [vr.line_text(line) for line in rr.pr_detail_lines(
