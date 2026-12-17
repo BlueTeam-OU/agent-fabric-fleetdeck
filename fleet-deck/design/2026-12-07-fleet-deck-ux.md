@@ -1219,21 +1219,23 @@ Depth is **agent view → job detail → PR detail**, the same in all three.
     asked, its answer being past the TTL; a fresh `clean` answer to
     that ask brings `j5` back into sight and line 1 to the younger
     age.
-  - Shorter older age (revised: #89 r3 F8): the narrow-pane fixture
+  - Shorter older age (revised: #89 r3 F8; j344: `j5`, not `j10`,
+    which no size here draws from the top, `j6` being the lowest row
+    drawn): the narrow-pane fixture
     with the sections read 10 s ago, `j3` holding a `clean` reading
-    answered 1 h ago, `j10` one answered 2 h ago, and every other row
+    answered 1 h ago, `j5` one answered 2 h ago, and every other row
     one answered 1 s ago, on the same hosts and sizes, from the top.
-    Whenever `j10` is drawn, line 1's age is `2 h ago`, and whenever
-    `j3` is drawn and `j10` is not, `1 h ago`. It fails if line 1
+    Whenever `j5` is drawn, line 1's age is `2 h ago`, and whenever
+    `j3` is drawn and `j5` is not, `1 h ago`. It fails if line 1
     states an age younger than a reading drawn. Across the sizes, the
-    case "`j10` drawn with the 7-cell age and not with the sections'
+    case "`j5` drawn with the 7-cell age and not with the sections'
     8-cell `10 s ago`" must occur at least once, or the fixture failed
-    to test the rule. (revised: #89 r4 F10) Then again with `j10`
-    answered 10 h ago (8 cells): wherever `j10` is drawn with `1 h ago`
-    and not with `10 s ago`, line 1 reads `10 h ago` with `j10` out of
+    to test the rule. (revised: #89 r4 F10) Then again with `j5`
+    answered 10 h ago (8 cells): wherever `j5` is drawn with `1 h ago`
+    and not with `10 s ago`, line 1 reads `10 h ago` with `j5` out of
     sight, the first row in sight is the same as with `1 h ago`, and
-    `j10` is asked, its answer being past the TTL. That case must occur
-    at least once. It fails at `1 h ago`, or if `j10` is not asked.
+    `j5` is asked, its answer being past the TTL. That case must occur
+    at least once. It fails at `1 h ago`, or if `j5` is not asked.
   - Term not drawn (revised: #89 r1 F1, F5): the C.1b fixture's job
     for login `alice` on host `h`, its `dirty` reading answered 3 min
     ago, the sections read 10 s ago and every other reading younger
