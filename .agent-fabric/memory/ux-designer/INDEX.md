@@ -73,10 +73,6 @@ domain and shared memory and the other instance data.
 - [`../blueteam-fabric/memory/domains/ux-designer/domain/unsaved-changes-every-exit.md`](../blueteam-fabric/memory/domains/ux-designer/domain/unsaved-changes-every-exit.md) — An editor's unsaved-changes question is asked by every control that closes it or puts another page in its place (list picks in a two-pane layout, notifications, identity switch, menu pages), not only Back; a control that reopens the same…
 - [`../blueteam-fabric/memory/domains/ux-designer/domain/wording-pass-keeps-conditions.md`](../blueteam-fabric/memory/domains/ux-designer/domain/wording-pass-keeps-conditions.md) — Read every language/English pass on a spec as a diff for meaning: a reworded if/else can drop a case
 
-## threads
-
-- [`.agent-fabric/memory/ux-designer/threads.md`](.agent-fabric/memory/ux-designer/threads.md) — fleet-deck UX spec (owner 2026-12-07): where it is, who was asked what, what is still open
-
 ## recall
 
 - [`../blueteam-fabric/identities/roles/ux-designer/recall.md`](../blueteam-fabric/identities/roles/ux-designer/recall.md) — Where ux-designer's knowledge lives — charter, remit, distilled slices, this agent's memory — and how to trace a claim to its sources.

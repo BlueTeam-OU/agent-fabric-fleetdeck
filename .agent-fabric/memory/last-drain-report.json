@@ -55,7 +55,6 @@
     ".agent-fabric/memory/rust-ui-dev/INDEX.md",
     ".agent-fabric/memory/ux-designer/INDEX.md",
     ".agent-fabric/memory/python-dev/INDEX.md",
-    ".agent-fabric/memory/ux-designer/threads.md",
     ".agent-fabric/memory/rust-ui-dev/solution/deck-unbound-role-new-workspace.md",
     ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-narrow-title-engine.md",
     ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-view-clock-pinned.md",
@@ -65,15 +64,21 @@
     ".agent-fabric/memory/rust-ui-dev/workflow/fleetdeck-arm-minimum-one.md",
     ".agent-fabric/memory/rust-ui-dev/workflow/fleetdeck-pr-title-conventional.md"
   ],
-  "files_written": 12,
+  "files_written": 11,
   "harvest": {
     "host": "develop-qzapp",
-    "in_scope": 11,
-    "next_watermark": 1796597637444,
+    "in_scope": 50,
+    "next_watermark": 1797260866231,
     "provisional_agent": 0,
     "reflection": 0,
     "since_watermark": 0,
-    "skipped_no_roles_class": []
+    "skipped_no_roles_class": [
+      "feedback-act-without-asking.md",
+      "fleet-hold-2026-10-28.md",
+      "herdr-start-notes.md",
+      "memory-files-by-project.md",
+      "review-range-is-merge-base.md"
+    ]
   },
   "harvest_sources": {
     "operator-fabric-h2@fabric-h2": {
@@ -128,7 +133,9 @@
       "skipped_no_roles_class": []
     }
   },
-  "held_back": [],
+  "held_back": [
+    "ux-designer/threads:j268-fleet-deck-ux-spec"
+  ],
   "hygiene_problems": [],
   "memory_helpful": {},
   "memory_marks": {},
@@ -136,48 +143,10 @@
   "memory_use": {},
   "merge_target_unresolved": [],
   "migrated": [],
-  "obsolete_memories": [
-    {
-      "agent": "operator-fabric-h2",
-      "content_hash": "c8cce36b4bf83287",
-      "heading": "Pushing from an agent-fabric-fleetdeck job worktree on fabric-h2 fails over HTTPS origin; push to the SSH URL instead",
-      "host": "fabric-h2",
-      "memory": "fleetdeck-push-over-ssh",
-      "slice": "fabric-coordinator/workflow:fleetdeck-push-over-ssh",
-      "stamp": "2026-12-14"
-    }
-  ],
-  "oversized_by_origin": {
-    "ux-designer-01": {
-      "claims": [
-        {
-          "budget": 1800,
-          "heading": "fleet-deck UX spec (owner 2026-12-07): where it is, who was asked what, what is still open",
-          "memory": "j268-fleet-deck-ux-spec",
-          "slice": "ux-designer/threads:j268-fleet-deck-ux-spec",
-          "source_file": "j268-fleet-deck-ux-spec.md",
-          "tokens": 6705
-        }
-      ],
-      "split_request": "Your memories below were drained as one claim each, larger than the slice budget of 1800 tokens. A claim is atomic and cannot be split by the drain, so the slice is written whole and the prompts lint fails until you split each memory into smaller ones (one fact each, each with its own roles_class):\n- j268-fleet-deck-ux-spec.md: ~6705 tokens against 1800 (slice ux-designer/threads:j268-fleet-deck-ux-spec)"
-    }
-  },
-  "oversized_claim_details": [
-    {
-      "budget": 1800,
-      "heading": "fleet-deck UX spec (owner 2026-12-07): where it is, who was asked what, what is still open",
-      "memory": "j268-fleet-deck-ux-spec",
-      "origins": [
-        "ux-designer-01"
-      ],
-      "slice": "ux-designer/threads:j268-fleet-deck-ux-spec",
-      "source_file": "j268-fleet-deck-ux-spec.md",
-      "tokens": 6705
-    }
-  ],
-  "oversized_claims": [
-    "ux-designer/threads:j268-fleet-deck-ux-spec: one claim is ~6705 tokens, over the 1800 budget; split the memory it came from"
-  ],
+  "obsolete_memories": [],
+  "oversized_by_origin": {},
+  "oversized_claim_details": [],
+  "oversized_claims": [],
   "project": "agent-fabric-fleetdeck",
   "redactions": [],
   "reharvested_replaced": [
@@ -333,26 +302,7 @@
       "topic": "taxonomy-id-rename-alias"
     }
   ],
-  "rehomed_files": [
-    ".agent-fabric/memory/fabric-coordinator/workflow/fleetdeck-push-over-ssh.md",
-    ".agent-fabric/memory/fabric-coordinator/INDEX.md",
-    ".agent-fabric/memory/legal-expert/INDEX.md",
-    ".agent-fabric/memory/python-dev/INDEX.md",
-    ".agent-fabric/memory/architect-cto/INDEX.md",
-    ".agent-fabric/memory/backend-dev/INDEX.md",
-    ".agent-fabric/memory/brand-comms/INDEX.md",
-    ".agent-fabric/memory/db-admin/INDEX.md",
-    ".agent-fabric/memory/devex-tooling/INDEX.md",
-    ".agent-fabric/memory/domain-transit/INDEX.md",
-    ".agent-fabric/memory/edge-hosting/INDEX.md",
-    ".agent-fabric/memory/flutter-dev/INDEX.md",
-    ".agent-fabric/memory/language-culture/INDEX.md",
-    ".agent-fabric/memory/p2p-network-dev/INDEX.md",
-    ".agent-fabric/memory/rust-services-dev/INDEX.md",
-    ".agent-fabric/memory/rust-ui-dev/INDEX.md",
-    ".agent-fabric/memory/ux-designer/INDEX.md",
-    ".agent-fabric/memory/web-dev/INDEX.md"
-  ],
+  "rehomed_files": [],
   "rejected_hygiene": [],
   "replaced_sections": [
     {
@@ -983,11 +933,6 @@
       "host": "develop-qzapp",
       "observed": "2026-10-12"
     },
-    ".agent-fabric/memory/ux-designer/threads.md#fleet-deck UX spec (owner 2026-12-07): where it is, who was asked what, what is still open": {
-      "agent": "ux-designer-01",
-      "host": "develop-qzapp",
-      "observed": "2026-12-14"
-    },
     "operator/memory/domains/rust-ui-dev/domain/sigstop-is-asynchronous.md#kill -STOP returns before a multi-threaded process is stopped; a test that needs it stopped must wait for every /proc/<pid>/task/*/stat to read T": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
@@ -1009,9 +954,7 @@
     "intersection:fleet-deck-attention-seam"
   ],
   "stamp": "2026-12-14",
-  "superseded_harvests": [
-    "fabric-coordinator/workflow:fleetdeck-push-over-ssh#Pushing from an agent-fabric-fleetdeck job worktree on fabric-h2 fails over HTTPS origin; push to the SSH URL instead: memory 'fleetdeck-push-over-ssh' (operator-fabric-h2@fabric-h2) is a text of this section an earlier commit of its slice held, not the text it holds now (the section is gone); not written — it would undo an edit made since. Update 'fleetdeck-push-over-ssh', or name the section in merge_target to write the older text again"
-  ],
+  "superseded_harvests": [],
   "telemetry": {
     "fabric-coordinator": {
       "admitted": 12,
@@ -1092,13 +1035,6 @@
       "slice": ".agent-fabric/memory/rust-ui-dev/solution/j368-fleet-deck-ux-plan.md",
       "target": "actions",
       "why": "no such topic"
-    },
-    {
-      "heading": "Pushing from an agent-fabric-fleetdeck job worktree on fabric-h2 fails over HTTPS origin; push to the SSH URL instead",
-      "in": "link",
-      "slice": ".agent-fabric/memory/fabric-coordinator/workflow/fleetdeck-push-over-ssh.md",
-      "target": "fleetdeck-remit-rename",
-      "why": "no such topic"
     }
   ],
   "unresolved_sections": [],
@@ -1107,6 +1043,6 @@
     "rust-ui-dev-01@develop-qzapp": 1797260866231,
     "rust-ui-dev-02@develop-qzapp": 1796663153052,
     "user@develop-qzapp": 1796597637444,
-    "ux-designer-01@develop-qzapp": 1797269050771
+    "ux-designer-01@develop-qzapp": 1797269049999
   }
 }
