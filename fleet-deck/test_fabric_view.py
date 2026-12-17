@@ -1534,6 +1534,73 @@ class RunningWorktrees(unittest.TestCase):
                     self.take(worktrees, 1)
         self.assertGreater(cases, 0, "the sweep reaches the case")
 
+    def test_c1b_a_row_drawn_with_a_shorter_older_age_counts_too(self):
+        # `1 h ago` is a cell shorter than `10 s ago`: its title can give a
+        # line and draw a row the sections' age did not, whose older reading
+        # counts too, laid out again until no reading drawn is older than
+        # the age (#89 r3 F8 and r4 F10; C.1b "Shorter older age"). The
+        # spec's j10 is never drawn from the top at heights 12-29 (j6 at
+        # most), so the newly drawn row here is j5, the one these sizes reach.
+        import datetime
+        import queue
+        utc = datetime.timezone.utc
+        real = fv.utc_now
+        fv.utc_now = lambda: datetime.datetime(2026, 12, 14, 17, 59, 10, tzinfo=utc)
+        self.addCleanup(lambda: setattr(fv, "utc_now", real))
+        self.store.fetched = True
+        # The sections were read at 17:59:00: 10 s old.
+        self.put_jobs([{"id": f"j{n}", "state": "queued", "title": f"job {n}", "updated": None, "branch": f"b{n}",
+                        "worktree": f"/w/{n}"} for n in range(1, 11)])
+        clean = {"status": "ok", "state": "clean"}
+        one_h = "2026-12-14T16:59:10Z"
+
+        def drawn_with(ats: dict, width: int, height: int):
+            self.nav = fv.AgentNav(fv.OVERLAY)
+            self.results = queue.Queue()
+            w = self.worktrees(lambda *a: fv.vr.WorktreeRead(why="not asked here"))
+            for n in range(1, 11):
+                job = f"j{n}"
+                # j5's old reading is past the TTL (the clock is 0, the TTL
+                # 60 s); every other one is not.
+                answered = -7200.0 if job == "j5" else 0.0
+                w.asks[("alice", job)] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(
+                    clean, at=ats.get(job, "2026-12-14T17:59:09Z")), answered, out=False)
+            w.tokens = 10
+            lines = fv.agent_screen(self.nav, self.view, self.placements, self.store, fv.vr.Samples(), True,
+                                    width, height, False, w)
+            fv.ask_shown(self.nav, self.view, self.store, w, True)
+            return fv.vr.line_text(lines[0]), [self.nav.rows[i][1] for i in self.nav.drawn()], w
+
+        two_h = {"j3": one_h, "j5": "2026-12-14T15:59:10Z"}
+        ten_h = {"j3": one_h, "j5": "2026-12-14T07:59:10Z"}
+        shorter = longer = 0
+        for host in ("h", "develop-qzapp-a-long-host-name"):
+            self.placements["alice"].host = host
+            for height in range(12, 30):
+                for width in range(20, 61):
+                    where = f"{host} {width}x{height}"
+                    line1, drawn, _ = drawn_with(two_h, width, height)
+                    if "j5" in drawn:
+                        self.assertIn("2 h ago", line1, f"{where}: j5 drawn, line 1 younger")
+                    elif "j3" in drawn:
+                        self.assertIn("1 h ago", line1, where)
+                    young = drawn_with({}, width, height)[1]
+                    with_1h = drawn_with({"j3": one_h}, width, height)[1]
+                    if "j5" in drawn and "j5" not in young:
+                        shorter += 1
+                    if "j5" in with_1h and "j5" not in young:
+                        # 10 h ago is 8 cells again: j5 goes out of sight,
+                        # the age stays its, the view does not move, and j5
+                        # is asked, its answer past the TTL.
+                        line1, drawn, w = drawn_with(ten_h, width, height)
+                        self.assertIn("10 h ago", line1, where)
+                        self.assertNotIn("j5", drawn, where)
+                        self.assertEqual(drawn[0], with_1h[0], f"{where}: the first row in sight is the same")
+                        self.assertTrue(w.asks[("alice", "j5")].out, f"{where}: j5 asked")
+                        longer += 1
+        self.assertGreater(shorter, 0, "the case: j5 drawn only with the 7-cell age")
+        self.assertGreater(longer, 0, "the case: j5 hidden again by the 8-cell 10 h ago")
+
     def test_a_hidden_row_that_set_no_age_is_not_asked(self):
         # j4's old reading, in sight in both layouts, sets the age and hides
         # j5; j5 has never been asked and set nothing, so it waits until it

@@ -1228,27 +1228,42 @@ def agent_screen(agent_nav: AgentNav, view: View, placements, store: Store, samp
                                                   agent_nav.keys(), width, height)
         return lines
 
-    lines = draw(st)
     # Which rows are in sight is known only once laid out, and the status
     # line is drawn with the layout (spec C1, revised j329): when a reading
-    # in sight is older than every section, the screen is laid out again
-    # with its age. The body is the same, but the room need not be: on a
-    # narrow pane the older age's longer title can move the host below it
-    # and take the last row out of sight (#87 r2 F5). That case has no
-    # fixed point (the younger age's shorter title shows the row again), and
+    # in sight is older than the age drawn, the screen is laid out again
+    # with that reading's age, until a layout draws no reading older than
+    # its own age. The body is the same, but the room need not be: an older
+    # age can be longer in cells (`10 min ago` beside `10 s ago`), and on a
+    # narrow pane its title then takes a line and the last row out of sight
+    # (#87 r2 F5), or shorter (`1 h ago`), and its title then gives a line
+    # and draws a row the layout before did not, whose reading counts too
+    # (#89 r3 F8, C1 "a row drawn with the counted age counts too"). The
+    # age only grows older, so this ends. A row hidden by a longer age has
+    # no fixed point (the younger age's shorter title shows it again), and
     # the older age is kept: it claims less than is known, where the
     # younger one would name an age younger than a value the pane can show.
-    # The rows whose readings make the age older than the sections' are
+    # The rows whose readings made the age older than the sections' are
     # asked as well as the rows drawn (ask_shown), so a reading that sets
-    # the age from a row the second layout hides is still refreshed: once
+    # the age from a row a later layout hides is still refreshed: once
     # fresh it no longer lengthens the title, and the next frame finds the
-    # fixed point (#87 r3 F5). Only those rows: one the first layout showed
-    # with no such reading set nothing, and is asked only once in sight
-    # (#87 r4 F7; C1 asks for the rows in sight).
-    in_sight = asked_jobs(a.sections.get("jobs"), [agent_nav.rows[i][1] for i in agent_nav.drawn()])
-    agent_nav.counted = [job for job in in_sight if vr.with_readings(st, [reads.get(job)]) is not st]
-    counted = vr.with_readings(st, [reads.get(job) for job in in_sight])
-    return lines if counted is st else draw(counted)
+    # fixed point (#87 r3 F5). Only those rows: one a layout showed with no
+    # such reading set nothing, and is asked only once in sight (#87 r4 F7;
+    # C1 asks for the rows in sight).
+    jobs_rec = a.sections.get("jobs")
+    cur = st
+    lines = draw(cur)
+    counted_rows: list[str] = []
+    while True:
+        in_sight = asked_jobs(jobs_rec, [agent_nav.rows[i][1] for i in agent_nav.drawn()])
+        counted_rows += [job for job in in_sight if job not in counted_rows
+                         and vr.with_readings(st, [reads.get(job)]) is not st]
+        older = vr.with_readings(cur, [reads.get(job) for job in in_sight])
+        if older is cur:
+            break
+        cur = older
+        lines = draw(cur)
+    agent_nav.counted = counted_rows
+    return lines
 
 
 def ask_shown(agent_nav: AgentNav, view: View, store: Store, worktrees: Worktrees, focused: bool | None) -> None:
