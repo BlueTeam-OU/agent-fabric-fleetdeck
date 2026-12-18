@@ -673,12 +673,17 @@ class Painter:
         height, width = self.screen.getmaxyx()
         for y, line in enumerate(lines[:height]):
             x = 0
-            # The bottom-right cell cannot be written without scrolling.
-            for part, style in vr.fit_line(line, width - (1 if y == height - 1 else 0)):
+            # The last row gets every cell: a footer is sized to the pane's
+            # width (spec section 8), and one cell less cut `? keys` to
+            # `? ke…` wherever the footer filled the row (#93 r1 F1). curses
+            # writes the bottom-right cell without scrolling (ncurses turns
+            # autowrap off around it, checked in a pty) and then raises,
+            # since the cursor cannot move past it; the text is on screen.
+            for part, style in vr.fit_line(line, width):
                 try:
                     self.screen.addstr(y, x, part, self.attrs.get(style, 0))
                 except (self.curses.error, UnicodeEncodeError):
-                    pass   # a cell the terminal cannot take stays blank, never a crash
+                    pass   # the corner's raise, or a cell the terminal cannot take: never a crash
                 x += vr.cells(part)
         self.screen.refresh()
 

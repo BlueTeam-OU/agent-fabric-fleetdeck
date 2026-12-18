@@ -1877,5 +1877,51 @@ class ExitOnSignals(unittest.TestCase):
                 self.assertTrue(os.path.exists(mark), f"finally did not run on {sig}")
 
 
+
+class PainterLastRow(unittest.TestCase):
+    """#93 r1 F1: the live painter gives the footer's row every cell, so a
+    footer that fills the pane keeps `? keys` whole, as a snapshot does."""
+
+    def paint(self, lines, height, width):
+        class Screen:
+            def __init__(self):
+                self.rows = {}
+
+            def erase(self):
+                pass
+
+            def refresh(self):
+                pass
+
+            def getmaxyx(self):
+                return height, width
+
+            def addstr(self, y, x, text, attr=0):
+                self.rows[y] = self.rows.get(y, "") + text
+                if y == height - 1 and x + fv.vr.cells(text) >= width:
+                    raise FakeCurses.error("the corner")   # as curses does
+
+        class FakeCurses:
+            class error(Exception):
+                pass
+            A_NORMAL = A_DIM = A_BOLD = A_REVERSE = 0
+
+            @staticmethod
+            def has_colors():
+                return False
+
+        screen = Screen()
+        fv.Painter(FakeCurses, screen).paint(lines)
+        return screen.rows
+
+    def test_a_footer_that_fills_the_last_row_is_drawn_whole(self):
+        for key, in_tab, width in (("prefix+t", True, 40), ("prefix+t", True, 24), ("prefix+t", False, 33)):
+            with self.subTest(in_tab=in_tab, width=width):
+                footer = fv.vr.footer_text(fv.vr.job_shell_keys(key, in_tab), width)
+                self.assertEqual(fv.vr.cells(footer), width)
+                rows = self.paint([[("body", fv.vr.NORMAL)], [(footer, fv.vr.DIM)]], 2, width)
+                self.assertEqual(rows[1], footer)
+
+
 if __name__ == "__main__":
     unittest.main()
