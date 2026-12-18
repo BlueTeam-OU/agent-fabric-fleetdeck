@@ -977,7 +977,7 @@ class AgentNav:
         level.scroll = move(level.scroll, ev, page, 1 << 16)
         return None
 
-    def keys(self) -> str:
+    def keys(self) -> vr.Footer:
         if self.depth and self.shell_key:
             return vr.job_shell_keys(self.shell_key, self.context == IN_TAB)
         if self.depth:

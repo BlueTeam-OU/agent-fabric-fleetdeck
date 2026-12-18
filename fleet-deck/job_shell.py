@@ -240,11 +240,12 @@ def _parse(raw: bytes) -> Selection:
 NO_FILE = "no-file"
 UNREADABLE = "unreadable"
 NO_VIEW = "no-view"
+# The login is no longer placed, checked before any jobs read: told apart
+# from NOT_LISTED (a job gone from the open list) because the remedy differs
+# (the board, not the agent view).
+NOT_PLACED = "not-placed"
 NOT_READ = "not-read"
 NOT_LISTED = "not-listed"
-# The login is no longer placed: told apart from NOT_LISTED (a job gone from
-# the open list) because the remedy differs (the board, not the agent view).
-NOT_PLACED = "not-placed"
 SPLIT_FAILED = "split-failed"
 OPENED = "opened"
 
@@ -482,7 +483,7 @@ def held_line(account: str, status: int | None) -> str:
     a shell moveto entered can also end with 127."""
     if status is None:
         return HELD_BARE
-    return f"{MOVETO} {account} ended with status {status}; {HELD_BARE}"
+    return f"{MOVETO} {vr.clean(account)} ended with status {status}; {HELD_BARE}"
 
 
 def pane_main(env: dict[str, str], out=None, inp=None,

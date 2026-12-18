@@ -14,7 +14,7 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from view_render import (HELP, Footer, make_footer, footer_text, BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QUIT_HELP, REFETCH_HELP, SCROLL_HELP,
+from view_render import (HELP, Footer, make_footer, footer_text, BOLD, DIM, FAILED, NONE, NORMAL, NOT_READ, QUIT_HELP, REFETCH_HELP, SCROLL_HELP,
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
