@@ -93,8 +93,8 @@ def job_shell_keys(key: str, in_tab: bool) -> str:
 
 
 def shell_help(key: str) -> tuple[str, str]:
-    # Proposed words: the wording is language-culture's (spec section 6).
-    return (key, "the account's shell in a new pane, this job's worktree path above it")
+    # K1: spec section 6 "The words" (j324); 50 cells, whole at 80 columns.
+    return (key, "open the shell of this job's account in a new pane")
 JOB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, QUIT_HELP, SELF_HELP)
 JOB_TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, HARNESS_HELP,
                 ("q", "nothing here: the pane cannot close itself"), SELF_HELP)
