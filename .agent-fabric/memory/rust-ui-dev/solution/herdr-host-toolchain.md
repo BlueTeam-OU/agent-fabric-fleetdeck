@@ -5,7 +5,7 @@ topic: "herdr-host-toolchain"
 description: "What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts"
 tier: 2
 knowledge_scope: full
-distilled_at: "2026-12-07"
+distilled_at: "2026-12-14"
 origin:
   - agent: "rust-ui-dev-01"
     host: "develop-qzapp"
@@ -18,6 +18,7 @@ origin:
 derived_from:
   - 3e02d29b970bf3c8
   - 8772d0374830d478
+  - 913fec1ff551951c
   - d0740a7f949183e9
 ---
 
@@ -38,7 +39,7 @@ rustup (~/.cargo/bin, not on the default PATH: prefix PATH=$HOME/.cargo/bin). `j
   `GIT_CONFIG_GLOBAL=/dev/null`.
 - **Host flakes on the unchanged base.** `server_survives_hangup_and_logs_why_it_stops` fails
   about 3 runs in 5 here even on the unchanged base. `observer_write_timeout_resets_when_sending_makes_progress`
-  and `foreground_job_detects_shell_running_command` flake only under full parallel load.
+  and `foreground_job_detects_shell_running_command` flake only under full parallel load. Also under full load (j367, 2026-12-07, each passed alone, a different set per run): `agent_start_stops_retrying_when_the_pane_shell_stays_busy`, `server_stop_then_restart_restores_pane_history`, `live_handoff_preserves_keyboard_protocol_for_client_input`. Run the suite with the pane's HERDR_*/AGENT_FABRIC_FLEETDECK env unset and `--no-fail-fast`, then rerun failures alone with `-E 'test(..)'`.
 - **Socket paths must be short.** Smoke tests need sockets under /run/user/<uid>/…, because the
   scratchpad path exceeds the Unix socket path limit.
 - **Clipboard smoke runs on a private X server.** Use `Xvfb :87` (DISPLAY=:87), never the

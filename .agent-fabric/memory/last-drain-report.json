@@ -12,110 +12,63 @@
       "replaced_key": "77194c3e744aff9e",
       "slice": ".agent-fabric/memory/rust-ui-dev/solution/herdr-pane-focus-reporting.md",
       "stamp": "2026-10-18"
+    },
+    {
+      "agent": "rust-ui-dev-02",
+      "applied_key": "cf7f9ab10c20c55e",
+      "heading": "Why FleetDeck put a new account's tab in workspace New; herdr can move a tab to another workspace since 666fcb8d",
+      "host": "develop-qzapp",
+      "memory": "deck-unbound-role-new-workspace",
+      "replaced": "Why FleetDeck put a new account's tab in workspace New, and why herdr cannot move it afterwards",
+      "replaced_key": "8574e87692c170ab",
+      "slice": ".agent-fabric/memory/rust-ui-dev/solution/deck-unbound-role-new-workspace.md",
+      "stamp": "2026-12-14"
     }
   ],
   "assembled_without_hygiene": [],
   "clipped_descriptions": [],
   "collision_decisions": [
     {
-      "agent": "user",
+      "agent": "rust-ui-dev-01",
       "decision": "supersede",
-      "key": "fabric-coordinator/workflow:deck-build-distribution-is-owners-command#how a merged herdr fleet-deck change reaches the operator deck: ff the shared checkout and run its fleet-deck/install, the owner's command from a terminal",
-      "observed_at": "2026-12-05",
-      "rule": "same-agent"
-    },
-    {
-      "agent": "rust-ui-dev-02",
-      "decision": "supersede",
-      "key": "rust-ui-dev/threads:focus-on-1004-j20#j20 — the server answers a pane's DECSET 1004 with its viewers' real focus; merged as #38; limit accepted; deployed and read back 2026-10-16",
-      "observed_at": "2026-10-16",
+      "key": "rust-ui-dev/workflow:fabric-review-next-chain#fabric-review next: feed it the previous round's generated request json, not the original yaml, or the round number and range go wrong",
+      "observed_at": "2026-12-07",
       "rule": "same-agent"
     },
     {
       "agent": "rust-ui-dev-01",
       "decision": "supersede",
-      "key": "rust-ui-dev/solution:fleetdeck-ci-warnings-j207#FleetDeck CI warnings (j207, 2026-11-04): build.rs contributor-policy cargo:warning removed in #62; keep it out on upstream sync; rerun by the head's run id",
-      "observed_at": "2026-11-04",
+      "key": "rust-ui-dev/workflow:fleetdeck-arm-minimum-one#agent-fabric-fleetdeck arms at 1 work commit once the review gate passes; read the dry-run's count rule, not the fleet default of 8; the post-review hook trips on combined calls",
+      "observed_at": "2026-12-07",
+      "rule": "same-agent"
+    },
+    {
+      "agent": "rust-ui-dev-01",
+      "decision": "supersede",
+      "key": "rust-ui-dev/solution:herdr-host-toolchain#What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts",
+      "observed_at": "2026-10-07",
       "rule": "same-agent"
     }
   ],
   "dropped_collisions": [],
   "files": [
     ".agent-fabric/memory/rust-ui-dev/INDEX.md",
+    ".agent-fabric/memory/ux-designer/INDEX.md",
     ".agent-fabric/memory/python-dev/INDEX.md",
-    ".agent-fabric/memory/rust-ui-dev/rationale/deck-no-typing-into-sessions.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/deck-blocked-alert-j23.md",
     ".agent-fabric/memory/rust-ui-dev/solution/deck-unbound-role-new-workspace.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fake-herdr-rearms.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleet-deck-snapshot.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fork-renamed-fleetdeck.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-pane-agent-link.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/moveto-wait-prompt-stays.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/plugin-pane-label-is-title.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/ssh-pane-endpoint-match.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/ssh-pane-unlinked-fallback.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/deck-jobs-working-delivered-j22.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/deck-pane-tabs-j18.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/focus-on-1004-j20.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/tab-rows-config-j21.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/threads-carried-2026-10-12.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/codex-review-gateway.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/commit-only-on-green.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/deck-delivery-read-back.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/diagnosis-evidence-before-cause.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/fork-build-zig.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/fork-ci-traps.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/fork-local-test-traps.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/mutation-restore-mtime.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/relayed-visual-spec-confirm.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/upstream-remote-gh-default.md",
-    ".agent-fabric/memory/shared/intersection-fleet-deck-attention-seam.md",
-    "operator/memory/domains/rust-ui-dev/domain/sigstop-is-asynchronous.md",
-    "operator/memory/domains/rust-ui-dev/domain/slint-zero-timers-no-order.md",
-    "operator/memory/domains/rust-ui-dev/domain/vuln-ignore-entries-checked.md",
-    ".agent-fabric/memory/rust-ui-dev/rationale/fleetdeck-linux-only-keeps-platform-code.md",
-    ".agent-fabric/memory/rust-ui-dev/rationale/rationale-carried-2026-10-10.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/attach-pane-scroll-bar.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-accounts-from-placement.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-agent-signs-not-lists.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-attach-facts.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-ci-cache-budget.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-ci-warnings-j207.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-deck-cost-numbers.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-focus-code-map.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-identity.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-stream-close-race.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-upstream-sync-j356.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/harness-server-stale-binary.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-agent-row-display.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-fork-baseline.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-fork-ci-platforms.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-fork-prefix-ctrl6.md",
+    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-narrow-title-engine.md",
+    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-view-clock-pinned.md",
     ".agent-fabric/memory/rust-ui-dev/solution/herdr-host-toolchain.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-restart-loses-moveto-agents.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-restore-drops-plugin-panes.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/herdr-sound-paths.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/j180-account-list-cadence.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/j362-deck-moved-tab.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/moveto-sudo-own-pty.md",
-    ".agent-fabric/memory/rust-ui-dev/solution/zbus-fd-cloexec-window.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/j167-fleetdeck-focus-baseline.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/j188-deck-tabs-setting.md",
-    ".agent-fabric/memory/rust-ui-dev/threads/j192-modifier-drag-selection.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/agent-survived-kill-check.md",
+    ".agent-fabric/memory/rust-ui-dev/solution/j368-fleet-deck-ux-plan.md",
     ".agent-fabric/memory/rust-ui-dev/workflow/fabric-review-next-chain.md",
     ".agent-fabric/memory/rust-ui-dev/workflow/fleetdeck-arm-minimum-one.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/pr-status-needs-gate-counts.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/review-submitted-at-order.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/review-tools-bound-to-clone.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/shell-client-live-mouse-check.md",
-    ".agent-fabric/memory/rust-ui-dev/workflow/workflow-carried-2026-10-10.md"
+    ".agent-fabric/memory/rust-ui-dev/workflow/fleetdeck-pr-title-conventional.md"
   ],
-  "files_written": 69,
+  "files_written": 11,
   "harvest": {
     "host": "develop-qzapp",
-    "in_scope": 45,
-    "next_watermark": 1796576544269,
+    "in_scope": 50,
+    "next_watermark": 1797260866231,
     "provisional_agent": 0,
     "reflection": 0,
     "since_watermark": 0,
@@ -123,14 +76,24 @@
       "feedback-act-without-asking.md",
       "fleet-hold-2026-10-28.md",
       "herdr-start-notes.md",
-      "memory-files-by-project.md"
+      "memory-files-by-project.md",
+      "review-range-is-merge-base.md"
     ]
   },
   "harvest_sources": {
+    "operator-fabric-h2@fabric-h2": {
+      "host": "fabric-h2",
+      "in_scope": 1,
+      "next_watermark": 1797091560514,
+      "provisional_agent": 0,
+      "reflection": 0,
+      "since_watermark": 0,
+      "skipped_no_roles_class": []
+    },
     "rust-ui-dev-01@develop-qzapp": {
       "host": "develop-qzapp",
-      "in_scope": 45,
-      "next_watermark": 1796576544269,
+      "in_scope": 50,
+      "next_watermark": 1797260866231,
       "provisional_agent": 0,
       "reflection": 0,
       "since_watermark": 0,
@@ -138,13 +101,14 @@
         "feedback-act-without-asking.md",
         "fleet-hold-2026-10-28.md",
         "herdr-start-notes.md",
-        "memory-files-by-project.md"
+        "memory-files-by-project.md",
+        "review-range-is-merge-base.md"
       ]
     },
     "rust-ui-dev-02@develop-qzapp": {
       "host": "develop-qzapp",
       "in_scope": 27,
-      "next_watermark": 1792322443004,
+      "next_watermark": 1796663153052,
       "provisional_agent": 0,
       "reflection": 3,
       "since_watermark": 0,
@@ -158,9 +122,20 @@
       "reflection": 0,
       "since_watermark": 0,
       "skipped_no_roles_class": []
+    },
+    "ux-designer-01@develop-qzapp": {
+      "host": "develop-qzapp",
+      "in_scope": 1,
+      "next_watermark": 1797269050771,
+      "provisional_agent": 0,
+      "reflection": 0,
+      "since_watermark": 0,
+      "skipped_no_roles_class": []
     }
   },
-  "held_back": [],
+  "held_back": [
+    "ux-designer/threads:j268-fleet-deck-ux-spec"
+  ],
   "hygiene_problems": [],
   "memory_helpful": {},
   "memory_marks": {},
@@ -175,11 +150,25 @@
   "project": "agent-fabric-fleetdeck",
   "redactions": [],
   "reharvested_replaced": [
-    "rust-ui-dev/threads:focus-on-1004-j20#j20 — the server answers a pane's DECSET 1004 with its viewers' real focus; merged as #38; limit accepted; deployed and read back 2026-10-16: memory 'focus-on-1004-j20' (rust-ui-dev-02@develop-qzapp) carries other text than the section \"j20 — the server answers a pane's DECSET 1004 with its viewers' real focus; merged as #38; limit accepted; deployed and read back 2026-10-16\" a correction replaced (claim key b4df9c4388f73f75, replaced 974f5d92e4f70f2f); written",
-    "rust-ui-dev/solution:herdr-host-toolchain#What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts: memory 'herdr-host-toolchain' (rust-ui-dev-01@develop-qzapp) carries other text than the section 'What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts' a correction replaced (claim key 46ce4afaddccb5de, replaced 5637f7c93f03b76a); not written (the slice already holds this text)",
+    "fabric-coordinator/workflow:deck-build-distribution-is-owners-command#how a merged herdr fleet-deck change reaches the operator deck: ff the shared checkout and run its fleet-deck/install, the owner's command from a terminal: memory 'deck-build-distribution-is-owners-command' (user@develop-qzapp) carries other text than the section \"how a merged herdr fleet-deck change reaches the operator deck: ff the shared checkout and run its fleet-deck/install, the owner's command from a terminal\" a correction replaced (claim key 0cf537c65e5e66c0, replaced 1534fdecaafda588); not written (the slice already holds this text)",
+    "rust-ui-dev/threads:focus-on-1004-j20#j20 — the server answers a pane's DECSET 1004 with its viewers' real focus; merged as #38; limit accepted; deployed and read back 2026-10-16: memory 'focus-on-1004-j20' (rust-ui-dev-02@develop-qzapp) carries other text than the section \"j20 — the server answers a pane's DECSET 1004 with its viewers' real focus; merged as #38; limit accepted; deployed and read back 2026-10-16\" a correction replaced (claim key b4df9c4388f73f75, replaced 974f5d92e4f70f2f, edc1ff41f75d235d); not written (the slice already holds this text)",
+    "rust-ui-dev/solution:fleetdeck-ci-warnings-j207#FleetDeck CI warnings (j207, 2026-11-04): build.rs contributor-policy cargo:warning removed in #62; keep it out on upstream sync; rerun by the head's run id: memory 'fleetdeck-ci-warnings-j207' (rust-ui-dev-01@develop-qzapp) carries other text than the section \"FleetDeck CI warnings (j207, 2026-11-04): build.rs contributor-policy cargo:warning removed in #62; keep it out on upstream sync; rerun by the head's run id\" a correction replaced (claim key 0d1d563ff6e26aa9, replaced 855c7fdcd874c83e); not written (the slice already holds this text)",
+    "rust-ui-dev/solution:herdr-host-toolchain#What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts: memory 'herdr-host-toolchain' (rust-ui-dev-01@develop-qzapp) carries other text than the section 'What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts' a correction replaced (claim key 476247359ca8d395, replaced 5637f7c93f03b76a); written",
     "rust-ui-dev/solution:zbus-fd-cloexec-window#zbus 6.0 receives SCM_RIGHTS fds without MSG_CMSG_CLOEXEC; the returned OwnedFd is a CLOEXEC dup, so only a fork during the call leaks the logind lock: memory 'zbus-fd-cloexec-window' (rust-ui-dev-01@develop-qzapp) carries other text than the section 'zbus 6.0 receives SCM_RIGHTS fds without MSG_CMSG_CLOEXEC; the returned OwnedFd is a CLOEXEC dup, so only a fork during the call leaks the logind lock' a correction replaced (claim key 34ab7b92835ea149, replaced b3cd48bbd47d0c5b); not written (the slice already holds this text)"
   ],
   "rehomed": [
+    {
+      "class": "workflow",
+      "from_project": "agent-fabric-fleetdeck",
+      "role": "fabric-coordinator",
+      "slice": "fabric-coordinator/workflow:fleetdeck-push-over-ssh",
+      "source": [
+        "operator-fabric-h2@fabric-h2"
+      ],
+      "title": "Pushing from an agent-fabric-fleetdeck job worktree on fabric-h2 fails over HTTPS origin; push to the SSH URL instead",
+      "to_project": "agent-fabric",
+      "topic": "fleetdeck-push-over-ssh"
+    },
     {
       "class": "workflow",
       "from_project": "agent-fabric-fleetdeck",
@@ -313,20 +302,7 @@
       "topic": "taxonomy-id-rename-alias"
     }
   ],
-  "rehomed_files": [
-    ".agent-fabric/memory/fabric-coordinator/solution/deck-boot-summary-not-in-deck-log.md",
-    ".agent-fabric/memory/fabric-coordinator/solution/deck-state-lags-control-plane.md",
-    ".agent-fabric/memory/fabric-coordinator/solution/harness-pane-enter-lost-at-start.md",
-    ".agent-fabric/memory/fabric-coordinator/solution/remote-sshd-applied-check.md",
-    ".agent-fabric/memory/fabric-coordinator/solution/taxonomy-id-rename-alias.md",
-    ".agent-fabric/memory/fabric-coordinator/workflow/arm-refused-ruleset-lacks-fabric-armed.md",
-    ".agent-fabric/memory/fabric-coordinator/workflow/deck-build-distribution-is-owners-command.md",
-    ".agent-fabric/memory/fabric-coordinator/workflow/deck-live-readback-recipe.md",
-    ".agent-fabric/memory/fabric-coordinator/workflow/drain-half-delete-rehomed-copies.md",
-    ".agent-fabric/memory/fabric-coordinator/workflow/fleetdeck-pr-title-conventional.md",
-    ".agent-fabric/memory/fabric-coordinator/workflow/review-next-needs-card-base.md",
-    ".agent-fabric/memory/fabric-coordinator/INDEX.md"
-  ],
+  "rehomed_files": [],
   "rejected_hygiene": [],
   "replaced_sections": [
     {
@@ -353,6 +329,26 @@
       "heading": "FleetDeck CI warnings (j207, 2026-11-04): build.rs contributor-policy cargo:warning removed in #62; keep it out on upstream sync; rerun by the head's run id",
       "home": ".agent-fabric/memory/rust-ui-dev/solution",
       "key": "855c7fdcd874c83e"
+    },
+    {
+      "heading": "Why FleetDeck put a new account's tab in workspace New, and why herdr cannot move it afterwards",
+      "home": ".agent-fabric/memory/rust-ui-dev/solution",
+      "key": "8574e87692c170ab"
+    },
+    {
+      "heading": "What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts",
+      "home": ".agent-fabric/memory/rust-ui-dev/solution",
+      "key": "46ce4afaddccb5de"
+    },
+    {
+      "heading": "fabric-review next: feed it the previous round's generated request json, not the original yaml, or the round number and range go wrong",
+      "home": ".agent-fabric/memory/rust-ui-dev/workflow",
+      "key": "fd656f06ffb93d9b"
+    },
+    {
+      "heading": "agent-fabric-fleetdeck arms at 1 work commit once the review gate passes; read the dry-run's count rule, not the fleet default of 8; the post-review hook trips on combined calls",
+      "home": ".agent-fabric/memory/rust-ui-dev/workflow",
+      "key": "10e3411648c6cb99"
     }
   ],
   "retired_copies": [],
@@ -362,224 +358,217 @@
     "aged": [
       {
         "class": "solution",
-        "days": 36,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/attach-pane-scroll-bar.md#Why a deck pane running `terminal attach` (moveto --attach) had no scroll bar, how j189 / PR #57 restores it, and how to check it live",
         "observed": "2026-11-01"
       },
       {
         "class": "solution",
-        "days": 51,
+        "days": 58,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/deck-blocked-alert-j23.md#Why a deck tab stays red after a permission prompt is answered, and where the blocked alert is (not) suppressed",
         "observed": "2026-10-17"
       },
       {
         "class": "solution",
-        "days": 57,
-        "horizon_days": 30,
-        "key": ".agent-fabric/memory/rust-ui-dev/solution/deck-unbound-role-new-workspace.md#Why FleetDeck put a new account's tab in workspace New, and why herdr cannot move it afterwards",
-        "observed": "2026-10-11"
-      },
-      {
-        "class": "solution",
-        "days": 55,
+        "days": 62,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fake-herdr-rearms.md#fleet-deck FakeHerdr — a pane re-arms \"moveto --wait\" one settle after any run; assert a restore's decision by the runs since, not by counts",
         "observed": "2026-10-13"
       },
       {
         "class": "solution",
-        "days": 54,
+        "days": 61,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleet-deck-snapshot.md#How an agent reads Fleet Deck's views as text (fleet-deck snapshot), and why a non-operator login sees ? in half the board",
         "observed": "2026-10-14"
       },
       {
         "class": "solution",
-        "days": 38,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-agent-signs-not-lists.md#How FleetDeck decides an ssh-agent holds the deck key (signature, not listing), and why the desktop keyring proxy never counts",
         "observed": "2026-10-30"
       },
       {
         "class": "solution",
-        "days": 34,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-attach-facts.md#Measured facts about FleetDeck's terminal attach, the nested guard, headless servers and the deck's typing lock, from j167 part 2",
         "observed": "2026-11-03"
       },
       {
         "class": "solution",
-        "days": 50,
+        "days": 57,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-ci-cache-budget.md#FleetDeck CI's 10 GB Actions cache — which keys churn, why debian saves were slow, how to measure a cache's worth",
         "observed": "2026-10-18"
       },
       {
         "class": "solution",
-        "days": 33,
+        "days": 40,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-ci-warnings-j207.md#FleetDeck CI warnings (j207, 2026-11-04): build.rs contributor-policy cargo:warning removed in #62; keep it out on upstream sync; rerun by the head's run id",
         "observed": "2026-11-04"
       },
       {
         "class": "solution",
-        "days": 34,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-deck-cost-numbers.md#What the FleetDeck deck cost before and after j167's focus-only panes, and how to measure it on this host (what auto mode refuses)",
         "observed": "2026-11-03"
       },
       {
         "class": "solution",
-        "days": 34,
+        "days": 41,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-focus-code-map.md#Where the FleetDeck deck's focus rule lives (panes, focus signals, hang-up, views) and the design j167 chose for focus-only tabs and the per-account harness server",
         "observed": "2026-11-03"
       },
       {
         "class": "solution",
-        "days": 58,
+        "days": 65,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-identity.md#The herdr fork is Agent Fabric FleetDeck (agent-fabric-fleetdeck) from 0.10.0: what was renamed, what kept HERDR_* on purpose, the foreign-pane rule, and the release guards against Herdr's tags",
         "observed": "2026-10-10"
       },
       {
         "class": "solution",
-        "days": 36,
+        "days": 43,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-stream-close-race.md#j191 / PR #59: why a fleet-deck stub stream outlived its test; close() vs Popen in a daemon thread; tests sweep processes by STUB_DIR in /proc environ",
         "observed": "2026-11-01"
       },
       {
         "class": "solution",
-        "days": 57,
+        "days": 64,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/fork-renamed-fleetdeck.md#The herdr fork repository is BlueTeam-OU/agent-fabric-fleetdeck (renamed 2026-10-11); when to switch origin",
         "observed": "2026-10-11"
       },
       {
         "class": "solution",
-        "days": 33,
+        "days": 40,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/harness-server-stale-binary.md#A fleetdeck fix that is merged and installed is still missing on the deck: the account's harness server predates it (exe '(deleted)'); check the start time before you write code",
         "observed": "2026-11-04"
       },
       {
         "class": "solution",
-        "days": 60,
+        "days": 67,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-agent-row-display.md#what a person actually reads in herdr's agent sidebar for a reported pane, and the report-metadata rules that bite",
         "observed": "2026-10-08"
       },
       {
         "class": "solution",
-        "days": 58,
+        "days": 65,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-fork-baseline.md#Where the herdr fork began: upstream 3d9d2b18 (master 2026-10-06, version 0.9.3 = v0.9.3 + 46 unreleased commits); Herdr stable tags are side commits, never ancestors of master",
         "observed": "2026-10-10"
       },
       {
         "class": "solution",
-        "days": 57,
+        "days": 64,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-fork-ci-platforms.md#The herdr fork's CI first ran macOS and Windows on PR #14 (2026-10-11): what broke, why Linux can't see it, and which local cross-checks do not work on develop-qzapp",
         "observed": "2026-10-11"
       },
       {
         "class": "solution",
-        "days": 58,
+        "days": 65,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-fork-prefix-ctrl6.md#Why the herdr fork's prefix is ctrl+6, what herdr still takes from a pane, and how fleet-deck runs the deck detached",
         "observed": "2026-10-10"
       },
       {
         "class": "solution",
-        "days": 61,
+        "days": 68,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-host-toolchain.md#What building and checking the herdr fork needs on develop-qzapp beyond cargo, and which test failures are host artefacts",
         "observed": "2026-10-07"
       },
       {
         "class": "solution",
-        "days": 55,
+        "days": 62,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-pane-agent-link.md#How herdr gives panes SSH_AUTH_SOCK, why panes ask for the fabric_deck passphrase, and why a registration must not live in the deck controller",
         "observed": "2026-10-13"
       },
       {
         "class": "solution",
-        "days": 52,
+        "days": 59,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-pane-focus-reporting.md#What a herdr pane learns about its own focus (DECSET 1004): every change, plus an answer to each set from its viewers' real focus (FleetDeck #38); an older server reports changes only",
         "observed": "2026-10-16"
       },
       {
         "class": "solution",
-        "days": 61,
+        "days": 68,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-restart-loses-moveto-agents.md#What a herdr server stop/restart keeps for moveto agent tabs, measured; consequences for fabric-deck and piece 2",
         "observed": "2026-10-07"
       },
       {
         "class": "solution",
-        "days": 59,
+        "days": 66,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-restore-drops-plugin-panes.md#A herdr session restore keeps a plugin tab's label but runs a shell in place of the plugin's program; judge a tab by its process, not its label",
         "observed": "2026-10-09"
       },
       {
         "class": "solution",
-        "days": 59,
+        "days": 66,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/herdr-sound-paths.md#Where herdr decides and plays agent sounds (server vs client, shell vs attach), and how the fork's per-transition sounds hook in",
         "observed": "2026-10-09"
       },
       {
         "class": "solution",
-        "days": 38,
+        "days": 45,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/j180-account-list-cadence.md#j180 FleetDeck: moveto --list read every 60 s (ACCOUNT_LIST_REFRESH_S), map stays 10 s; PR #52; unbound-account retries had kept the list at 10 s",
         "observed": "2026-10-30"
       },
       {
         "class": "solution",
-        "days": 60,
+        "days": 67,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/moveto-sudo-own-pty.md#why herdr process-info on a moveto pane never shows claude — sudo use_pty puts the account on its own pty",
         "observed": "2026-10-08"
       },
       {
         "class": "solution",
-        "days": 55,
+        "days": 62,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/moveto-wait-prompt-stays.md#After Enter, moveto --wait's prompt stays the pane's last line during the silent refresh — never read \"prompt visible\" as \"moveto ended\"",
         "observed": "2026-10-13"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 60,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/plugin-pane-label-is-title.md#FleetDeck labels a plugin pane with its manifest title and lists an overlay in its tab — a title equal to a deck role label is read as the deck's pane",
         "observed": "2026-10-15"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 60,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/ssh-pane-endpoint-match.md#How the deck links an ssh harness pane to its session (ssh_client vs the pane's own socket), and why an agent login cannot run the live check",
         "observed": "2026-10-15"
       },
       {
         "class": "solution",
-        "days": 53,
+        "days": 60,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/ssh-pane-unlinked-fallback.md#Why an ssh harness pane with no ssh_client link still reads RUNNING: the sole-pane fallback (j19, PR #35) and its refusals",
         "observed": "2026-10-15"
       },
       {
         "class": "solution",
-        "days": 50,
+        "days": 57,
         "horizon_days": 30,
         "key": ".agent-fabric/memory/rust-ui-dev/solution/zbus-fd-cloexec-window.md#zbus 6.0 receives SCM_RIGHTS fds without MSG_CMSG_CLOEXEC; the returned OwnedFd is a CLOEXEC dup, so only a fork during the call leaks the logind lock",
         "observed": "2026-10-18"
@@ -590,7 +579,8 @@
     "unread_from": "2027-02-01"
   },
   "roles": [
-    "rust-ui-dev"
+    "rust-ui-dev",
+    "ux-designer"
   ],
   "section_writers": {
     ".agent-fabric/memory/rust-ui-dev/rationale/deck-no-typing-into-sessions.md#Why the Fleet Deck flags an agent with no inbox watch on the board instead of typing a re-arm prompt into its session": {
@@ -618,10 +608,10 @@
       "host": "develop-qzapp",
       "observed": "2026-10-17"
     },
-    ".agent-fabric/memory/rust-ui-dev/solution/deck-unbound-role-new-workspace.md#Why FleetDeck put a new account's tab in workspace New, and why herdr cannot move it afterwards": {
+    ".agent-fabric/memory/rust-ui-dev/solution/deck-unbound-role-new-workspace.md#Why FleetDeck put a new account's tab in workspace New; herdr can move a tab to another workspace since 666fcb8d": {
       "agent": "rust-ui-dev-02",
       "host": "develop-qzapp",
-      "observed": "2026-10-11"
+      "observed": "2026-12-07"
     },
     ".agent-fabric/memory/rust-ui-dev/solution/fake-herdr-rearms.md#fleet-deck FakeHerdr — a pane re-arms \"moveto --wait\" one settle after any run; assert a restore's decision by the runs since, not by counts": {
       "agent": "rust-ui-dev-02",
@@ -673,6 +663,11 @@
       "host": "develop-qzapp",
       "observed": "2026-10-10"
     },
+    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-narrow-title-engine.md#FleetDeck narrow title lines (j371, PR #76): Step/ordered_line_one/leading_steps in view_render.py, where-piece flow, banner count/short-pane placement; how to check widths": {
+      "agent": "rust-ui-dev-01",
+      "host": "develop-qzapp",
+      "observed": "2026-12-07"
+    },
     ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-stream-close-race.md#j191 / PR #59: why a fleet-deck stub stream outlived its test; close() vs Popen in a daemon thread; tests sweep processes by STUB_DIR in /proc environ": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
@@ -682,6 +677,11 @@
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-12-05"
+    },
+    ".agent-fabric/memory/rust-ui-dev/solution/fleetdeck-view-clock-pinned.md#fleet-deck view ages read one clock, fabric_view.utc_now(); tests pin it — never assert an age (\"59 d ago\") against the real clock": {
+      "agent": "rust-ui-dev-01",
+      "host": "develop-qzapp",
+      "observed": "2026-12-14"
     },
     ".agent-fabric/memory/rust-ui-dev/solution/fork-renamed-fleetdeck.md#The herdr fork repository is BlueTeam-OU/agent-fabric-fleetdeck (renamed 2026-10-11); when to switch origin": {
       "agent": "rust-ui-dev-02",
@@ -752,6 +752,11 @@
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
       "observed": "2026-12-06"
+    },
+    ".agent-fabric/memory/rust-ui-dev/solution/j368-fleet-deck-ux-plan.md#FleetDeck UX spec (2026-12-07) plan — Python in place, R1-R5 unbuildable rules, D hand-over by per-pane selection file in fabric-fleet's cache dir, no C3 link handler yet; plan lives in fleet-deck/plans/": {
+      "agent": "rust-ui-dev-01",
+      "host": "develop-qzapp",
+      "observed": "2026-12-07"
     },
     ".agent-fabric/memory/rust-ui-dev/solution/moveto-sudo-own-pty.md#why herdr process-info on a moveto pane never shows claude — sudo use_pty puts the account on its own pty": {
       "agent": "rust-ui-dev-01",
@@ -856,12 +861,17 @@
     ".agent-fabric/memory/rust-ui-dev/workflow/fabric-review-next-chain.md#fabric-review next: feed it the previous round's generated request json, not the original yaml, or the round number and range go wrong": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
-      "observed": "2026-10-28"
+      "observed": "2026-12-07"
     },
     ".agent-fabric/memory/rust-ui-dev/workflow/fleetdeck-arm-minimum-one.md#agent-fabric-fleetdeck arms at 1 work commit once the review gate passes; read the dry-run's count rule, not the fleet default of 8; the post-review hook trips on combined calls": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
-      "observed": "2026-11-29"
+      "observed": "2026-12-07"
+    },
+    ".agent-fabric/memory/rust-ui-dev/workflow/fleetdeck-pr-title-conventional.md#FleetDeck's conventional-commits check also reads the PR title (PR_TITLE); a free-form title fails it even when every commit passes": {
+      "agent": "rust-ui-dev-01",
+      "host": "develop-qzapp",
+      "observed": "2026-12-07"
     },
     ".agent-fabric/memory/rust-ui-dev/workflow/fork-build-zig.md#How to build the FleetDeck fork on develop-qzapp — Zig 0.16 is not on the host; rust-ui-dev-02 keeps one in its home": {
       "agent": "rust-ui-dev-02",
@@ -923,21 +933,6 @@
       "host": "develop-qzapp",
       "observed": "2026-10-12"
     },
-    "memory/domains/rust-ui-dev/domain/sigstop-is-asynchronous.md#kill -STOP returns before a multi-threaded process is stopped; a test that needs it stopped must wait for every /proc/<pid>/task/*/stat to read T": {
-      "agent": "rust-ui-dev-01",
-      "host": "develop-qzapp",
-      "observed": "2026-10-18"
-    },
-    "memory/domains/rust-ui-dev/domain/slint-zero-timers-no-order.md#Two Slint zero-delay timers scheduled in one turn fire in no promised order; coalesce \"latest wins\" requests into one scheduled task": {
-      "agent": "rust-ui-dev-01",
-      "host": "develop-qzapp",
-      "observed": "2026-10-19"
-    },
-    "memory/domains/rust-ui-dev/domain/vuln-ignore-entries-checked.md#Accepting a known vulnerability on a build-tool classpath (an OSV or cargo-deny ignore): the entry says what was checked and when, and expires early on a new stable release": {
-      "agent": "rust-ui-dev-01",
-      "host": "develop-qzapp",
-      "observed": "2026-10-20"
-    },
     "operator/memory/domains/rust-ui-dev/domain/sigstop-is-asynchronous.md#kill -STOP returns before a multi-threaded process is stopped; a test that needs it stopped must wait for every /proc/<pid>/task/*/stat to read T": {
       "agent": "rust-ui-dev-01",
       "host": "develop-qzapp",
@@ -958,32 +953,48 @@
   "shared_topics": [
     "intersection:fleet-deck-attention-seam"
   ],
-  "stamp": "2026-12-07",
+  "stamp": "2026-12-14",
   "superseded_harvests": [],
   "telemetry": {
     "fabric-coordinator": {
-      "admitted": 11,
-      "candidates": 11,
+      "admitted": 12,
+      "candidates": 12,
       "merged_into_existing": 0,
-      "observations_in": 11,
+      "observations_in": 12,
       "rejected": 0
     },
     "rust-ui-dev": {
-      "admitted": 67,
-      "candidates": 71,
+      "admitted": 71,
+      "candidates": 76,
       "merged_into_existing": 0,
-      "observations_in": 71,
-      "rejected": 4
+      "observations_in": 76,
+      "rejected": 5
+    },
+    "ux-designer": {
+      "admitted": 1,
+      "candidates": 1,
+      "merged_into_existing": 0,
+      "observations_in": 1,
+      "rejected": 0
     }
   },
   "telemetry_sources": {
+    "operator-fabric-h2@fabric-h2": {
+      "fabric-coordinator": {
+        "admitted": 1,
+        "candidates": 1,
+        "merged_into_existing": 0,
+        "observations_in": 1,
+        "rejected": 0
+      }
+    },
     "rust-ui-dev-01@develop-qzapp": {
       "rust-ui-dev": {
-        "admitted": 41,
-        "candidates": 45,
+        "admitted": 45,
+        "candidates": 50,
         "merged_into_existing": 0,
-        "observations_in": 45,
-        "rejected": 4
+        "observations_in": 50,
+        "rejected": 5
       }
     },
     "rust-ui-dev-02@develop-qzapp": {
@@ -1004,23 +1015,34 @@
         "observations_in": 11,
         "rejected": 0
       }
+    },
+    "ux-designer-01@develop-qzapp": {
+      "ux-designer": {
+        "admitted": 1,
+        "candidates": 1,
+        "merged_into_existing": 0,
+        "observations_in": 1,
+        "rejected": 0
+      }
     }
   },
   "title_collisions": [],
   "titles_one_lined": [],
   "unresolved_links": [
     {
-      "heading": "kill -STOP returns before a multi-threaded process is stopped; a test that needs it stopped must wait for every /proc/<pid>/task/*/stat to read T",
+      "heading": "FleetDeck UX spec (2026-12-07) plan — Python in place, R1-R5 unbuildable rules, D hand-over by per-pane selection file in fabric-fleet's cache dir, no C3 link handler yet; plan lives in fleet-deck/plans/",
       "in": "link",
-      "slice": "operator/memory/domains/rust-ui-dev/domain/sigstop-is-asynchronous.md",
-      "target": "zbus-fd-cloexec-window",
-      "why": "other corpus"
+      "slice": ".agent-fabric/memory/rust-ui-dev/solution/j368-fleet-deck-ux-plan.md",
+      "target": "actions",
+      "why": "no such topic"
     }
   ],
   "unresolved_sections": [],
   "watermarks": {
-    "rust-ui-dev-01@develop-qzapp": 1796576544269,
-    "rust-ui-dev-02@develop-qzapp": 1792322443004,
-    "user@develop-qzapp": 1796597637444
+    "operator-fabric-h2@fabric-h2": 1797091560514,
+    "rust-ui-dev-01@develop-qzapp": 1797260866231,
+    "rust-ui-dev-02@develop-qzapp": 1796663153052,
+    "user@develop-qzapp": 1796597637444,
+    "ux-designer-01@develop-qzapp": 1797269049999
   }
 }
