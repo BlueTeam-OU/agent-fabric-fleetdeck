@@ -240,6 +240,10 @@ def _parse(raw: bytes) -> Selection:
 NO_FILE = "no-file"
 UNREADABLE = "unreadable"
 NO_VIEW = "no-view"
+# The login is no longer placed, checked before any jobs read: told apart
+# from NOT_LISTED (a job gone from the open list) because the remedy differs
+# (the board, not the agent view).
+NOT_PLACED = "not-placed"
 NOT_READ = "not-read"
 NOT_LISTED = "not-listed"
 SPLIT_FAILED = "split-failed"
@@ -287,9 +291,10 @@ def read_selection(env: dict[str, str], pane: str | None,
 def decide(sel: Selection, placed: Callable[[str], bool],
            read_jobs: Callable[[str], dict | None]) -> Outcome:
     """After the file: the account's open jobs, read now. A login no longer
-    placed has no jobs read: no read is attempted for it."""
+    placed has no jobs read: no read is attempted for it (NOT_PLACED; a job
+    gone from the open list is NOT_LISTED)."""
     if not placed(sel.login):
-        return Outcome(NOT_LISTED, sel.login, sel.job)
+        return Outcome(NOT_PLACED, sel.login, sel.job)
     rec = read_jobs(sel.login)
     # Only a fresh answer lists jobs "now" (rule 4): fleet.py's last good
     # value, kept while a fresh read fails, is not one.
@@ -308,31 +313,43 @@ def decide(sel: Selection, placed: Callable[[str], bool],
 
 
 # ── what the person is told ───────────────────────────────────────
-# Proposals: the wording is language-culture's (spec section 6). A title says
-# why and holds at most the login and the id, so herdr's cut at 80 never
-# reaches it; a body starts with the remedy, and anything of unbounded length
-# (a cause, herdr's error) comes after it, inside herdr's 240.
+# The words are final: spec section 6 "The words" (j324, language-culture-en).
+# A title says why and holds at most the login and the id, so herdr's cut at 80
+# never reaches it; a body starts with the remedy, and anything of unbounded
+# length (a cause, herdr's error) comes after it, inside herdr's 240.
 
 TITLE_MAX = 80
 BODY_MAX = 240
+TITLE_PREFIX = "shell not opened: "
 
 
 def notice(o: Outcome) -> tuple[str, str]:
     """(title, body) of the notice for a case that opens nothing."""
+    title, body = _notice(o)
+    return TITLE_PREFIX + title, body
+
+
+def _notice(o: Outcome) -> tuple[str, str]:
     if o.case == NO_FILE:
-        return "no job open in this pane: not opened", "open a job's detail, then press again"
+        return "no job detail is shown in this pane", "open a job's detail in a fleet view, then try again"
     if o.case == UNREADABLE:
-        return "this pane's job could not be read: not opened", "open the job again in a fleet view"
+        return "this pane's job could not be read", "open the job's detail again in a fleet view, then try again"
     if o.case == NO_VIEW:
-        return "no job view runs in this pane: not opened", "open a job's detail, then press again"
+        return ("no running fleet view shows a job in this pane",
+                "open a job's detail in a running fleet view, then try again")
     if o.case == NOT_READ:
-        return (f"jobs of {o.login} not read: not opened",
-                "try again later: " + vr.clean(vr.said_whole(o.detail or "no answer")))
-    if o.case == NOT_LISTED:
-        return f"{o.login} {o.job} is not an open job: not opened", "back to the agent view"
+        return (f"the jobs of {o.login} could not be read",
+                "try again later. Or copy the worktree path from the job's detail, if it shows one. Cause: "
+                + vr.clean(vr.said_whole(o.detail or "no answer")))
+    if o.case in (NOT_LISTED, NOT_PLACED):
+        title = f"{o.login} has no open job {o.job}"
+        if o.case == NOT_PLACED:
+            return title, f"go back to the board: {o.login} is no longer placed"
+        return title, "go back to the agent view, then press r to read its jobs again"
     if o.case == SPLIT_FAILED:
-        return ("herdr could not split this pane: not opened",
-                "make room, then press again: " + vr.clean(" ".join((o.detail or "no answer").split())))
+        return ("herdr could not split this pane",
+                "close a pane or make this one larger, then try again. Reason: "
+                + vr.clean(" ".join((o.detail or "no answer").split())))
     raise ValueError(f"{o.case} opens a pane: no notice")
 
 
@@ -451,14 +468,22 @@ def heading_lines(env: dict[str, str]) -> list[str]:
     job = vr.clean(env.get(ENV_JOB) or "?")
     path = env.get(ENV_WORKTREE)
     if path is not None and path.strip():
-        return [f"job {job} worktree:", vr.clean(path)]
+        return [f"worktree of job {job}:", vr.clean(path)]
     if env.get(ENV_NO_WORKTREE) == "none":
-        return [f"job {job} has no worktree on record"]
-    return [f"job {job}: worktree path not sent yet; `fabric-jobs show {job}` gives it"]
+        return [f"no worktree is recorded for job {job}"]
+    return [f"job {job}: this account does not send the worktree path; run `fabric-jobs show {job}` to see it"]
 
 
-def held_line(account: str, status: int) -> str:
-    return f"{vr.clean(account)}'s shell ended (status {status}); Enter closes this pane"
+HELD_BARE = "press Enter to close this pane"
+
+
+def held_line(account: str, status: int | None) -> str:
+    """H1 where moveto ran and ended non-zero; the bare line where it never
+    started (status None): the case is the failed call, never a status, since
+    a shell moveto entered can also end with 127."""
+    if status is None:
+        return HELD_BARE
+    return f"{MOVETO} {vr.clean(account)} ended with status {status}; {HELD_BARE}"
 
 
 def pane_main(env: dict[str, str], out=None, inp=None,
@@ -470,9 +495,12 @@ def pane_main(env: dict[str, str], out=None, inp=None,
     for line in heading_lines(env):
         out.write(line + "\n")
     out.flush()
+    status: int | None
+    rc = 0
     if not LOGIN.match(account):
-        status = 2
-        out.write(f"no account to enter ({vr.clean(account) or 'none named'})\n")
+        status = None
+        rc = 2
+        out.write("no account given\n" if not account else f"not a valid account name: {vr.clean(account)}\n")
     else:
         moveto = shutil.which(MOVETO) or MOVETO
         if call is None:
@@ -484,9 +512,13 @@ def pane_main(env: dict[str, str], out=None, inp=None,
             status = call([moveto, account])
         except OSError as e:
             out.write(f"{MOVETO}: {e.strerror or e}\n")
-            status = 127
+            status = None
+            rc = 127
         # Killed by a signal: said as a shell says it, 128 + the signal.
-        status = 128 - status if status < 0 else status
+        if status is not None and status < 0:
+            status = 128 - status
+        if status:
+            rc = status
     if status == 0:
         return 0
     out.write(held_line(account, status) + "\n")
@@ -495,7 +527,7 @@ def pane_main(env: dict[str, str], out=None, inp=None,
         inp.readline()
     except (KeyboardInterrupt, OSError):
         pass
-    return status
+    return rc
 
 
 # ── the key: bound only where its notices can be seen ─────────────
@@ -511,13 +543,17 @@ KEY_BLOCK = f'''
 key = "{SHELL_KEY}"
 type = "plugin_action"
 command = "{SHELL_ACTION}"
-description = "account shell for this job"
+description = "open the account's shell for the selected job"
 '''
 BOUND, FREE, TAKEN, HELD, NO_TOAST, UNREADABLE_CONFIG, UNCHECKED = (
     "bound", "free", "taken", "held", "no-toast", "unreadable", "unchecked")
 # Bound, but which of the entry's keys herdr kept cannot be told: the footer
 # names none of them.
 PARTIAL = "partial"
+# The action's entry lists no key. Decided before herdr is asked (herdr has
+# disabled nothing, so it has nothing to say), unlike HELD.
+NO_KEY = "no-key"
+TAKEN_APPENDED = "a [[keys.command]] table added at the end of the file would not be valid TOML"
 CHECK_TIMEOUT_S = 10
 
 
@@ -598,7 +634,8 @@ def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool
     """(state, detail) of the shell key in a config's text: BOUND with the
     key as spelled, PARTIAL (bound, but which key herdr kept is not known),
     HELD (herdr disables every key of the action, with its words), FREE or
-    TAKEN for prefix+t when the action is unbound, UNCHECKED or
+    TAKEN for prefix+t when the action is unbound, NO_KEY (an entry of the
+    action lists no key: decided before herdr is asked), UNCHECKED or
     UNREADABLE_CONFIG or NO_TOAST where it cannot be said. With `unbound`
     False an unbound action is FREE without asking herdr: the footer needs
     only whether a key is bound."""
@@ -617,13 +654,18 @@ def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool
     # none, herdr's default `shell`) herdr runs a shell command of that name.
     mine = [i for i, e in enumerate(commands) if isinstance(e, dict) and e.get("command") == SHELL_ACTION
             and e.get("type") == "plugin_action"]
+    def listed(entry: dict) -> list[str]:
+        key = entry.get("key")
+        return [k.strip() for k in (key if isinstance(key, list) else [key]) if isinstance(k, str) and k.strip()]
+
+    if mine and not any(listed(commands[i]) for i in mine):
+        return NO_KEY, ""
     if mine:
         lines = check(text)
         if lines is None:
             return UNCHECKED, "herdr could not be asked, or ignored the config whole"
         for i in mine:
-            key = commands[i].get("key")
-            keys = [k.strip() for k in (key if isinstance(key, list) else [key]) if isinstance(k, str) and k.strip()]
+            keys = listed(commands[i])
             if not keys:
                 continue
             said = [line for line in lines if disables(line, i)]
@@ -638,14 +680,14 @@ def key_state(text: str, check: Callable[[str], list[str] | None], unbound: bool
             # keys leaves at least one key bound, which is not named.
             if len(said) < len(keys):
                 return PARTIAL, "; ".join(said)
-        return HELD, "; ".join(line for i in mine for line in lines if disables(line, i)) or "no key"
+        return HELD, "; ".join(line for i in mine for line in lines if disables(line, i))
     if not unbound:
         return FREE, ""
     # Unbound: would prefix+t, appended, be kept? Only herdr can say.
     try:
         tomllib.loads(text + KEY_BLOCK)
     except tomllib.TOMLDecodeError:
-        return TAKEN, "the config would not hold it appended as a [[keys.command]] table"
+        return TAKEN, TAKEN_APPENDED
     lines = check(text + KEY_BLOCK)
     if lines is None:
         return UNCHECKED, "herdr could not be asked, or ignored the config whole"
@@ -677,37 +719,46 @@ def setup_main(args: list[str], env: dict[str, str], out=None) -> int:
     except FileNotFoundError:
         text = ""
     except OSError as e:
-        out.write(f"{path}: {e.strerror or e}: nothing bound\n")
+        out.write(f"{SHELL_KEY} not bound: {path} could not be read ({e.strerror or e})\n")
         return 1
     state, detail = key_state(text, herdr_check(env))
+    refuse = f"{SHELL_KEY} not bound: "
     if state == NO_TOAST:
-        out.write(f"{SHELL_KEY} not bound: its notices need ui.toast.delivery = \"herdr\" in {path} "
-                  f"(now {detail}), which is yours to set; then run this again\n")
+        out.write(f"{refuse}the key's notices need ui.toast.delivery = \"herdr\" in {path}, and the value is "
+                  f"now {detail}. Change that setting yourself, then run this command again\n")
         return 1
     if state == UNREADABLE_CONFIG:
-        out.write(f"{path} could not be read as TOML ({detail}): nothing bound\n")
+        out.write(f"{refuse}{path} is not valid TOML ({detail})\n")
         return 1
     if state == UNCHECKED:
-        out.write(f"{detail} (agent-fabric-fleetdeck config check): nothing bound\n")
+        out.write(f"{refuse}herdr could not check {path}, or ignored the whole file. "
+                  "Run `agent-fabric-fleetdeck config check` to see why\n")
         return 1
     if state == BOUND:
-        out.write(f"{SHELL_ACTION} is already bound to {detail}\n")
+        out.write(f"{SHELL_ACTION} is already bound to {detail}; nothing written\n")
         return 0
     if state == PARTIAL:
-        out.write(f"{SHELL_ACTION} is bound in {path}, though herdr disables some of its keys: {detail}; "
-                  "the footer names none of them; nothing written\n")
+        out.write(f"the action {SHELL_ACTION} is bound in {path}, but herdr disables some of the keys it "
+                  "lists, so the footer and the help screen show none of them. Nothing written. "
+                  f"To have the key shown, list one key only. herdr said: {detail}\n")
         return 0
+    if state == NO_KEY:
+        out.write(f"{refuse}the action {SHELL_ACTION} is in {path}, but its entry lists no key. "
+                  f"Add key = \"{SHELL_KEY}\" to that entry, or remove the entry, then run this command again\n")
+        return 1
     if state == HELD:
-        out.write(f"{SHELL_ACTION} is in {path}, but herdr disables its key: {detail}; nothing bound\n")
+        out.write(f"{refuse}the action {SHELL_ACTION} is in {path}, but herdr disables every key it lists. "
+                  f"Bind it to a key herdr accepts, then run this command again. herdr said: {detail}\n")
         return 1
     if state == TAKEN:
-        out.write(f"{SHELL_KEY} cannot be bound in {path}: {detail}; nothing bound\n")
+        out.write(f"{refuse}it cannot be added to {path}. Reason: {detail}\n")
         return 1
     if args != ["--write"]:
-        out.write(f"{SHELL_KEY} is free and notices are delivered: add this to {path}, "
-                  f"or run again with --write:\n{KEY_BLOCK}")
+        out.write(f"{SHELL_KEY} can be bound: add the lines below to {path}, "
+                  f"or run this command again with --write:\n{KEY_BLOCK}")
         return 0
     with open(path, "a", encoding="utf-8") as f:
         f.write(KEY_BLOCK)
-    out.write(f"{SHELL_KEY} bound in {path}; run `agent-fabric-fleetdeck server reload-config`\n")
+    out.write(f"{SHELL_KEY} bound in {path}. Run `agent-fabric-fleetdeck server reload-config`; "
+              "fleet views opened after that show the key in their footer\n")
     return 0

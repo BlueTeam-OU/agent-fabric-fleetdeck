@@ -113,7 +113,7 @@ class Views(unittest.TestCase):
         lines = snap(fleet, "agent", "rust-ui-dev-02", width=100)
         self.assertTrue(lines[0].startswith("rust-ui-dev-02 @ develop-qzapp · snapshot · "), lines[0])
         self.assertIn("  inbox watch running", lines)
-        self.assertEqual(lines[-1], vr.AGENT_KEYS)
+        self.assertEqual(lines[-1], vr.whole(vr.AGENT_KEYS))
         self.assertEqual({a for _, a, _, _ in fleet.asked}, {"rust-ui-dev-02"})
         self.assertIn(("tokens", "rust-ui-dev-02", None, fv.TOKENS_DAYS), fleet.asked)
 

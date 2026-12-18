@@ -50,21 +50,75 @@ SPARK_ASCII = "_.-=+*#@"
 # key the screen takes (help_lines): the footer is one line on every screen,
 # however many keys the screens grow.
 HELP_KEY = "? keys"
-BOARD_KEYS = "↑↓ select  Enter agent  n/N needs you  q close  " + HELP_KEY
-AGENT_KEYS = "↑↓ scroll  r refetch  Esc back  q close  " + HELP_KEY
-OVERLAY_KEYS = "↑↓ scroll  r refetch  q close  " + HELP_KEY
+
+
+@dataclass(frozen=True)
+class Key:
+    """One footer key. A footer is data, not a string, because the spec
+    (section 8, "Every footer") gives keys up whole in a stated order, and an
+    order read back out of text would break on the operator's own spelling of
+    item D's key. Lowest `rank` is given up first; `keep` keys are never
+    given up, and `short` is what a kept key shrinks to when it alone is
+    still too wide (the word goes, the key stays)."""
+    label: str
+    rank: int = 0
+    keep: bool = False
+    short: str | None = None
+
+
+Footer = tuple[Key, ...]
+HELP = Key(HELP_KEY, 0, keep=True)
+HARNESS = Key("prefix+a harness", 0, keep=True, short="prefix+a")
+
+
+def make_footer(*labels: "str | Key", drop: tuple[int, ...] | None = None) -> Footer:
+    """`labels` in display order; `drop` names positions in the order they are
+    given up (positions, not texts: the labels may hold any spelling), and
+    where a screen states none the keys go from the right."""
+    keys = [k if isinstance(k, Key) else Key(k) for k in labels]
+    order = drop if drop is not None else tuple(reversed(range(len(keys))))
+    ranks = {at: n for n, at in enumerate(order)}
+    return tuple(k if k.keep else replace(k, rank=ranks[at]) for at, k in enumerate(keys))
+
+
+def _joined(keys: "list[str]") -> str:
+    return "  ".join(keys)
+
+
+def whole(keys: Footer) -> str:
+    return _joined([k.label for k in keys])
+
+
+def footer_text(keys: Footer, width: int) -> str:
+    """The footer on one line of `width`: every key whole, else the droppable
+    keys given up one at a time in rank order, never put back; then the kept
+    keys shortened; `fit` only where even that overflows, so nothing does."""
+    shown = list(keys)
+    for key in sorted((k for k in keys if not k.keep), key=lambda k: k.rank):
+        if cells(_joined([k.label for k in shown])) <= width:
+            break
+        shown.remove(key)
+    text = _joined([k.label for k in shown])
+    if cells(text) <= width:
+        return text
+    return fit(_joined([k.short or k.label for k in shown]), width)
+
+
+BOARD_KEYS = make_footer("↑↓ select", "Enter agent", "n/N needs you", "q close", HELP, drop=(3, 2, 1, 0, 4))
+AGENT_KEYS = make_footer("↑↓ scroll", "r refetch", "Esc back", "q close", HELP)
+OVERLAY_KEYS = make_footer("↑↓ scroll", "r refetch", "q close", HELP)
 # The agent pane of an account tab: nothing to close, and the way back to the
 # harness is the toggle's chord (README, Views). The chord stays in the
 # footer: it is the only way out of the pane.
-TAB_KEYS = "↑↓ scroll  r refetch  prefix+a harness  " + HELP_KEY
+TAB_KEYS = make_footer("↑↓ scroll", "r refetch", HARNESS, HELP, drop=(1, 0, 2, 3))
 # With a job row to select (C1), the arrows move the selection and Enter
 # opens it: those two take the footer's first places, and `r` moves to `?`.
-AGENT_JOB_KEYS = "↑↓ job  Enter open  Esc back  q close  " + HELP_KEY
-OVERLAY_JOB_KEYS = "↑↓ job  Enter open  q close  " + HELP_KEY
-TAB_JOB_KEYS = "↑↓ job  Enter open  prefix+a harness  " + HELP_KEY
+AGENT_JOB_KEYS = make_footer("↑↓ job", "Enter open", "Esc back", "q close", HELP)
+OVERLAY_JOB_KEYS = make_footer("↑↓ job", "Enter open", "q close", HELP)
+TAB_JOB_KEYS = make_footer("↑↓ job", "Enter open", HARNESS, HELP, drop=(1, 0, 2, 3))
 # Job detail (C2), at depth in every context (C4).
-JOB_KEYS = "↑↓ scroll  r refetch  Esc back  q close  " + HELP_KEY
-JOB_TAB_KEYS = "↑↓ scroll  Esc back  prefix+a harness  " + HELP_KEY
+JOB_KEYS = make_footer("↑↓ scroll", "r refetch", "Esc back", "q close", HELP)
+JOB_TAB_KEYS = make_footer("↑↓ scroll", "Esc back", HARNESS, HELP)
 
 # The keys every scrolling screen takes, as `move` reads them.
 SCROLL_HELP = (("↑ ↓, k j", "scroll a line"), ("PgUp PgDn", "scroll a page"),
@@ -84,17 +138,19 @@ JOB_SELECT_HELP = (("↑ ↓, k j", "the previous, the next job; a line where no
 JOB_BACK_HELP = ("Esc, Backspace", "back to the agent view")
 
 
-def job_shell_keys(key: str, in_tab: bool) -> str:
+def job_shell_keys(key: str, in_tab: bool) -> Footer:
     """Job detail's footer with item D's key: four keys, as every footer.
-    `r` gives its place and stays in `?`; in the tab the footer had three."""
+    `r` gives its place and stays in `?`; in the tab the footer had three.
+    D's key outlasts the arrows, which are any pane's habit and the footer
+    is the only place outside `?` that says D exists."""
     if in_tab:
-        return f"↑↓ scroll  Esc back  prefix+a harness  {key} shell  " + HELP_KEY
-    return f"↑↓ scroll  {key} shell  Esc back  q close  " + HELP_KEY
+        return make_footer("↑↓ scroll", "Esc back", HARNESS, f"{key} shell", HELP, drop=(1, 0, 3, 2, 4))
+    return make_footer("↑↓ scroll", f"{key} shell", "Esc back", "q close", HELP, drop=(3, 2, 0, 1, 4))
 
 
 def shell_help(key: str) -> tuple[str, str]:
-    # Proposed words: the wording is language-culture's (spec section 6).
-    return (key, "the account's shell in a new pane, this job's worktree path above it")
+    # K1: spec section 6 "The words" (j324); 50 cells, whole at 80 columns.
+    return (key, "open the shell of this job's account in a new pane")
 JOB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, QUIT_HELP, SELF_HELP)
 JOB_TAB_HELP = (*SCROLL_HELP, REFETCH_HELP, JOB_BACK_HELP, HARNESS_HELP,
                 ("q", "nothing here: the pane cannot close itself"), SELF_HELP)
@@ -1446,7 +1502,7 @@ def board_lines(agents: list[Agent], hosts: dict[str, dict | None], st: Status,
         notes = [[(fit(notice, width), BOLD)]] if notice and with_notice else []
         lines = [line for entry in entries for line in entry]
         lines += questions(pointer, FOOTER_LIMIT) if qs is None else qs
-        return lines + notes + [[(fit(BOARD_KEYS, width), DIM)]]
+        return lines + notes + [[(footer_text(BOARD_KEYS, width), DIM)]]
 
     def body_left(above: list[Line], footer: list[Line]) -> int:
         return BODY_LEAST if height is None else height - 2 - len(above) - len(footer)
@@ -2135,7 +2191,7 @@ def selected_job_line(line: Line) -> Line:
     return [("> " + text[2:] if text.startswith("  ") else "> " + text, SELECTED)]
 
 
-def layout_lines(layout: AgentLayout, scroll: int, selected: int | None, keys: str, width: int,
+def layout_lines(layout: AgentLayout, scroll: int, selected: int | None, keys: Footer, width: int,
                  height: int | None) -> tuple[list[Line], int]:
     """The agent view at a scroll, clamped to the body, with the body line
     `selected` marked."""
@@ -2146,11 +2202,11 @@ def layout_lines(layout: AgentLayout, scroll: int, selected: int | None, keys: s
     scroll = max(0, min(scroll, len(body) - room))
     shown = body[scroll: scroll + room]
     shown += [[("", NORMAL)]] * (room - len(shown))
-    return (layout.top + shown + [[(fit(keys, width), DIM)]])[:height], scroll
+    return (layout.top + shown + [[(footer_text(keys, width), DIM)]])[:height], scroll
 
 
 def agent_lines(a: Agent, samples: Samples, st: Status, scroll: int, width: int, height: int | None,
-                keys: str = AGENT_KEYS, ascii_only: bool = False,
+                keys: Footer = AGENT_KEYS, ascii_only: bool = False,
                 worktrees: dict[str, WorktreeRead] | None = None) -> tuple[list[Line], int]:
     """The agent view and the scroll it was drawn at, clamped to the body,
     with no row selected (a snapshot). A height of None is as tall as the
@@ -2442,9 +2498,9 @@ def help_lines(title: str, keys, width: int, height: int | None, ascii_only: boo
     return [fit_line(line, width) for line in lines + foot][:height]
 
 
-def message_lines(title: str, text: str, keys: str, width: int, height: int) -> list[Line]:
+def message_lines(title: str, text: str, keys: Footer, width: int, height: int) -> list[Line]:
     """A view that cannot show its data says why, in its own place."""
     body = [[(fit(part, width), NORMAL)] for part in text.splitlines()]
     lines = [[(fit(title, width), BOLD)], [("", NORMAL)]] + body
     lines += [[("", NORMAL)]] * max(0, height - len(lines) - 1)
-    return (lines + [[(fit(keys, width), DIM)]])[:height]
+    return (lines + [[(footer_text(keys, width), DIM)]])[:height]

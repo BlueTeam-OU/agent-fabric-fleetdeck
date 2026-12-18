@@ -120,8 +120,8 @@ class Order(Fixture):
     def test_d2_no_file_gives_the_no_job_notice(self):
         o = self.press()
         self.assertEqual(o.case, js.NO_FILE)
-        self.assertEqual(self.notice_shown(), ("no job open in this pane: not opened",
-                                               "open a job's detail, then press again"))
+        self.assertEqual(self.notice_shown(), ("shell not opened: no job detail is shown in this pane",
+                                               "open a job's detail in a fleet view, then try again"))
         self.assert_nothing_opened()
         self.assertEqual(self.reads, [])
 
@@ -141,7 +141,8 @@ class Order(Fixture):
                 o = self.press(jobs_rec({"id": "j7"}))
                 # The file's own fault, not a directory refused before it.
                 self.assertEqual((o.case, o.detail), (js.UNREADABLE, why))
-                self.assertEqual(self.notice_shown()[0], "this pane's job could not be read: not opened")
+                self.assertEqual(self.notice_shown(), ("shell not opened: this pane's job could not be read",
+                                                       "open the job's detail again in a fleet view, then try again"))
                 self.assert_nothing_opened()
 
     def test_d4_a_link_is_not_followed(self):
@@ -166,8 +167,8 @@ class Order(Fixture):
             with self.subTest():
                 self.calls.clear()
                 self.assertEqual(self.press(jobs_rec({"id": "j7"}), start_of=start_of).case, js.NO_VIEW)
-                self.assertEqual(self.notice_shown(), ("no job view runs in this pane: not opened",
-                                                       "open a job's detail, then press again"))
+                self.assertEqual(self.notice_shown(), ("shell not opened: no running fleet view shows a job in this pane",
+                                                       "open a job's detail in a running fleet view, then try again"))
                 self.assertEqual(self.reads, [])
 
     def test_d12_a_killed_view_of_a_closed_job_is_no_view_first(self):
@@ -180,26 +181,34 @@ class Order(Fixture):
         o = self.press({"status": "failed", "why": cause})
         self.assertEqual(o.case, js.NOT_READ)
         title, body = self.notice_shown()
-        self.assertEqual(title, "jobs of ab not read: not opened")
-        self.assertTrue(body.startswith("try again later: "))
-        self.assertIn("did not answer", body)
+        self.assertEqual(title, "shell not opened: the jobs of ab could not be read")
+        remedy = "try again later. Or copy the worktree path from the job's detail, if it shows one. Cause: "
+        self.assertTrue(body.startswith(remedy))
+        self.assertTrue(body.endswith("did not answer " + "x" * 300), "the cause is last")
+        self.assertLessEqual(len(remedy), js.BODY_MAX)
 
     def test_d5_a_stale_answer_is_not_read_now(self):
         js.write_selection(self.env, "ab", "j7")
         self.assertEqual(self.press(jobs_rec({"id": "j7"}, status="stale")).case, js.NOT_READ)
 
-    def test_d5_a_closed_job_and_an_unplaced_login_are_not_open_jobs(self):
+    def test_d5_n5_one_title_two_bodies(self):
         js.write_selection(self.env, "ab", "j7")
+        title = "shell not opened: ab has no open job j7"
         for jobs in (jobs_rec({"id": "j8"}), jobs_rec({"id": "j7", "state": "done"})):
             with self.subTest(jobs=jobs):
                 self.calls.clear()
                 self.assertEqual(self.press(jobs).case, js.NOT_LISTED)
-                self.assertEqual(self.notice_shown(), ("ab j7 is not an open job: not opened",
-                                                       "back to the agent view"))
+                self.assertEqual(self.notice_shown(), (title,
+                                                       "go back to the agent view, then press r to read its jobs again"))
         self.reads.clear()
         self.calls.clear()
-        self.assertEqual(self.press(jobs_rec({"id": "j7"}), placed=()).case, js.NOT_LISTED)
+        self.assertEqual(self.press(jobs_rec({"id": "j7"}), placed=()).case, js.NOT_PLACED)
+        self.assertEqual(self.notice_shown(), (title, "go back to the board: ab is no longer placed"))
         self.assertEqual(self.reads, [], "no read is attempted for a login no longer placed")
+
+    def test_d12_a_killed_view_of_an_unplaced_login_is_still_no_view(self):
+        js.write_selection(self.env, "ab", "j7")
+        self.assertEqual(self.press(jobs_rec(), placed=(), start_of=lambda pid: None).case, js.NO_VIEW)
 
     def test_d9_a_day_old_file_of_a_running_view_opens(self):
         js.write_selection(self.env, "ab", "j7")
@@ -258,8 +267,34 @@ class Opening(Fixture):
         js.write_selection(self.env, "ab", "j7")
         self.split_rc = 1
         self.assertEqual(self.press(jobs_rec({"id": "j7", "worktree": "/w"})).case, js.SPLIT_FAILED)
-        self.assertEqual(self.notice_shown(), ("herdr could not split this pane: not opened",
-                                               "make room, then press again: pane too small"))
+        self.assertEqual(self.notice_shown(), ("shell not opened: herdr could not split this pane",
+                                               "close a pane or make this one larger, then try again. "
+                                               "Reason: pane too small"))
+
+    def test_n6_through_action_main_reason_is_herdrs_or_the_decks(self):
+        """D.13: a stub herdr refusing only `plugin pane open`, once with a
+        message and once silently."""
+        from types import SimpleNamespace
+        import contextlib
+        for script, reason in (("echo 'no room' >&2; exit 3", "no room"), ("exit 3", "exit status 3")):
+            with self.subTest(reason=reason):
+                log = os.path.join(self.tmp.name, "argv")
+                stub = os.path.join(self.tmp.name, "herdr")
+                with open(stub, "w") as f:
+                    f.write('#!/bin/sh\nprintf "%s\\n" "$*" >> "' + log + '"\n'
+                            'case "$1 $2 $3" in "plugin pane open") ' + script + ';; esac\nexit 0\n')
+                os.chmod(stub, 0o700)
+                self.env["HERDR_BIN_PATH"] = stub
+                js.write_selection(self.env, "ab", "j7")
+                fleet = SimpleNamespace(load_placements=lambda: {"ab": None}, fetch=lambda s, l, m: {"agents": [
+                    {"login": "ab", "sections": {"jobs": jobs_rec({"id": "j7", "worktree": "/w"})}}]})
+                with contextlib.redirect_stderr(io.StringIO()):
+                    js.action_main(self.env, fleet)
+                with open(log) as f:
+                    shown = [l for l in f.read().splitlines() if l.startswith("notification show")]
+                os.unlink(log)
+                self.assertEqual(len(shown), 1, shown)
+                self.assertTrue(shown[0].endswith("Reason: " + reason), shown[0])
 
     def test_the_file_path_is_never_trusted(self):
         js.write_selection(self.env, "ab", "j7")
@@ -273,19 +308,27 @@ class Opening(Fixture):
 class Notices(unittest.TestCase):
     def test_d8_titles_fit_80_with_a_25_character_login_and_the_remedy_leads(self):
         login = "a" * 25
-        remedies = {js.NO_FILE: "open a job's detail, then press again",
-                    js.UNREADABLE: "open the job again in a fleet view",
-                    js.NO_VIEW: "open a job's detail, then press again",
-                    js.NOT_READ: "try again later: ",
-                    js.NOT_LISTED: "back to the agent view",
-                    js.SPLIT_FAILED: "make room, then press again: "}
+        remedies = {js.NO_FILE: "open a job's detail in a fleet view, then try again",
+                    js.UNREADABLE: "open the job's detail again in a fleet view, then try again",
+                    js.NO_VIEW: "open a job's detail in a running fleet view, then try again",
+                    js.NOT_READ: "try again later. Or copy the worktree path from the job's detail, if it shows one. Cause: ",
+                    js.NOT_LISTED: "go back to the agent view, then press r to read its jobs again",
+                    js.NOT_PLACED: "go back to the board: " + login + " is no longer placed",
+                    js.SPLIT_FAILED: "close a pane or make this one larger, then try again. Reason: "}
         for case, remedy in remedies.items():
-            title, body = js.notice(js.Outcome(case, login, "j123456789", detail="c" * 300))
+            title, body = js.notice(js.Outcome(case, login, "j12345", detail="c" * 300))
+            self.assertTrue(title.startswith("shell not opened: "), title)
             self.assertLessEqual(len(title), js.TITLE_MAX, title)
             # The remedy leads and is whole inside herdr's 240, however long
             # the cause after it.
             self.assertTrue(body.startswith(remedy), (case, body[:60]))
             self.assertLessEqual(len(remedy), js.BODY_MAX)
+
+    def test_n4_with_a_300_character_cause_keeps_the_remedy_whole_within_240(self):
+        title, body = js.notice(js.Outcome(js.NOT_READ, "ab", "j7", detail="c" * 300))
+        self.assertEqual(body[:js.BODY_MAX].count("Cause: "), 1)
+        self.assertTrue(body[:js.BODY_MAX].startswith(
+            "try again later. Or copy the worktree path from the job's detail, if it shows one. Cause: "))
 
 
 class Pane(unittest.TestCase):
@@ -301,26 +344,48 @@ class Pane(unittest.TestCase):
     def test_d1_the_path_alone_on_its_line_then_moveto_the_account(self):
         rc, lines, called = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
                                            "FABRIC_SHELL_WORKTREE": "/home/ab/projects/x"}, 0)
-        self.assertEqual((rc, lines), (0, ["job j7 worktree:", "/home/ab/projects/x"]))
+        self.assertEqual((rc, lines), (0, ["worktree of job j7:", "/home/ab/projects/x"]))
         self.assertEqual(called[0][1:], ["ab"])
         self.assertTrue(called[0][0].endswith("moveto"))
 
     def test_d6_why_there_is_no_path(self):
         _, absent, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
                                       "FABRIC_SHELL_NO_WORKTREE": "absent"}, 0)
-        self.assertEqual(absent, ["job j7: worktree path not sent yet; `fabric-jobs show j7` gives it"])
+        self.assertEqual(absent, ["job j7: this account does not send the worktree path; run `fabric-jobs show j7` to see it"])
         _, none, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
                                     "FABRIC_SHELL_NO_WORKTREE": "none"}, 0)
-        self.assertEqual(none, ["job j7 has no worktree on record"])
+        self.assertEqual(none, ["no worktree is recorded for job j7"])
 
     def test_d7_a_non_zero_end_holds_the_pane_with_its_status(self):
         rc, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
                                       "FABRIC_SHELL_WORKTREE": "/w"}, 1)
         self.assertEqual(rc, 1)
-        self.assertEqual(lines[-1], "ab's shell ended (status 1); Enter closes this pane")
+        self.assertEqual(lines[-1], "moveto ab ended with status 1; press Enter to close this pane")
         rc, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
                                       "FABRIC_SHELL_WORKTREE": "/w"}, -9)
-        self.assertEqual(lines[-1], "ab's shell ended (status 137); Enter closes this pane")
+        self.assertEqual(lines[-1], "moveto ab ended with status 137; press Enter to close this pane")
+        _, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
+                                     "FABRIC_SHELL_WORKTREE": "/w"}, 127)
+        self.assertEqual(lines[-1], "moveto ab ended with status 127; press Enter to close this pane",
+                         "a shell moveto entered can end with 127: H1, never the bare line")
+
+    def test_h2_no_valid_account_runs_nothing_and_holds_with_the_bare_line(self):
+        for account, said in (("", "no account given"), ("a/b", "not a valid account name: a/b")):
+            with self.subTest(account=account):
+                rc, lines, called = self.run_pane({"FABRIC_SHELL_ACCOUNT": account, "FABRIC_SHELL_JOB": "j7",
+                                                   "FABRIC_SHELL_WORKTREE": "/w"}, 0)
+                self.assertEqual((called, lines[-2:]), ([], [said, "press Enter to close this pane"]))
+                self.assertNotEqual(rc, 0)
+
+    def test_a_call_that_cannot_start_moveto_says_why_then_the_bare_line(self):
+        def call(argv):
+            raise FileNotFoundError(2, "No such file or directory")
+        out = io.StringIO()
+        rc = js.pane_main({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7", "FABRIC_SHELL_WORKTREE": "/w"},
+                          out, io.StringIO("\n"), call)
+        self.assertEqual(out.getvalue().splitlines()[-2:],
+                         ["moveto: No such file or directory", "press Enter to close this pane"])
+        self.assertEqual(rc, 127)
 
     def test_d10_escapes_in_the_path_are_neutralised(self):
         _, lines, _ = self.run_pane({"FABRIC_SHELL_ACCOUNT": "ab", "FABRIC_SHELL_JOB": "j7",
@@ -538,7 +603,7 @@ class KeySetup(unittest.TestCase):
         self.assertEqual(js.bound_key(self.env), "prefix+t")
         rc, said, again = self.setup(after, "--write")
         self.assertEqual((rc, again), (0, after))
-        self.assertIn("already bound", said)
+        self.assertIn("already bound to prefix+t; nothing written", said)
 
     def test_keys_herdr_disables_are_never_named(self):
         """#83 r1 F6, r2 F9, r2b F11, r3 F12, r4 F13: each was a rule of
@@ -552,7 +617,7 @@ class KeySetup(unittest.TestCase):
                 rc, said, _ = self.setup(text)
                 self.assertIsNone(js.bound_key(self.env), said)
                 self.assertEqual(rc, 1)
-                self.assertIn("herdr disables its key", said)
+                self.assertIn("herdr disables every key it lists", said)
 
     def test_keys_herdr_keeps_are_named_as_spelled(self):
         for key, extra in (("prefix+t+ctrl", ""), ("prefix+T", ""), ("prefix+ctrl+6", '[keys]\nprefix = "n"\n')):
@@ -577,7 +642,7 @@ class KeySetup(unittest.TestCase):
             with self.subTest(text=text):
                 rc, said, after = self.setup(text, "--write")
                 self.assertEqual((rc, after), (1, text), said)
-                self.assertIn("prefix+t cannot be bound", said)
+                self.assertIn("prefix+t not bound: it cannot be added to", said)
 
     def test_a_free_key_beside_a_navigate_field_is_bound(self):
         rc, said, _ = self.setup(TOAST + '[keys]\nnavigate_pane_left = "alt+h"\n', "--write")
@@ -594,6 +659,123 @@ class KeySetup(unittest.TestCase):
         rc, said, after = self.setup(TOAST, "--write")
         self.assertEqual((rc, after), (1, TOAST))
         self.assertIsNone(js.bound_key(self.env))
+
+
+class SetupLines(unittest.TestCase):
+    """D.13: one line per outcome of `bind-shell-key`, each from a config
+    fixture, herdr's `config check` stubbed through herdr_check."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.tmp.name, "config.toml")
+        self.env = {"HERDR_CONFIG_PATH": self.path}
+        self.real = js.herdr_check
+        self.asked = []
+
+    def tearDown(self):
+        js.herdr_check = self.real
+        self.tmp.cleanup()
+
+    def stub(self, lines):
+        def check(text):
+            self.asked.append(text)
+            return lines
+        js.herdr_check = lambda env, path=None: check
+
+    def run_setup(self, text, *args, write_file=True):
+        if write_file:
+            with open(self.path, "w") as f:
+                f.write(text)
+        out = io.StringIO()
+        rc = js.setup_main(list(args), self.env, out)
+        return rc, out.getvalue()
+
+    def test_s1_unreadable_config(self):
+        os.mkdir(self.path)
+        rc, said = self.run_setup("", write_file=False)
+        self.assertEqual((rc, said), (1, f"prefix+t not bound: {self.path} could not be read (Is a directory)\n"))
+
+    def test_s2_toast_not_herdr(self):
+        rc, said = self.run_setup("")
+        self.assertEqual((rc, said), (1, f'prefix+t not bound: the key\'s notices need ui.toast.delivery = "herdr" in '
+                                         f"{self.path}, and the value is now off (the default). Change that setting "
+                                         "yourself, then run this command again\n"))
+        rc, said = self.run_setup('[ui.toast]\ndelivery = "terminal"\n')
+        self.assertIn("and the value is now terminal.", said)
+
+    def test_s3_not_toml(self):
+        rc, said = self.run_setup(TOAST + "[[")
+        self.assertEqual(rc, 1)
+        self.assertTrue(said.startswith(f"prefix+t not bound: {self.path} is not valid TOML ("), said)
+        self.assertEqual(said.count("\n"), 1)
+
+    def test_s4_herdr_could_not_check(self):
+        self.env.update({"PATH": self.tmp.name})
+        rc, said = self.run_setup(TOAST + shell("prefix+t"))
+        self.assertEqual((rc, said), (1, f"prefix+t not bound: herdr could not check {self.path}, or ignored the "
+                                         "whole file. Run `agent-fabric-fleetdeck config check` to see why\n"))
+
+    def test_s5_already_bound(self):
+        self.stub(["config: ok"])
+        self.assertEqual(self.run_setup(TOAST + shell("prefix+t")),
+                         (0, "fabric.fleet.shell is already bound to prefix+t; nothing written\n"))
+
+    def test_s6_partly_disabled(self):
+        self.stub(["config: issues found", "unsafe: keys.command[0].key = \"t\"; disabling binding"])
+        text = TOAST + '[[keys.command]]\nkey = ["t", "prefix+t"]\ntype = "plugin_action"\ncommand = "fabric.fleet.shell"\n'
+        rc, said = self.run_setup(text)
+        self.assertEqual((rc, said), (0, f"the action fabric.fleet.shell is bound in {self.path}, but herdr disables "
+                                         "some of the keys it lists, so the footer and the help screen show none of "
+                                         "them. Nothing written. To have the key shown, list one key only. herdr said: "
+                                         "unsafe: keys.command[0].key = \"t\"; disabling binding\n"))
+
+    def test_s7_every_key_disabled(self):
+        self.stub(["config: issues found", "keys.command[0].key disabled"])
+        rc, said = self.run_setup(TOAST + shell("t"))
+        self.assertEqual((rc, said), (1, f"prefix+t not bound: the action fabric.fleet.shell is in {self.path}, but "
+                                         "herdr disables every key it lists. Bind it to a key herdr accepts, then run "
+                                         "this command again. herdr said: keys.command[0].key disabled\n"))
+
+    def test_s7a_an_entry_with_no_key_is_decided_before_herdr_is_asked(self):
+        self.stub(["config: ok"])
+        for entry in ('type = "plugin_action"\ncommand = "fabric.fleet.shell"\n',
+                      'key = ""\ntype = "plugin_action"\ncommand = "fabric.fleet.shell"\n',
+                      'key = []\ntype = "plugin_action"\ncommand = "fabric.fleet.shell"\n'):
+            with self.subTest(entry=entry):
+                rc, said = self.run_setup(TOAST + "[[keys.command]]\n" + entry)
+                self.assertEqual((rc, said), (1, f"prefix+t not bound: the action fabric.fleet.shell is in {self.path}, "
+                                                 'but its entry lists no key. Add key = "prefix+t" to that entry, or '
+                                                 "remove the entry, then run this command again\n"))
+        self.assertEqual(self.asked, [], "herdr is never asked")
+        self.assertEqual(js.key_state(TOAST + "[[keys.command]]\n" + entry, lambda _: self.fail("asked"))[0], js.NO_KEY)
+        # Another entry with a key decides, as before.
+        text = TOAST + "[[keys.command]]\n" + entry + shell("prefix+t")
+        self.assertEqual(js.key_state(text, lambda _: ["config: ok"]), (js.BOUND, "prefix+t"))
+
+    def test_s8_cannot_be_added_by_the_deck_or_by_herdr(self):
+        self.stub(["config: ok"])
+        rc, said = self.run_setup(TOAST + "[keys.command]\nkey = 1\n")
+        self.assertEqual((rc, said), (1, f"prefix+t not bound: it cannot be added to {self.path}. Reason: a "
+                                         "[[keys.command]] table added at the end of the file would not be valid TOML\n"))
+        self.stub(["config: issues found", "keys.command[0].key = prefix+t: reserved; disabling binding"])
+        rc, said = self.run_setup(TOAST)
+        self.assertEqual((rc, said), (1, f"prefix+t not bound: it cannot be added to {self.path}. Reason: "
+                                         "keys.command[0].key = prefix+t: reserved; disabling binding\n"))
+
+    def test_s9_free_without_write_prints_the_block_with_k3(self):
+        self.stub(["config: ok"])
+        rc, said = self.run_setup(TOAST)
+        self.assertEqual((rc, said), (0, f"prefix+t can be bound: add the lines below to {self.path}, or run this "
+                                         f"command again with --write:\n{js.KEY_BLOCK}"))
+        self.assertIn('description = "open the account\'s shell for the selected job"', said)
+
+    def test_s10_written(self):
+        self.stub(["config: ok"])
+        rc, said = self.run_setup(TOAST, "--write")
+        self.assertEqual((rc, said), (0, f"prefix+t bound in {self.path}. Run `agent-fabric-fleetdeck server "
+                                         "reload-config`; fleet views opened after that show the key in their footer\n"))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), TOAST + js.KEY_BLOCK)
 
 
 if __name__ == "__main__":

@@ -673,12 +673,17 @@ class Painter:
         height, width = self.screen.getmaxyx()
         for y, line in enumerate(lines[:height]):
             x = 0
-            # The bottom-right cell cannot be written without scrolling.
-            for part, style in vr.fit_line(line, width - (1 if y == height - 1 else 0)):
+            # The last row gets every cell: a footer is sized to the pane's
+            # width (spec section 8), and one cell less cut `? keys` to
+            # `? ke…` wherever the footer filled the row (#93 r1 F1). curses
+            # writes the bottom-right cell without scrolling (ncurses turns
+            # autowrap off around it, checked in a pty) and then raises,
+            # since the cursor cannot move past it; the text is on screen.
+            for part, style in vr.fit_line(line, width):
                 try:
                     self.screen.addstr(y, x, part, self.attrs.get(style, 0))
                 except (self.curses.error, UnicodeEncodeError):
-                    pass   # a cell the terminal cannot take stays blank, never a crash
+                    pass   # the corner's raise, or a cell the terminal cannot take: never a crash
                 x += vr.cells(part)
         self.screen.refresh()
 
@@ -972,7 +977,7 @@ class AgentNav:
         level.scroll = move(level.scroll, ev, page, 1 << 16)
         return None
 
-    def keys(self) -> str:
+    def keys(self) -> vr.Footer:
         if self.depth and self.shell_key:
             return vr.job_shell_keys(self.shell_key, self.context == IN_TAB)
         if self.depth:
@@ -1380,7 +1385,7 @@ def show_message(curses, screen, painter: Painter, title: str, text: str) -> int
     pending = b""
     while True:
         height, width = screen.getmaxyx()
-        painter.paint(vr.message_lines(title, text, "q close", width, height))
+        painter.paint(vr.message_lines(title, text, vr.make_footer("q close"), width, height))
         ready, _, _ = select.select([sys.stdin], [], [], TICK_S)
         if ready:
             chunk = os.read(sys.stdin.fileno(), 64)
