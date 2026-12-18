@@ -304,7 +304,7 @@ class JobDetail(unittest.TestCase):
         self.assertEqual(len(rows), 10)
         self.assertEqual(rows[:top], whole[:top])
         self.assertEqual(rows[top:9], whole[top + 3:top + 3 + 9 - top])
-        self.assertEqual((rows[-1], scroll), (vr.JOB_KEYS, 3))
+        self.assertEqual((rows[-1], scroll), (vr.whole(vr.JOB_KEYS), 3))
         _, scroll = rr.job_screen("architect-cto-01", "develop-qzapp", "j40", JOBS, CLOSED, status(snapshot=True),
                                   999, 100, 10, vr.JOB_KEYS)
         self.assertEqual(scroll, len(whole) - top - (9 - top), "clamped to the last page")
@@ -824,7 +824,7 @@ class JobNoLongerListed(unittest.TestCase):
     def test_line_first_then_every_last_value_dim(self):
         from test_view_render import CLOSED, JOBS
         st = vr.Status(focused=True, fetching=(), now=NOW, oldest=None, from_cache=False)
-        lines, _ = rr.job_screen("alice", "h", "j40", JOBS, CLOSED, st, 0, 100, 40, "keys", gone="04:30Z")
+        lines, _ = rr.job_screen("alice", "h", "j40", JOBS, CLOSED, st, 0, 100, 40, vr.JOB_KEYS, gone="04:30Z")
         texts = [vr.line_text(l) for l in lines]
         self.assertEqual(texts[0].strip(), "j40 is no longer listed by alice's jobs (as of 04:30Z)")
         self.assertEqual({s for _, s in lines[0]}, {vr.WARN})
@@ -836,9 +836,9 @@ class JobNoLongerListed(unittest.TestCase):
         from test_view_render import CLOSED
         st = vr.Status(focused=True, fetching=(), now=NOW, oldest=None, from_cache=False)
         empty = {"status": "ok", "at": "2026-10-09T12:00:00Z", "data": {"jobs": {"jobs": []}}}
-        lines, _ = rr.job_screen("alice", "h", "j40", empty, CLOSED, st, 0, 100, 40, "keys", gone="04:30Z")
+        lines, _ = rr.job_screen("alice", "h", "j40", empty, CLOSED, st, 0, 100, 40, vr.JOB_KEYS, gone="04:30Z")
         texts = [vr.line_text(l).strip() for l in lines if vr.line_text(l).strip()]
-        self.assertEqual(texts, ["j40 is no longer listed by alice's jobs (as of 04:30Z)", "keys"])
+        self.assertEqual(texts, ["j40 is no longer listed by alice's jobs (as of 04:30Z)", vr.whole(vr.JOB_KEYS)])
 
 
 if __name__ == "__main__":

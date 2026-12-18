@@ -411,7 +411,7 @@ class AgentView(unittest.TestCase):
         self.assertEqual(scroll, len(vr.agent_body(a, vr.Samples(), NOW, 100)) - 7)
         self.assertTrue(texts(lines)[0].startswith("architect-cto-01 @ develop-qzapp · live · "))
         self.assertEqual(texts(lines)[1], "architect-cto · herdr", "the one active job's project, not the session's")
-        self.assertEqual(texts(lines)[-1], vr.AGENT_KEYS)
+        self.assertEqual(texts(lines)[-1], vr.whole(vr.AGENT_KEYS))
 
     def test_every_line_fits_a_narrow_overlay(self):
         for t in texts(vr.agent_lines(fleet()[0], vr.Samples(), status(), 0, 40, 60)[0]):
@@ -570,9 +570,9 @@ class Attention(unittest.TestCase):
         self.assertEqual(lines[-2], "no agent needs you now")
 
     def test_the_footer_keys_fit_an_80_column_pane_and_end_in_the_help_key(self):
-        self.assertLessEqual(vr.cells(vr.BOARD_KEYS), 80)
-        self.assertEqual(texts(vr.board_lines(fleet(), {}, status(), 0, 80, 20))[-1], vr.BOARD_KEYS)
-        self.assertTrue(vr.BOARD_KEYS.endswith(vr.HELP_KEY))
+        self.assertLessEqual(vr.cells(vr.whole(vr.BOARD_KEYS)), 80)
+        self.assertEqual(texts(vr.board_lines(fleet(), {}, status(), 0, 80, 20))[-1], vr.whole(vr.BOARD_KEYS))
+        self.assertTrue(vr.whole(vr.BOARD_KEYS).endswith(vr.HELP_KEY))
 
     def test_the_full_board_never_cuts_the_age_off_a_reason(self):
         cols = vr.board_columns(fleet(), 140)
@@ -1138,7 +1138,7 @@ class BannerFit(unittest.TestCase):
             for selected in range(5):
                 rows = texts(vr.board_lines(many, {}, status(), selected, 80, height))
                 self.assertEqual(len(rows), height)
-                self.assertEqual(rows[-1], vr.BOARD_KEYS, (height, selected))
+                self.assertEqual(rows[-1], vr.whole(vr.BOARD_KEYS), (height, selected))
                 self.assertEqual(sum(r.startswith("> ") for r in rows), 1, (height, selected, rows))
                 self.assertNotIn("It blocks", joined(rows))
                 self.assertNotIn(vr.SEE_TOP, joined(rows))
@@ -1330,7 +1330,7 @@ class ShortBoard(unittest.TestCase):
                                 self.assertIsNone(CUT_POINTER.search(r), (at, r))
                         self.assertEqual(sum(r.startswith("> ") for r in rows), 1, (at, rows))
                         if height >= 9:
-                            self.assertEqual(rows[-1], vr.fit(vr.BOARD_KEYS, width), (at, rows))
+                            self.assertEqual(rows[-1], vr.footer_text(vr.BOARD_KEYS, width), (at, rows))
                         self.assertTrue(all(vr.cells(r) <= width for r in rows), at)
 
     def test_the_pointer_gives_up_its_names_then_its_list_then_wraps(self):
@@ -1379,7 +1379,7 @@ class ShortBoard(unittest.TestCase):
                                      (4, [], [pointer]),
                                      (3, [], [])):
             rows = texts(vr.board_lines(agents, hosts, status(), 0, 80, height))
-            self.assertEqual(rows[1:], above + [rows[1 + len(above)]] + below + [vr.BOARD_KEYS], height)
+            self.assertEqual(rows[1:], above + [rows[1 + len(above)]] + below + [vr.whole(vr.BOARD_KEYS)], height)
             self.assertTrue(rows[1 + len(above)].startswith("> a "), height)
 
     def test_a_line_that_points_outranks_a_second_row(self):
@@ -1464,7 +1464,7 @@ class ShortBoard(unittest.TestCase):
                     self.assertEqual(len(rows), height, at)
                     self.assertTrue(all(vr.cells(r) <= width for r in rows), at)
                     self.assertEqual(sum(r.startswith("> ") for r in rows), 1, (at, rows))
-                    self.assertEqual(rows[-1], vr.fit(vr.BOARD_KEYS, width), (at, rows))
+                    self.assertEqual(rows[-1], vr.footer_text(vr.BOARD_KEYS, width), (at, rows))
                     for entry in footer_entries(rows, hosts):
                         if entry.endswith("…") and entry != entry.split(":")[0] + ": memory " + vr.UNREAD:
                             self.assertRegex(entry, r"^(\? \S.* not read for |~ )", (at, entry))
@@ -1482,7 +1482,7 @@ class ShortBoard(unittest.TestCase):
                     at = (width, height, rows)
                     self.assertEqual(len(rows), height, at)
                     self.assertEqual(sum(r.startswith("> ") for r in rows), 1, at)
-                    self.assertEqual(rows[-1], vr.fit(vr.BOARD_KEYS, width), at)
+                    self.assertEqual(rows[-1], vr.footer_text(vr.BOARD_KEYS, width), at)
 
     def test_one_section_is_always_named(self):
         self.assertEqual(vr.blocked_forms(["closed jobs"]), ["closed jobs"])
@@ -1717,12 +1717,12 @@ class Help(unittest.TestCase):
 
     def test_every_footer_has_four_keys_and_the_help_key_and_fits_80(self):
         import report_render as rr
-        for keys in (vr.BOARD_KEYS, vr.AGENT_KEYS, vr.OVERLAY_KEYS, vr.TAB_KEYS, rr.COMPARE_KEYS, rr.PLAN_KEYS,
-                     rr.PRS_IN_TAB_KEYS):
+        for keys in map(vr.whole, (vr.BOARD_KEYS, vr.AGENT_KEYS, vr.OVERLAY_KEYS, vr.TAB_KEYS, rr.COMPARE_KEYS,
+                                   rr.PLAN_KEYS, rr.PRS_IN_TAB_KEYS)):
             self.assertTrue(keys.endswith("  " + vr.HELP_KEY), keys)
             self.assertIn(len(keys.split("  ")), (4, 5), f"at most four keys and help: {keys}")
             self.assertLessEqual(vr.cells(keys), 80)
-        self.assertIn("prefix+a harness", vr.TAB_KEYS, "the only way out of the pane stays in sight")
+        self.assertIn("prefix+a harness", vr.whole(vr.TAB_KEYS), "the only way out of the pane stays in sight")
 
 
 DISKS = [{"mount": "/", "size_gb": 80, "avail_gb": 41, "use_pct": 49},
@@ -1837,7 +1837,7 @@ class JobSelection(unittest.TestCase):
         self.assertEqual(vr.line_text(marked[row]), ">" + vr.line_text(plain[row])[1:])
         self.assertEqual({style for _, style in marked[row]}, {vr.SELECTED})
         self.assertEqual(sum(vr.line_text(line).startswith("> ") for line in marked), 1)
-        self.assertEqual(texts(marked)[-1], vr.AGENT_JOB_KEYS)
+        self.assertEqual(texts(marked)[-1], vr.whole(vr.AGENT_JOB_KEYS))
 
     def test_no_jobs_read_no_rows(self):
         a = vr.Agent("a", "h", "agent", {"jobs": None, "closed_jobs": None})
@@ -1958,13 +1958,69 @@ class JobSelection(unittest.TestCase):
             self.assertIn("change", line, (width, line))
 
     def test_the_job_footers_keep_four_keys_and_help(self):
-        for keys in (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS, vr.JOB_KEYS, vr.JOB_TAB_KEYS):
+        for keys in map(vr.whole, (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS, vr.JOB_KEYS,
+                                   vr.JOB_TAB_KEYS)):
             self.assertTrue(keys.endswith(vr.HELP_KEY), keys)
             self.assertLessEqual(len(keys.removesuffix(vr.HELP_KEY).split("  ")) - 1, 4, keys)
-        for keys in (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS):
+        for keys in map(vr.whole, (vr.AGENT_JOB_KEYS, vr.OVERLAY_JOB_KEYS, vr.TAB_JOB_KEYS)):
             self.assertTrue(keys.startswith("↑↓ job  Enter open  "), keys)
-        self.assertIn("prefix+a harness", vr.TAB_JOB_KEYS)
-        self.assertIn("prefix+a harness", vr.JOB_TAB_KEYS)
+        self.assertIn("prefix+a harness", vr.whole(vr.TAB_JOB_KEYS))
+        self.assertIn("prefix+a harness", vr.whole(vr.JOB_TAB_KEYS))
+
+
+class Footers(unittest.TestCase):
+    """Section 8, "Every footer": one line, keys given up whole in the stated
+    order, `? keys` (and in the tab `prefix+a`) never."""
+
+    def all_footers(self):
+        import report_render as rr
+        named = {n: getattr(m, n) for m in (vr, rr) for n in dir(m) if n.endswith("_KEYS")}
+        named["job_shell(a)"] = vr.job_shell_keys("prefix+shift+t", False)
+        named["job_shell(c)"] = vr.job_shell_keys("prefix+shift+t", True)
+        return named
+
+    def test_the_stated_checks(self):
+        at = vr.footer_text
+        ab, c = vr.job_shell_keys("prefix+t", False), vr.job_shell_keys("prefix+t", True)
+        self.assertEqual(at(ab, 40), "↑↓ scroll  prefix+t shell  ? keys")
+        self.assertEqual(at(ab, 32), "prefix+t shell  ? keys")
+        self.assertEqual(at(ab, 20), "? keys")
+        self.assertEqual(at(c, 40), "prefix+a harness  prefix+t shell  ? keys")
+        self.assertEqual(at(c, 30), "prefix+a harness  ? keys")
+        self.assertEqual(at(c, 20), "prefix+a  ? keys")
+        self.assertEqual(at(vr.TAB_KEYS, 40), "↑↓ scroll  prefix+a harness  ? keys")
+        self.assertEqual(at(vr.TAB_JOB_KEYS, 40), "↑↓ job  prefix+a harness  ? keys")
+        self.assertEqual(at(vr.BOARD_KEYS, 20), "↑↓ select  ? keys")
+        self.assertEqual(at(vr.BOARD_KEYS, 100), vr.whole(vr.BOARD_KEYS))
+
+    def test_an_operators_key_that_is_a_word_of_another_footer_key(self):
+        keys = vr.job_shell_keys("Esc", False)
+        self.assertEqual(vr.footer_text(keys, 30), "↑↓ scroll  Esc shell  ? keys")
+
+    def test_41_columns_ends_in_the_help_key_not_an_ellipsis(self):
+        out = vr.footer_text(vr.job_shell_keys("prefix+t", False), 41)
+        self.assertTrue(out.endswith(vr.HELP_KEY) and "…" not in out, out)
+
+    def test_every_footer_at_every_width(self):
+        for name, keys in self.all_footers().items():
+            labels = {k.label for k in keys} | {k.short for k in keys if k.short}
+            kept_min = vr.cells(vr.footer_text(keys, 1000)) and vr.cells(
+                "  ".join(k.short or k.label for k in keys if k.keep))
+            for width in range(6, 121):
+                with self.subTest(footer=name, width=width):
+                    out = vr.footer_text(keys, width)
+                    self.assertNotIn("\n", out)
+                    self.assertLessEqual(vr.cells(out), width)
+                    if width >= kept_min:
+                        self.assertTrue(out.endswith(vr.HELP_KEY), out)
+                        self.assertNotIn("…", out)
+                        self.assertTrue(set(out.split("  ")) <= labels, out)
+
+    def test_a_drawn_board_and_agent_view_end_in_the_help_key(self):
+        rows = texts(vr.board_lines(fleet(), {}, status(), 0, 30, 20))
+        self.assertEqual(rows[-1], "↑↓ select  Enter agent  ? keys")
+        rows = texts(vr.agent_lines(fleet()[0], vr.Samples(), status(), 0, 30, 20)[0])
+        self.assertTrue(rows[-1].endswith(vr.HELP_KEY) and vr.cells(rows[-1]) <= 30, rows[-1])
 
 
 if __name__ == "__main__":

@@ -1119,13 +1119,13 @@ class AgentScreen(unittest.TestCase):
     def test_enter_draws_the_jobs_detail_and_esc_the_agent_view_with_it_selected(self):
         rows = self.draw()
         self.assertEqual([r for r in rows if r.startswith("> ")][0][:6], "> j34 ")
-        self.assertEqual(rows[-1], fv.vr.OVERLAY_JOB_KEYS)
+        self.assertEqual(rows[-1], fv.vr.whole(fv.vr.OVERLAY_JOB_KEYS))
         self.nav.key(fv.DOWN, 10)
         self.nav.key(fv.ENTER, 10)
         rows = self.draw()
         self.assertTrue(rows[0].startswith("alice @ h · j40 · active"), rows[0])
         self.assertIn("Project and topic", rows)
-        self.assertEqual(rows[-1], fv.vr.JOB_KEYS)
+        self.assertEqual(rows[-1], fv.vr.whole(fv.vr.JOB_KEYS))
         self.nav.key("?", 10)
         self.assertTrue(self.draw()[0].startswith("Keys · alice j40"))
         self.nav.key("?", 10)
@@ -1820,10 +1820,10 @@ class ShellKeyFooter(unittest.TestCase):
     def test_named_only_when_bound_and_only_on_job_detail(self):
         for context in (fv.FROM_BOARD, fv.OVERLAY, fv.IN_TAB):
             with self.subTest(context=context):
-                self.assertNotIn("prefix+t", self.detail(context, None).keys())
-                self.assertIn("prefix+t shell", self.detail(context, "prefix+t").keys())
+                self.assertNotIn("prefix+t", fv.vr.whole(self.detail(context, None).keys()))
+                self.assertIn("prefix+t shell", fv.vr.whole(self.detail(context, "prefix+t").keys()))
                 self.assertIn("prefix+t", [k for k, _ in self.detail(context, "prefix+t").help_keys()])
-                self.assertNotIn("prefix+t", fv.AgentNav(context, shell_key="prefix+t").keys())
+                self.assertNotIn("prefix+t", fv.vr.whole(fv.AgentNav(context, shell_key="prefix+t").keys()))
 
     def test_every_agent_nav_the_view_makes_gets_the_key(self):
         """#83 r1 F4: the board's Enter made its AgentNav without the key, so

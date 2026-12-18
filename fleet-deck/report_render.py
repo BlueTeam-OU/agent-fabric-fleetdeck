@@ -14,7 +14,7 @@ import datetime
 from dataclasses import dataclass
 from typing import Callable
 
-from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QUIT_HELP, REFETCH_HELP, SCROLL_HELP,
+from view_render import (HELP, Footer, make_footer, footer_text, BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QUIT_HELP, REFETCH_HELP, SCROLL_HELP,
                          SEE_TOP, SELF_HELP, STALE, UNREAD, WARN, Agent, Line, failed, Status, banner_lines, cells, clean,
                          clip, clock, count, delivered_jobs, fit, fit_line, ok_data, open_jobs, pad, parse_utc,
                          sees_top, shared_causes, working_jobs, age, pr_number, size_kb, stale, stale_text,
@@ -24,9 +24,9 @@ from view_render import (BOLD, DIM, FAILED, HELP_KEY, NONE, NORMAL, NOT_READ, QU
                          WorktreeRead, changed_count, recorded, worktree_answer, worktree_asked, take)
 
 # Four keys a footer and `?`, which lists the rest (view_render.HELP_KEY).
-PLAN_KEYS = "↑↓ scroll  b board  r refetch  q close  " + HELP_KEY
-PRS_KEYS = "↑↓ scroll  r refetch  q close  " + HELP_KEY
-PRS_IN_TAB_KEYS = "↑↓ scroll  r refetch  Esc back  q close  " + HELP_KEY
+PLAN_KEYS = make_footer("↑↓ scroll", "b board", "r refetch", "q close", HELP)
+PRS_KEYS = make_footer("↑↓ scroll", "r refetch", "q close", HELP)
+PRS_IN_TAB_KEYS = make_footer("↑↓ scroll", "r refetch", "Esc back", "q close", HELP)
 SCREENS_HELP = {"b": ("b", "the board"), "c": ("c", "compare"), "p": ("p", "plan"), "P": ("P", "pull requests in flight")}
 PLAN_HELP = (*SCROLL_HELP, SCREENS_HELP["b"], SCREENS_HELP["c"], SCREENS_HELP["P"], REFETCH_HELP, QUIT_HELP, SELF_HELP)
 PRS_HELP = (*SCROLL_HELP, REFETCH_HELP, ("Esc, Backspace", "close the popup"), QUIT_HELP, SELF_HELP)
@@ -83,7 +83,7 @@ METRICS = (
 )
 
 # The digit keys pick a metric by its place: the hint names as many as there are.
-COMPARE_KEYS = "←→ metric  ↑↓ scroll  b board  q close  " + HELP_KEY
+COMPARE_KEYS = make_footer("←→ metric", "↑↓ scroll", "b board", "q close", HELP)
 COMPARE_HELP = (("← →, h l, Tab", "the previous, the next metric"), (f"1-{len(METRICS)}", "that metric, by its place"),
                 *SCROLL_HELP, SCREENS_HELP["b"], SCREENS_HELP["p"], SCREENS_HELP["P"], REFETCH_HELP, QUIT_HELP,
                 SELF_HELP)
@@ -150,7 +150,7 @@ def compare_lines(agents: list[Agent], metric: int, st: Status, scroll: int, wid
     # silently (its remedy is at its end, and the agent view says it whole).
     footer = [[(part, FAILED if why.startswith("?") else WARN)]
               for why in whys for part in three_lines(clean(why), width)]
-    footer += [[(fit(metric_tabs(metric, width), width), DIM)], [(fit(COMPARE_KEYS, width), DIM)]]
+    footer += [[(fit(metric_tabs(metric, width), width), DIM)], [(footer_text(COMPARE_KEYS, width), DIM)]]
     return framed(top, body, footer, scroll, width, height)
 
 
@@ -232,9 +232,9 @@ def text_of(value, default: str = NONE) -> str:
 
 
 def plan_lines(record: dict | None, st: Status, scroll: int, width: int, height: int | None,
-               ascii_only: bool = False, keys: str = PLAN_KEYS) -> tuple[list[Line], int]:
+               ascii_only: bool = False, keys: Footer = PLAN_KEYS) -> tuple[list[Line], int]:
     top = [status_line("Plans", st, width, ascii_only)]
-    footer = [[(fit(keys, width), DIM)]]
+    footer = [[(footer_text(keys, width), DIM)]]
     body: list[Line] = []
     if record is None:
         body.append([(f"  {UNREAD} not read yet", DIM)])
@@ -475,7 +475,7 @@ def why_lines(text: str, width: int) -> list[Line]:
 
 
 def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: int, width: int,
-              height: int | None, keys: str = PRS_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
+              height: int | None, keys: Footer = PRS_KEYS, ascii_only: bool = False) -> tuple[list[Line], int]:
     """In-flight pull requests by owner, each with the gate's verdict. An
     agent with none is left out; one whose PRs were not read is said."""
     body: list[Line] = []
@@ -519,7 +519,7 @@ def prs_lines(agents: list[Agent], unplaced: dict | None, st: Status, scroll: in
     # repo says so too, but the scope belongs where the count is.
     top = [status_line(f"Pull requests in flight{sep(ascii_only)}{shown}", st, width, ascii_only),
            [(fit("agent-fabric only: other repositories are not read", width), DIM)]]
-    return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
+    return framed(top, body, [[(footer_text(keys, width), DIM)]], scroll, width, height)
 
 
 # ── job detail (spec C2) ────────────────────────────────────────────
@@ -792,7 +792,7 @@ def job_lines(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_
 
 
 def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,
-               scroll: int, width: int, height: int, keys: str, ascii_only: bool = False,
+               scroll: int, width: int, height: int, keys: Footer, ascii_only: bool = False,
                gone: str | None = None, worktree: WorktreeRead | None = None) -> tuple[list[Line], int]:
     """Job detail in a pane, and the scroll it was drawn at: the title
     lines stay at the top, as every view's status line, and the sections
@@ -810,7 +810,7 @@ def job_screen(login: str, host: str, job_id: str, jobs_rec: dict | None, closed
         # section claims that a read which was made was not (#83 r2 F10).
         dim = lambda lines: [[(text, DIM) for text, _ in ln] for ln in lines]  # noqa: E731
         top, body = (line + dim(top), dim(body)) if found else (line, [])
-    return framed(top, body, [[(fit(keys, width), DIM)]], scroll, width, height)
+    return framed(top, body, [[(footer_text(keys, width), DIM)]], scroll, width, height)
 
 
 def job_parts(login: str, host: str, job_id: str, jobs_rec: dict | None, closed_rec: dict | None, st: Status,

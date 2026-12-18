@@ -1380,7 +1380,7 @@ def show_message(curses, screen, painter: Painter, title: str, text: str) -> int
     pending = b""
     while True:
         height, width = screen.getmaxyx()
-        painter.paint(vr.message_lines(title, text, "q close", width, height))
+        painter.paint(vr.message_lines(title, text, vr.make_footer("q close"), width, height))
         ready, _, _ = select.select([sys.stdin], [], [], TICK_S)
         if ready:
             chunk = os.read(sys.stdin.fileno(), 64)
