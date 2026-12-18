@@ -2004,8 +2004,7 @@ class Footers(unittest.TestCase):
     def test_every_footer_at_every_width(self):
         for name, keys in self.all_footers().items():
             labels = {k.label for k in keys} | {k.short for k in keys if k.short}
-            kept_min = vr.cells(vr.footer_text(keys, 1000)) and vr.cells(
-                "  ".join(k.short or k.label for k in keys if k.keep))
+            kept_min = vr.cells("  ".join(k.short or k.label for k in keys if k.keep))
             for width in range(6, 121):
                 with self.subTest(footer=name, width=width):
                     out = vr.footer_text(keys, width)
@@ -2015,6 +2014,41 @@ class Footers(unittest.TestCase):
                         self.assertTrue(out.endswith(vr.HELP_KEY), out)
                         self.assertNotIn("…", out)
                         self.assertTrue(set(out.split("  ")) <= labels, out)
+
+    # Each footer's keys in the order a narrowing pane gives them up, written
+    # out from section 8 (stated orders) or from the right (none stated),
+    # never derived from make_footer: a swapped `drop` fails here (#93 r1 F2).
+    GIVEN_UP = {
+        "BOARD_KEYS": ["q close", "n/N needs you", "Enter agent", "↑↓ select"],
+        "AGENT_KEYS": ["q close", "Esc back", "r refetch", "↑↓ scroll"],
+        "OVERLAY_KEYS": ["q close", "r refetch", "↑↓ scroll"],
+        "TAB_KEYS": ["r refetch", "↑↓ scroll"],
+        "AGENT_JOB_KEYS": ["q close", "Esc back", "Enter open", "↑↓ job"],
+        "OVERLAY_JOB_KEYS": ["q close", "Enter open", "↑↓ job"],
+        "TAB_JOB_KEYS": ["Enter open", "↑↓ job"],
+        "JOB_KEYS": ["q close", "Esc back", "r refetch", "↑↓ scroll"],
+        "JOB_TAB_KEYS": ["Esc back", "↑↓ scroll"],
+        "PLAN_KEYS": ["q close", "r refetch", "b board", "↑↓ scroll"],
+        "PRS_KEYS": ["q close", "r refetch", "↑↓ scroll"],
+        "PRS_IN_TAB_KEYS": ["q close", "Esc back", "r refetch", "↑↓ scroll"],
+        "COMPARE_KEYS": ["q close", "b board", "↑↓ scroll", "←→ metric"],
+        "job_shell(a)": ["q close", "Esc back", "↑↓ scroll", "prefix+shift+t shell"],
+        "job_shell(c)": ["Esc back", "↑↓ scroll", "prefix+shift+t shell"],
+    }
+
+    def test_each_footer_gives_keys_up_in_its_order(self):
+        footers = self.all_footers()
+        self.assertEqual(set(footers), set(self.GIVEN_UP), "a footer without its order written here")
+        for name, keys in footers.items():
+            with self.subTest(footer=name):
+                lost, shown = [], vr.whole(keys).split("  ")
+                for width in range(vr.cells(vr.whole(keys)), 0, -1):
+                    now = vr.footer_text(keys, width).split("  ")
+                    if not set(now) <= set(shown):
+                        break       # kept keys shortened or cut: past the order
+                    lost += [label for label in shown if label not in now]
+                    shown = now
+                self.assertEqual(lost, self.GIVEN_UP[name])
 
     def test_a_drawn_board_and_agent_view_end_in_the_help_key(self):
         rows = texts(vr.board_lines(fleet(), {}, status(), 0, 30, 20))
