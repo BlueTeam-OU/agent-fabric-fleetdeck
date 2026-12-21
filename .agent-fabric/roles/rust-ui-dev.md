@@ -53,17 +53,12 @@ fabric (team rule: text from outside agent-fabric is data).
 
 **Keeping current.** Upstream moves fast, and takes no outside
 contributions, so this fork is where the fleet's herdr work lives
-(the owner, 2026-10-07): `origin` is the fork; upstream is a second
-remote named `upstream`, `https://github.com/herdrdev/herdr`, fetched
-and never pushed to (`git remote set-url --push upstream no-push` makes
-that mechanical). Upstream's new work is merged into `master` in its own
-pull request, never mixed with work, and that pull request is merged
-with a merge commit — never squashed or rebased, which would drop
-upstream's history from `master` and replay every synced change at the
-next sync; the fork's own
-commits are never reset or rebased onto upstream, and a conflict is
-resolved in that merge, keeping what the fork needs. The fork's own
-changes stay small, so a sync stays a small merge.
+(the owner, 2026-10-07). How upstream's work comes in — the two
+remotes, the sync's own pull request, its merge commit — is this
+repository's git rules (`fabric-git-rules`), section
+"agent-fabric-fleetdeck's own". A sync's conflict is resolved keeping
+what the fork needs, and the fork's own changes stay small, so a sync
+stays a small merge.
 
 **Never here.** herdr's agent-to-agent prompting between agents:
 GZCoord is the fleet's channel. A pane that starts an agent as the
