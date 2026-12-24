@@ -1496,7 +1496,10 @@ class RunningWorktrees(unittest.TestCase):
                                      wall=lambda: datetime.datetime(2026, 12, 14, 17, 59, 9, tzinfo=utc))
             for n in range(1, 11):
                 at = "2026-12-14T17:49:10Z" if n == 5 else "2026-12-14T17:59:09Z"
-                answered = j5_answered if n == 5 else self.now[0]
+                # j6 is past its TTL too, so only being out of sight and
+                # uncounted keeps it unasked (#87 r5 s2: seeded fresh, its
+                # check could not fail).
+                answered = j5_answered if n == 5 else -600.0 if n == 6 else self.now[0]
                 worktrees.asks[("alice", f"j{n}")] = fv.WorktreeAsk(n, answered, fv.vr.WorktreeRead(clean, at=at),
                                                                     answered, out=False)
             worktrees.tokens = 10
@@ -1518,7 +1521,8 @@ class RunningWorktrees(unittest.TestCase):
                     # Read off the asks, which `want` writes before the
                     # thread starts, never off what the thread appends.
                     self.assertTrue(worktrees.asks[("alice", "j5")].out, f"{where}: j5 asked")
-                    self.assertFalse(worktrees.asks[("alice", "j6")].out, f"{where}: j6 neither drawn nor counted")
+                    self.assertNotIn("j6", drawn + self.nav.counted, f"{where}: j6 neither drawn nor counted")
+                    self.assertFalse(worktrees.asks[("alice", "j6")].out, f"{where}: j6 past its TTL, not asked")
                     self.take(worktrees, 1)
                     top, drawn = frame(worktrees, width, height)
                     self.assertNotIn("10 min ago", top, where)
